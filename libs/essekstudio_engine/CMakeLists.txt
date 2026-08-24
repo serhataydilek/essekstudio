@@ -3,6 +3,9 @@ add_library(essekstudio_engine STATIC
     src/DevicePreferences.cpp
     src/TestToneRenderer.cpp
     src/TransportClock.cpp
+    src/WavDecoder.cpp
+    src/SnapshotCompiler.cpp
+    src/SnapshotMailbox.cpp
     src/AudioEngine.cpp
 )
 
@@ -24,6 +27,7 @@ target_link_libraries(essekstudio_engine
     PUBLIC
         essekstudio_core
         juce::juce_audio_devices
+        juce::juce_audio_formats
         juce::juce_recommended_config_flags
 )
 
