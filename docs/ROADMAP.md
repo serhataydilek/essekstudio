@@ -1,0 +1,14 @@
+# Roadmap
+
+0. Bootstrap: build, tests, planning documents, and native shell.
+1. Audio foundation: device lifecycle, transport shell, meter, test tone, xrun/error state.
+2. Sample playback: WAV assets, clips, waveform, loops, offline WAV export.
+3. Patterns: sampler, channel rack, steps, velocity/swing, playlist clips.
+4. Piano roll and MIDI: notes, internal instrument, input, basic recording.
+5. Mixer: channels, inserts, send, meters, routing validation.
+6. VST3: helper scan, cache, approved plug-ins, editor/state/latency.
+7. Reliability: recording, automation, save/load, undo, autosave, recovery.
+8. Built-in tools: sampler improvements and core effects.
+9. Personal workflow tools: analysis, tagging, templates, optional helpers.
+
+Each phase starts only when the previous phase’s automated tests and manual acceptance checklist pass. No later phase is partially started during Phase 0.
