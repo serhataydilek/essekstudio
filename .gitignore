@@ -78,6 +78,9 @@ $RECYCLE.BIN/
 *.lnk
 .DS_Store
 
+# Machine-local audio device settings (never commit)
+audio-device.xml
+
 # Local DAW / media artifacts (not source)
 *.sstudio/
 *.wav

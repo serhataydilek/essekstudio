@@ -2,17 +2,20 @@
 
 `essekstudio` is a Windows 11 x64 desktop DAW written in C++20 with JUCE, CMake, and MSVC.
 
-This repository currently contains **Phase 0A: repository and build foundation**. It builds a static core library, a minimal JUCE window, and Catch2 unit tests. It does not implement audio devices, transport, sequencing, plugins, persistence, or other DAW features.
+This repository currently contains **Phase 1A: audio device and real-time test-tone foundation**. It can open a Windows audio output device, render a deterministic 440 Hz test tone, and show device/meter diagnostics. It does not implement a DAW (no transport, clips, mixer, MIDI, or plugins).
 
 ## Current status
 
-Phase 0A only:
+Phase 1A:
 
 - `essekstudio_core` — JUCE-free static library with a deterministic version identifier
-- `essekstudio_app` — minimal GUI that opens a titled window and closes cleanly
-- `essekstudio_tests` — Catch2 tests registered with CTest
+- `essekstudio_engine` — test-tone renderer plus `AudioDeviceManager` lifecycle, callback, and local device preferences
+- `essekstudio_app` — status shell with device info, test-tone toggle, meter, CPU/xrun readouts, and JUCE audio settings
+- `essekstudio_tests` — Catch2 tests registered with CTest, including tone-renderer coverage
 
-Audio engine, plugin hosting, scanner, and DAW UI belong to later phases.
+Device preferences are stored per-machine under `%AppData%/essekstudio/audio-device.xml`, not in a project file.
+
+Sequencing, plugin hosting, scanner, and DAW editing belong to later phases.
 
 ## Prerequisites
 
