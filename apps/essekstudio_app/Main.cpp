@@ -1,0 +1,44 @@
+#include "MainWindow.h"
+
+#include <essekstudio/core/Version.h>
+
+class EssekstudioApplication final : public juce::JUCEApplication
+{
+public:
+    const juce::String getApplicationName() override
+    {
+        return JUCE_APPLICATION_NAME_STRING;
+    }
+
+    const juce::String getApplicationVersion() override
+    {
+        return juce::String::fromUTF8(
+            essekstudio::core::version().data(),
+            static_cast<int>(essekstudio::core::version().size()));
+    }
+
+    bool moreThanOneInstanceAllowed() override
+    {
+        return true;
+    }
+
+    void initialise(const juce::String&) override
+    {
+        mainWindow = std::make_unique<essekstudio::app::MainWindow>();
+    }
+
+    void shutdown() override
+    {
+        mainWindow.reset();
+    }
+
+    void systemRequestedQuit() override
+    {
+        quit();
+    }
+
+private:
+    std::unique_ptr<essekstudio::app::MainWindow> mainWindow;
+};
+
+START_JUCE_APPLICATION(EssekstudioApplication)

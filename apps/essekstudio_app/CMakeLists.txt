@@ -1,0 +1,32 @@
+juce_add_gui_app(essekstudio_app
+    PRODUCT_NAME "essekstudio"
+    COMPANY_NAME "essekstudio"
+    BUNDLE_ID "com.essekstudio.app"
+    NEEDS_WEB_BROWSER FALSE
+    NEEDS_CURL FALSE
+    VERSION 0.1.0
+)
+
+target_sources(essekstudio_app
+    PRIVATE
+        Main.cpp
+        MainWindow.cpp
+        MainWindow.h
+)
+
+target_compile_definitions(essekstudio_app
+    PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:essekstudio_app,JUCE_PRODUCT_NAME>"
+        JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:essekstudio_app,JUCE_VERSION>"
+)
+
+target_link_libraries(essekstudio_app
+    PRIVATE
+        essekstudio_core
+        juce::juce_gui_basics
+        juce::juce_recommended_config_flags
+)
+
+essekstudio_configure_target(essekstudio_app)

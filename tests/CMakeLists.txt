@@ -1,0 +1,14 @@
+add_executable(essekstudio_tests
+    CoreSmokeTests.cpp
+)
+
+target_link_libraries(essekstudio_tests
+    PRIVATE
+        essekstudio_core
+        Catch2::Catch2WithMain
+)
+
+essekstudio_configure_target(essekstudio_tests)
+
+include(Catch)
+catch_discover_tests(essekstudio_tests DISCOVERY_MODE PRE_TEST)
