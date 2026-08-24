@@ -5,6 +5,7 @@ add_library(essekstudio_engine STATIC
     src/TransportClock.cpp
     src/WavDecoder.cpp
     src/SnapshotCompiler.cpp
+    src/ClipMixer.cpp
     src/SnapshotMailbox.cpp
     src/AudioEngine.cpp
 )

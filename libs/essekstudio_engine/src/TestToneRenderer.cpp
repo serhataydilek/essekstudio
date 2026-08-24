@@ -96,4 +96,55 @@ void TestToneRenderer::render(float* const* channels, int channelCount, int samp
     blockPeak = peak;
 }
 
+void TestToneRenderer::mix(float* const* channels, int channelCount, int sampleCount) noexcept
+{
+    blockPeak = 0.0f;
+
+    if (sampleCount <= 0)
+        return;
+
+    const double safeRate = currentSampleRate > 1.0 ? currentSampleRate : 44100.0;
+    const double phaseStep = twoPi * defaultFrequencyHz / safeRate;
+    const float targetGain = enabledFlag.load(std::memory_order_relaxed) ? defaultGain : 0.0f;
+    float peak = 0.0f;
+
+    for (int sample = 0; sample < sampleCount; ++sample)
+    {
+        smoothedGain += (targetGain - smoothedGain) * smootherCoefficient;
+        if (smoothedGain < 1.0e-8f && targetGain <= 0.0f)
+            smoothedGain = 0.0f;
+
+        const float value = static_cast<float>(std::sin(phase)) * smoothedGain;
+
+        if (channels != nullptr)
+        {
+            for (int channel = 0; channel < channelCount; ++channel)
+            {
+                if (!isUsablePointer(channels[channel]))
+                    continue;
+
+                const float mixed = channels[channel][sample] + value;
+                channels[channel][sample] = mixed;
+                const float absValue = mixed < 0.0f ? -mixed : mixed;
+                if (absValue > peak)
+                    peak = absValue;
+            }
+        }
+        else
+        {
+            const float absValue = value < 0.0f ? -value : value;
+            if (absValue > peak)
+                peak = absValue;
+        }
+
+        phase += phaseStep;
+        if (!std::isfinite(phase))
+            phase = 0.0;
+        while (phase >= twoPi)
+            phase -= twoPi;
+    }
+
+    blockPeak = peak;
+}
+
 }

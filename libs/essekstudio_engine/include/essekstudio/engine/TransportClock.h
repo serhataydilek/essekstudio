@@ -43,6 +43,8 @@ public:
 
     // Audio thread (or tests): apply pending commands, then advance if playing.
     void processBlock(int sampleCount) noexcept;
+    void applyPendingCommands() noexcept;
+    void advance(int sampleCount) noexcept;
 
     // Device lifecycle, not the IO callback. Preserves logical elapsed time
     // across sample-rate changes: newPos = round(oldPos * newRate / oldRate).

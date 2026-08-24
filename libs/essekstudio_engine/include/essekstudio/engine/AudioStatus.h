@@ -2,6 +2,7 @@
 
 #include <essekstudio/engine/TransportClock.h>
 
+#include <cstdint>
 #include <string>
 
 namespace essekstudio::engine {
@@ -29,6 +30,10 @@ struct AudioStatus
     float outputPeak {0.0f};
     std::string errorMessage;
     std::string preferencesPath;
+    std::string compileError;
+    std::string projectStatus;
+    std::uint64_t snapshotGeneration {0};
+    int preparedClipCount {0};
     TransportSnapshot transport {};
 };
 

@@ -76,15 +76,24 @@ void TransportClock::requestReturnToStart() noexcept
     pushCommand(TransportCommand::returnToStart);
 }
 
-void TransportClock::processBlock(int sampleCount) noexcept
+void TransportClock::applyPendingCommands() noexcept
 {
     drainCommands();
+}
 
+void TransportClock::advance(int sampleCount) noexcept
+{
     if (sampleCount <= 0)
         return;
 
     if (playing.load(std::memory_order_relaxed) != 0)
         position.fetch_add(static_cast<std::int64_t>(sampleCount), std::memory_order_relaxed);
+}
+
+void TransportClock::processBlock(int sampleCount) noexcept
+{
+    applyPendingCommands();
+    advance(sampleCount);
 }
 
 void TransportClock::setSampleRate(double newSampleRate) noexcept

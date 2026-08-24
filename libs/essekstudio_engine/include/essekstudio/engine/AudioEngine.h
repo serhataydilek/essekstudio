@@ -1,17 +1,31 @@
 #pragma once
 
+#include <essekstudio/core/ProjectDocument.h>
 #include <essekstudio/engine/AudioStatus.h>
+#include <essekstudio/engine/EngineSnapshot.h>
+#include <essekstudio/engine/PreparedAsset.h>
+#include <essekstudio/engine/SnapshotMailbox.h>
 #include <essekstudio/engine/TestToneRenderer.h>
 #include <essekstudio/engine/TransportClock.h>
 
 #include <juce_audio_devices/juce_audio_devices.h>
+#include <juce_events/juce_events.h>
 
 #include <atomic>
+#include <condition_variable>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <vector>
 
 namespace essekstudio::engine {
 
 class AudioEngine final : private juce::AudioIODeviceCallback,
-                          private juce::ChangeListener
+                          private juce::ChangeListener,
+                          private juce::AsyncUpdater
 {
 public:
     AudioEngine();
@@ -33,6 +47,17 @@ public:
     void stop() noexcept;
     void returnToStart() noexcept;
 
+    void setProject(const core::ProjectDocument& document);
+    void prepareAsset(const core::EntityId& assetId, const std::string& path);
+    void compileAndPublish();
+
+    using AssetPreparedCallback = std::function<void(core::EntityId, bool, std::string)>;
+    void setAssetPreparedCallback(AssetPreparedCallback callback);
+
+    [[nodiscard]] const core::ProjectDocument& project() const noexcept { return projectDocument; }
+    [[nodiscard]] const PreparedAsset* preparedAsset(const core::EntityId& assetId) const;
+    [[nodiscard]] const EngineSnapshot* currentSnapshot() const noexcept;
+
     [[nodiscard]] AudioStatus snapshotStatus() const;
     [[nodiscard]] juce::AudioDeviceManager& deviceManager() noexcept { return devices; }
     [[nodiscard]] const juce::AudioDeviceManager& deviceManager() const noexcept { return devices; }
@@ -51,6 +76,7 @@ private:
                                           const juce::AudioIODeviceCallbackContext& context) override;
     void audioDeviceError(const juce::String& errorMessage) override;
     void changeListenerCallback(juce::ChangeBroadcaster* source) override;
+    void handleAsyncUpdate() override;
 
     void openSavedOrDefaultDevice();
     void adoptCurrentSetupAsChosen();
@@ -58,10 +84,22 @@ private:
     void captureDeviceInfoOnMessageThread();
     void setRuntimeState(DeviceRuntimeState newState) noexcept;
     void applyOpenResult();
+    void workerLoop();
+
+    struct PrepareJob
+    {
+        core::EntityId assetId;
+        std::string path;
+    };
 
     juce::AudioDeviceManager devices;
     TestToneRenderer toneRenderer;
     TransportClock transport;
+    SnapshotMailbox mailbox;
+    core::ProjectDocument projectDocument;
+    std::unordered_map<std::string, PreparedAsset> preparedAssets;
+    AssetPreparedCallback assetPreparedCallback;
+
     std::atomic<DeviceRuntimeState> runtimeState {DeviceRuntimeState::noDevice};
     std::atomic<bool> running {false};
     std::atomic<double> sampleRate {0.0};
@@ -72,7 +110,17 @@ private:
     juce::String deviceName {"None"};
     juce::String deviceTypeName {"None"};
     juce::String lastError;
+    std::string compileError;
+    std::string compileWarning;
+    std::string prepareStatus;
+    std::uint64_t snapshotGeneration {1};
     bool callbackRegistered {false};
+
+    std::mutex prepareMutex;
+    std::condition_variable prepareCv;
+    std::vector<PrepareJob> prepareJobs;
+    std::shared_ptr<std::atomic<bool>> alive;
+    std::thread prepareThread;
 };
 
 }

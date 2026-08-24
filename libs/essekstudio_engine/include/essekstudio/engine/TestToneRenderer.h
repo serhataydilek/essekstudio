@@ -26,6 +26,7 @@ public:
     [[nodiscard]] float currentGain() const noexcept { return smoothedGain; }
 
     void render(float* const* channels, int channelCount, int sampleCount) noexcept;
+    void mix(float* const* channels, int channelCount, int sampleCount) noexcept;
 
 private:
     void updateSmootherCoefficient() noexcept;

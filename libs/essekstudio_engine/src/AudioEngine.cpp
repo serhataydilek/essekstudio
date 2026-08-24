@@ -1,18 +1,63 @@
 #include <essekstudio/engine/AudioEngine.h>
+#include <essekstudio/engine/ClipMixer.h>
 #include <essekstudio/engine/DevicePreferences.h>
+#include <essekstudio/engine/SnapshotCompiler.h>
+#include <essekstudio/engine/WavDecoder.h>
+
+#include <juce_audio_basics/juce_audio_basics.h>
+
+#include <cmath>
 
 namespace essekstudio::engine {
 namespace {
 
 constexpr int desiredOutputChannels = 2;
 
+void clearOutputs(float* const* outputChannelData, int numOutputChannels, int numSamples) noexcept
+{
+    for (int channel = 0; channel < numOutputChannels; ++channel)
+    {
+        if (outputChannelData != nullptr && outputChannelData[channel] != nullptr)
+            juce::FloatVectorOperations::clear(outputChannelData[channel], numSamples);
+    }
+}
+
+float measurePeak(float* const* outputChannelData, int numOutputChannels, int numSamples) noexcept
+{
+    float peak = 0.0f;
+    for (int channel = 0; channel < numOutputChannels; ++channel)
+    {
+        if (outputChannelData == nullptr || outputChannelData[channel] == nullptr)
+            continue;
+
+        const auto range = juce::FloatVectorOperations::findMinAndMax(outputChannelData[channel], numSamples);
+        peak = juce::jmax(peak, range.getEnd());
+        peak = juce::jmax(peak, -range.getStart());
+    }
+    return peak;
+}
+
 } // namespace
 
-AudioEngine::AudioEngine() = default;
+AudioEngine::AudioEngine()
+    : alive(std::make_shared<std::atomic<bool>>(true))
+{
+    prepareThread = std::thread([this] { workerLoop(); });
+}
 
 AudioEngine::~AudioEngine()
 {
     shutdown();
+    if (alive != nullptr)
+        alive->store(false, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> lock(prepareMutex);
+        prepareCv.notify_all();
+    }
+    if (prepareThread.joinable())
+        prepareThread.join();
+    mailbox.resetToEmpty();
+    mailbox.reclaimRetired();
 }
 
 void AudioEngine::setRuntimeState(DeviceRuntimeState newState) noexcept
@@ -39,6 +84,7 @@ void AudioEngine::initialise()
     persistDeviceSettings();
     captureDeviceInfoOnMessageThread();
     applyOpenResult();
+    compileAndPublish();
 }
 
 void AudioEngine::shutdown()
@@ -160,6 +206,107 @@ void AudioEngine::returnToStart() noexcept
     transport.requestReturnToStart();
 }
 
+void AudioEngine::setProject(const core::ProjectDocument& document)
+{
+    projectDocument = document;
+    compileAndPublish();
+}
+
+void AudioEngine::setAssetPreparedCallback(AssetPreparedCallback callback)
+{
+    assetPreparedCallback = std::move(callback);
+}
+
+const PreparedAsset* AudioEngine::preparedAsset(const core::EntityId& assetId) const
+{
+    const auto it = preparedAssets.find(assetId.value);
+    if (it == preparedAssets.end())
+        return nullptr;
+    return &it->second;
+}
+
+const EngineSnapshot* AudioEngine::currentSnapshot() const noexcept
+{
+    return mailbox.peekPublished();
+}
+
+void AudioEngine::prepareAsset(const core::EntityId& assetId, const std::string& path)
+{
+    {
+        std::lock_guard<std::mutex> lock(prepareMutex);
+        prepareJobs.push_back(PrepareJob {assetId, path});
+    }
+    prepareCv.notify_one();
+}
+
+void AudioEngine::compileAndPublish()
+{
+    mailbox.reclaimRetired();
+    auto rate = sampleRate.load(std::memory_order_relaxed);
+    if (!(rate > 0.0))
+        rate = 48000.0;
+
+    auto compiled = compileSnapshot(projectDocument, preparedAssets, rate, snapshotGeneration++);
+    if (!compiled.ok)
+    {
+        compileError = compiled.error;
+        return;
+    }
+
+    compileError.clear();
+    compileWarning = compiled.warning;
+    mailbox.publish(std::make_unique<EngineSnapshot>(std::move(compiled.snapshot)));
+}
+
+void AudioEngine::workerLoop()
+{
+    while (alive != nullptr && alive->load(std::memory_order_acquire))
+    {
+        PrepareJob job;
+        {
+            std::unique_lock<std::mutex> lock(prepareMutex);
+            prepareCv.wait(lock, [this]
+            {
+                return !prepareJobs.empty() || alive == nullptr || !alive->load(std::memory_order_relaxed);
+            });
+            if (alive == nullptr || !alive->load(std::memory_order_relaxed))
+                return;
+            if (prepareJobs.empty())
+                continue;
+            job = std::move(prepareJobs.front());
+            prepareJobs.erase(prepareJobs.begin());
+        }
+
+        auto decoded = decodeWavFile(job.path, job.assetId);
+        auto flag = alive;
+        juce::MessageManager::callAsync([this, flag, decoded = std::move(decoded), assetId = job.assetId]() mutable
+        {
+            if (flag == nullptr || !flag->load(std::memory_order_acquire))
+                return;
+
+            if (decoded.ok)
+            {
+                preparedAssets[assetId.value] = std::move(decoded.asset);
+            }
+            else
+            {
+                const auto existing = preparedAssets.find(assetId.value);
+                if (existing == preparedAssets.end() || !existing->second.available)
+                    preparedAssets[assetId.value] = std::move(decoded.asset);
+            }
+            prepareStatus = decoded.ok ? std::string() : decoded.error;
+            compileAndPublish();
+            if (assetPreparedCallback)
+                assetPreparedCallback(assetId, decoded.ok, decoded.error);
+        });
+    }
+}
+
+void AudioEngine::handleAsyncUpdate()
+{
+    compileAndPublish();
+}
+
 juce::String AudioEngine::preferencesPath() const
 {
     return DevicePreferences::file().getFullPathName();
@@ -179,6 +326,11 @@ AudioStatus AudioEngine::snapshotStatus() const
     status.outputPeak = outputPeak.load(std::memory_order_relaxed);
     status.errorMessage = lastError.toStdString();
     status.preferencesPath = DevicePreferences::file().getFullPathName().toStdString();
+    status.compileError = compileError;
+    status.projectStatus = prepareStatus.empty() ? compileWarning : prepareStatus;
+    status.snapshotGeneration = snapshotGeneration;
+    if (const auto* snapshot = mailbox.peekPublished())
+        status.preparedClipCount = static_cast<int>(snapshot->clips.size());
     status.transport = transport.snapshot();
     return status;
 }
@@ -255,6 +407,7 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
     bufferSize.store(newBuffer, std::memory_order_relaxed);
     running.store(true, std::memory_order_relaxed);
     setRuntimeState(DeviceRuntimeState::running);
+    triggerAsyncUpdate();
 }
 
 void AudioEngine::audioDeviceStopped()
@@ -273,9 +426,27 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const*,
                                                    int numSamples,
                                                    const juce::AudioIODeviceCallbackContext&)
 {
-    transport.processBlock(numSamples);
-    toneRenderer.render(outputChannelData, numOutputChannels, numSamples);
-    outputPeak.store(toneRenderer.lastPeak(), std::memory_order_relaxed);
+    transport.applyPendingCommands();
+    const auto blockStart = transport.samplePosition();
+    const bool playing = transport.isPlaying();
+
+    clearOutputs(outputChannelData, numOutputChannels, numSamples);
+
+    if (playing)
+    {
+        const auto* snapshot = mailbox.loadForAudio();
+        const auto deviceRate = sampleRate.load(std::memory_order_relaxed);
+        if (snapshot != nullptr
+            && snapshot->renderSampleRate > 0.0
+            && std::abs(snapshot->renderSampleRate - deviceRate) < 0.5)
+        {
+            mixPreparedClips(*snapshot, blockStart, numSamples, outputChannelData, numOutputChannels);
+        }
+    }
+
+    transport.advance(numSamples);
+    toneRenderer.mix(outputChannelData, numOutputChannels, numSamples);
+    outputPeak.store(measurePeak(outputChannelData, numOutputChannels, numSamples), std::memory_order_relaxed);
 }
 
 void AudioEngine::audioDeviceError(const juce::String&)
