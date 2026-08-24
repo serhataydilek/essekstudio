@@ -4,6 +4,7 @@ add_executable(essekstudio_tests
     DevicePreferencesTests.cpp
     TestToneRendererTests.cpp
     TransportClockTests.cpp
+    ProjectDocumentTests.cpp
 )
 
 target_link_libraries(essekstudio_tests

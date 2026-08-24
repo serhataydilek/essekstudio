@@ -1,5 +1,8 @@
 add_library(essekstudio_core STATIC
     src/Version.cpp
+    src/EntityId.cpp
+    src/TimelineTime.cpp
+    src/ProjectDocument.cpp
 )
 
 target_include_directories(essekstudio_core
