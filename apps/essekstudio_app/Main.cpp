@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include <essekstudio/core/Version.h>
+#include <essekstudio/engine/AudioEngine.h>
 
 class EssekstudioApplication final : public juce::JUCEApplication
 {
@@ -26,12 +27,17 @@ public:
 
     void initialise(const juce::String&) override
     {
-        mainWindow = std::make_unique<essekstudio::app::MainWindow>();
+        audioEngine = std::make_unique<essekstudio::engine::AudioEngine>();
+        audioEngine->initialise();
+        mainWindow = std::make_unique<essekstudio::app::MainWindow>(*audioEngine);
     }
 
     void shutdown() override
     {
         mainWindow.reset();
+        if (audioEngine != nullptr)
+            audioEngine->shutdown();
+        audioEngine.reset();
     }
 
     void systemRequestedQuit() override
@@ -40,6 +46,7 @@ public:
     }
 
 private:
+    std::unique_ptr<essekstudio::engine::AudioEngine> audioEngine;
     std::unique_ptr<essekstudio::app::MainWindow> mainWindow;
 };
 

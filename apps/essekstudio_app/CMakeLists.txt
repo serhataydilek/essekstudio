@@ -12,12 +12,19 @@ target_sources(essekstudio_app
         Main.cpp
         MainWindow.cpp
         MainWindow.h
+        AudioFoundationComponent.cpp
+        AudioFoundationComponent.h
 )
 
 target_compile_definitions(essekstudio_app
     PRIVATE
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
+        JUCE_PLUGINHOST_VST=0
+        JUCE_PLUGINHOST_VST3=0
+        JUCE_PLUGINHOST_AU=0
+        JUCE_PLUGINHOST_LADSPA=0
+        JUCE_PLUGINHOST_LV2=0
         JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:essekstudio_app,JUCE_PRODUCT_NAME>"
         JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:essekstudio_app,JUCE_VERSION>"
 )
@@ -25,6 +32,8 @@ target_compile_definitions(essekstudio_app
 target_link_libraries(essekstudio_app
     PRIVATE
         essekstudio_core
+        essekstudio_engine
+        juce::juce_audio_utils
         juce::juce_gui_basics
         juce::juce_recommended_config_flags
 )

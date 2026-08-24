@@ -1,5 +1,6 @@
 #pragma once
 
+#include <essekstudio/engine/AudioEngine.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 namespace essekstudio::app {
@@ -7,7 +8,7 @@ namespace essekstudio::app {
 class MainWindow final : public juce::DocumentWindow
 {
 public:
-    MainWindow();
+    explicit MainWindow(engine::AudioEngine& audioEngine);
     void closeButtonPressed() override;
 
 private:
