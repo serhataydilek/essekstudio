@@ -12,3 +12,5 @@
 9. Personal workflow tools: analysis, tagging, templates, optional helpers.
 
 Each phase starts only when the previous phase’s automated tests and manual acceptance checklist pass. No later phase is partially started during Phase 0.
+
+Phase 1 (device, tone, transport shell, restart/recovery) is implemented. Phase 2 sample/clip work has not started.

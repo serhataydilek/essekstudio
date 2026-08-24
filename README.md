@@ -2,20 +2,20 @@
 
 `essekstudio` is a Windows 11 x64 desktop DAW written in C++20 with JUCE, CMake, and MSVC.
 
-This repository currently contains **Phase 1A: audio device and real-time test-tone foundation**. It can open a Windows audio output device, render a deterministic 440 Hz test tone, and show device/meter diagnostics. It does not implement a DAW (no transport, clips, mixer, MIDI, or plugins).
+This repository currently contains **Phase 1: audio foundation**. It can open a Windows audio output device, render a deterministic 440 Hz test tone, run a sample-accurate transport clock, restart/recover audio, and show device/meter diagnostics. It does not implement a DAW (no clips, mixer, MIDI, or plugins).
 
 ## Current status
 
-Phase 1A:
+Phase 1 (1A device/tone + 1B transport/recovery):
 
 - `essekstudio_core` — JUCE-free static library with a deterministic version identifier
-- `essekstudio_engine` — test-tone renderer plus `AudioDeviceManager` lifecycle, callback, and local device preferences
-- `essekstudio_app` — status shell with device info, test-tone toggle, meter, CPU/xrun readouts, and JUCE audio settings
-- `essekstudio_tests` — Catch2 tests registered with CTest, including tone-renderer coverage
+- `essekstudio_engine` — test-tone renderer, sample-accurate transport clock, `AudioDeviceManager` lifecycle, callback, restart/recovery, and local device preferences
+- `essekstudio_app` — engineering shell with transport controls, test-tone toggle, meter, CPU/xrun readouts, restart/close/reopen, and JUCE audio settings
+- `essekstudio_tests` — Catch2 tests registered with CTest, including tone-renderer and transport-clock coverage
 
-Device preferences are stored per-machine under `%AppData%/essekstudio/audio-device.xml`, not in a project file.
+Device preferences are stored per-machine at the resolved JUCE user-application-data path, typically `C:\Users\<user>\AppData\Roaming\essekstudio\audio-device.xml`. That file is not a project document.
 
-Sequencing, plugin hosting, scanner, and DAW editing belong to later phases.
+Transport is a real-time sample clock, not clip playback. Test tone is independent of Play/Stop. ASIO is not enabled in this build. Sequencing, plugin hosting, scanner, and DAW editing belong to later phases.
 
 ## Prerequisites
 

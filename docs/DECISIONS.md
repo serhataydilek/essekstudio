@@ -19,3 +19,11 @@ Use immutable UUID-like IDs and a schema-versioned `.essekstudio` project direct
 ## ADR-005: VST3 helper-process discovery
 
 Scan VST3 plug-ins through a dedicated helper beginning in Phase 6. Normal playback sandboxing and delay compensation are separate later decisions.
+
+## ADR-006: Sample-accurate transport clock
+
+Authoritative transport time is an `int64` sample position advanced only by audio-callback frame counts. Elapsed seconds are derived for display. Play starts advancing; Stop freezes position; Play again resumes; Return-to-start zeros the position and, if already playing, continues playing from zero. Device restart does not reset the timeline. A sample-rate change converts position so logical elapsed time is preserved: `newPos = round(oldPos * newRate / oldRate)`. Test tone enablement is independent of transport.
+
+## ADR-007: Bounded SPSC transport commands
+
+UI publishes Play/Stop/Return-to-start into a 16-slot lock-free SPSC queue of `uint32_t` command ids. The audio thread drains the queue in FIFO order at the start of each block so sequences such as Play → Stop → Return-to-start → Play remain ordered. This is not a general-purpose engine command bus.
