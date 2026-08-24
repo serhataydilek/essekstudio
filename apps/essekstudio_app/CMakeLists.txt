@@ -1,5 +1,5 @@
 juce_add_gui_app(essekstudio_app
-    PRODUCT_NAME "essekstudio"
+    PRODUCT_NAME "essekstudio_app"
     COMPANY_NAME "essekstudio"
     BUNDLE_ID "com.essekstudio.app"
     NEEDS_WEB_BROWSER FALSE

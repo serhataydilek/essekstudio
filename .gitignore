@@ -8,6 +8,7 @@ CMakeFiles/
 cmake_install.cmake
 CTestTestfile.cmake
 CTestConfiguration.ini
+DartConfiguration.tcl
 Testing/
 compile_commands.json
 .ninja_log

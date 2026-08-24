@@ -7,7 +7,9 @@ class EssekstudioApplication final : public juce::JUCEApplication
 public:
     const juce::String getApplicationName() override
     {
-        return JUCE_APPLICATION_NAME_STRING;
+        return juce::String::fromUTF8(
+            essekstudio::core::applicationName.data(),
+            static_cast<int>(essekstudio::core::applicationName.size()));
     }
 
     const juce::String getApplicationVersion() override
