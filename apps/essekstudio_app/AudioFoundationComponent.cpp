@@ -1,5 +1,7 @@
 #include "AudioFoundationComponent.h"
 
+#include <cmath>
+
 namespace essekstudio::app {
 namespace {
 
@@ -10,6 +12,18 @@ const auto accent = juce::Colour(0xff3d9a6a);
 juce::String makeLine(const juce::String& key, const juce::String& value)
 {
     return key + ": " + value;
+}
+
+juce::String formatTransportTime(double seconds)
+{
+    if (!(seconds > 0.0) || !std::isfinite(seconds))
+        seconds = 0.0;
+
+    const auto totalMs = juce::jmax(0, static_cast<int>(std::llround(seconds * 1000.0)));
+    const auto minutes = totalMs / 60000;
+    const auto secs = (totalMs / 1000) % 60;
+    const auto millis = totalMs % 1000;
+    return juce::String::formatted("%02d:%02d.%03d", minutes, secs, millis);
 }
 
 } // namespace
@@ -23,36 +37,53 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     title.setFont(juce::FontOptions(22.0f, juce::Font::bold));
 
     for (auto* label : { &deviceLabel, &typeLabel, &sampleRateLabel, &bufferLabel,
-                         &statusLabel, &cpuLabel, &xrunLabel, &availableTypesLabel, &meterCaption })
+                         &statusLabel, &cpuLabel, &xrunLabel, &availableTypesLabel,
+                         &preferencesLabel, &transportStateLabel, &transportTimeLabel,
+                         &transportSamplesLabel, &errorLabel, &meterCaption })
     {
         label->setColour(juce::Label::textColourId, juce::Colours::lightgrey);
         addAndMakeVisible(*label);
     }
 
     meterCaption.setText("Output peak", juce::dontSendNotification);
+    errorLabel.setColour(juce::Label::textColourId, juce::Colour(0xffd08080));
     addAndMakeVisible(title);
+    addAndMakeVisible(playButton);
+    addAndMakeVisible(stopButton);
+    addAndMakeVisible(returnButton);
     addAndMakeVisible(toneButton);
+    addAndMakeVisible(restartButton);
+    addAndMakeVisible(closeAudioButton);
+    addAndMakeVisible(reopenButton);
     addAndMakeVisible(settingsButton);
     addAndMakeVisible(meterBar);
     addChildComponent(deviceSelector);
 
     toneButton.setColour(juce::ToggleButton::textColourId, juce::Colours::white);
+
+    playButton.onClick = [this] { engine.play(); };
+    stopButton.onClick = [this] { engine.stop(); };
+    returnButton.onClick = [this] { engine.returnToStart(); };
+    restartButton.onClick = [this] { engine.restartAudio(); };
+    closeAudioButton.onClick = [this] { engine.closeAudioOutput(); };
+    reopenButton.onClick = [this] { engine.reopenAudioOutput(); };
     toneButton.onClick = [this]
     {
         engine.setToneEnabled(toneButton.getToggleState());
     };
-
     settingsButton.onClick = [this]
     {
         settingsVisible = !settingsVisible;
         deviceSelector.setVisible(settingsVisible);
-        settingsButton.setButtonText(settingsVisible ? "Hide Settings" : "Audio Settings");
+        const auto settingsText = settingsVisible ? "Hide Settings" : "Audio Settings";
+        settingsButton.setButtonText(settingsText);
+        settingsButton.setTitle(settingsText);
         resized();
     };
 
     refreshStatus();
     startTimerHz(15);
-    setSize(760, 560);
+    setSize(820, 760);
 }
 
 AudioFoundationComponent::~AudioFoundationComponent()
@@ -78,11 +109,11 @@ void AudioFoundationComponent::resized()
 {
     auto bounds = getLocalBounds().reduced(32, 28);
     title.setBounds(bounds.removeFromTop(32));
-    bounds.removeFromTop(12);
+    bounds.removeFromTop(8);
 
     auto row = [&bounds]()
     {
-        return bounds.removeFromTop(24);
+        return bounds.removeFromTop(22);
     };
 
     deviceLabel.setBounds(row());
@@ -93,16 +124,35 @@ void AudioFoundationComponent::resized()
     cpuLabel.setBounds(row());
     xrunLabel.setBounds(row());
     availableTypesLabel.setBounds(row());
-    bounds.removeFromTop(8);
+    preferencesLabel.setBounds(row());
+    transportStateLabel.setBounds(row());
+    transportTimeLabel.setBounds(row());
+    transportSamplesLabel.setBounds(row());
+    errorLabel.setBounds(row());
+    bounds.removeFromTop(6);
     meterCaption.setBounds(row());
-    meterBar.setBounds(bounds.removeFromTop(18));
-    bounds.removeFromTop(16);
+    meterBar.setBounds(bounds.removeFromTop(16));
+    bounds.removeFromTop(12);
 
-    auto buttons = bounds.removeFromTop(32);
-    toneButton.setBounds(buttons.removeFromLeft(160));
-    buttons.removeFromLeft(12);
-    settingsButton.setBounds(buttons.removeFromLeft(160));
-    bounds.removeFromTop(16);
+    auto transportRow = bounds.removeFromTop(28);
+    playButton.setBounds(transportRow.removeFromLeft(90));
+    transportRow.removeFromLeft(8);
+    stopButton.setBounds(transportRow.removeFromLeft(90));
+    transportRow.removeFromLeft(8);
+    returnButton.setBounds(transportRow.removeFromLeft(140));
+    bounds.removeFromTop(8);
+
+    auto deviceRow = bounds.removeFromTop(28);
+    toneButton.setBounds(deviceRow.removeFromLeft(120));
+    deviceRow.removeFromLeft(8);
+    restartButton.setBounds(deviceRow.removeFromLeft(120));
+    deviceRow.removeFromLeft(8);
+    closeAudioButton.setBounds(deviceRow.removeFromLeft(110));
+    deviceRow.removeFromLeft(8);
+    reopenButton.setBounds(deviceRow.removeFromLeft(120));
+    deviceRow.removeFromLeft(8);
+    settingsButton.setBounds(deviceRow.removeFromLeft(130));
+    bounds.removeFromTop(12);
 
     if (settingsVisible)
         deviceSelector.setBounds(bounds);
@@ -117,6 +167,14 @@ void AudioFoundationComponent::refreshStatus()
 {
     const auto status = engine.snapshotStatus();
     displayedPeak = juce::jmax(status.outputPeak, displayedPeak * 0.78f);
+    if (status.state == engine::DeviceRuntimeState::stopped
+        || status.state == engine::DeviceRuntimeState::noDevice
+        || status.state == engine::DeviceRuntimeState::error)
+    {
+        displayedPeak *= 0.5f;
+        if (displayedPeak < 0.0001f)
+            displayedPeak = 0.0f;
+    }
 
     deviceLabel.setText(makeLine("Device", status.deviceName), juce::dontSendNotification);
     typeLabel.setText(makeLine("Type", status.deviceType), juce::dontSendNotification);
@@ -125,20 +183,21 @@ void AudioFoundationComponent::refreshStatus()
                             juce::dontSendNotification);
     bufferLabel.setText(makeLine("Buffer",
                                  status.bufferSize > 0 ? juce::String(status.bufferSize) + " samples" : "-"),
-                        juce::dontSendNotification);
+                            juce::dontSendNotification);
     statusLabel.setText(makeLine("Status", engine::toString(status.state)), juce::dontSendNotification);
     cpuLabel.setText(makeLine("CPU", juce::String(status.cpuUsage * 100.0, 2) + " %"), juce::dontSendNotification);
     xrunLabel.setText(makeLine("Xruns", juce::String(status.xrunCount)), juce::dontSendNotification);
+    preferencesLabel.setText(makeLine("Preferences", status.preferencesPath.empty() ? "-" : status.preferencesPath),
+                             juce::dontSendNotification);
+    transportStateLabel.setText(makeLine("Transport", engine::toString(status.transport.state)),
+                                juce::dontSendNotification);
+    transportTimeLabel.setText(makeLine("Position", formatTransportTime(status.transport.elapsedSeconds)),
+                               juce::dontSendNotification);
+    transportSamplesLabel.setText(makeLine("Samples", juce::String(status.transport.samplePosition)),
+                                  juce::dontSendNotification);
+    errorLabel.setText(makeLine("Last error", status.errorMessage.empty() ? "-" : status.errorMessage),
+                       juce::dontSendNotification);
     toneButton.setToggleState(status.toneEnabled, juce::dontSendNotification);
-
-    if ((status.state == engine::DeviceRuntimeState::error
-         || status.state == engine::DeviceRuntimeState::noDevice)
-        && !status.errorMessage.empty())
-    {
-        statusLabel.setText(makeLine("Status",
-                                     juce::String(engine::toString(status.state)) + " - " + status.errorMessage),
-                            juce::dontSendNotification);
-    }
 
     juce::StringArray typeNames;
     for (auto* type : engine.deviceManager().getAvailableDeviceTypes())
