@@ -27,3 +27,15 @@ Authoritative transport time is an `int64` sample position advanced only by audi
 ## ADR-007: Bounded SPSC transport commands
 
 UI publishes Play/Stop/Return-to-start into a 16-slot lock-free SPSC queue of `uint32_t` command ids. The audio thread drains the queue in FIFO order at the start of each block so sequences such as Play → Stop → Return-to-start → Play remain ordered. This is not a general-purpose engine command bus.
+
+## ADR-008: Absolute tick timeline
+
+Store clip placement in integer ticks at 28,224,000 per second, not in the current device sample index. Convert to render samples with rounded 64-bit integer math. This is deterministic, survives sample-rate changes, and can later host a tempo map without rewriting clip identity. Clips are not beat-based in Phase 2A.
+
+## ADR-009: Epoch mailbox for engine snapshots
+
+Publish prepared snapshots with an atomic raw pointer plus an epoch handshake. The audio callback records the epoch it has seen; the message thread reclaims retired `unique_ptr`s only after that handshake. This avoids `shared_ptr` last-release destruction on the audio thread.
+
+## ADR-010: In-memory WAV prepare and pre-resample
+
+Phase 2A fully decodes short WAV assets on a worker and pre-resamples them to the current engine rate before publish. The callback copies/mixes prepared stereo PCM. This trades memory for real-time safety. Streaming, arbitrary codecs, and files longer than 120 s at 192 kHz are out of scope.

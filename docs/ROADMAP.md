@@ -13,4 +13,4 @@
 
 Each phase starts only when the previous phase’s automated tests and manual acceptance checklist pass. No later phase is partially started during Phase 0.
 
-Phase 1 (device, tone, transport shell, restart/recovery) is implemented. Phase 2 sample/clip work has not started.
+Phase 1 (device, tone, transport shell, restart/recovery) is implemented. Phase 2A (WAV import, prepared clips, sample-accurate timeline playback, engineering timeline UI) is implemented. Phase 2B (project save/load, looping, clip gain/pan, offline export, asset relink) has not started.

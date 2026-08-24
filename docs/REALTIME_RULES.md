@@ -6,10 +6,14 @@ UI-to-engine changes use bounded lock-free command queues and atomics for small 
 
 Every future audio change must document its callback allocations, locking behavior, worst-case work, and device-change behavior. A code review fails if a callback reaches filesystem/UI/project parsing paths or introduces a blocking primitive.
 
-The Phase 1 callback path is:
+The Phase 2A callback path is:
 
-JUCE device callback → `AudioEngine::audioDeviceIOCallbackWithContext` → `TransportClock::processBlock` → `TestToneRenderer::render` → atomic peak store.
+JUCE device callback → `AudioEngine::audioDeviceIOCallbackWithContext` → `TransportClock::applyPendingCommands` → `SnapshotMailbox::loadForAudio` → `mixPreparedClips` → `TransportClock::advance` → `TestToneRenderer::mix` → atomic peak store.
 
-That path consumes a bounded SPSC command queue (lock-free `uint32_t` slots on Windows x64/MSVC), advances an `int64` sample position only while playing, renders the diagnostic tone from atomics, and publishes peak through an atomic. It performs no UI, file, settings, string, XML, or heap work.
+That path consumes a bounded SPSC command queue (lock-free `uint32_t` slots on Windows x64/MSVC), advances an `int64` sample position only while playing, mixes prepared clip samples by pointer arithmetic into already-cleared output, additively mixes the diagnostic tone from atomics, and publishes peak through an atomic.
 
-`TransportClock::setSampleRate` runs from `audioDeviceAboutToStart`, not from the IO callback. Device preference I/O stays on the message thread.
+It performs no UI, file, settings, string, XML, WAV decode, waveform generation, snapshot destruction, `shared_ptr` release, mutex, map insertion, or heap allocation. `loadForAudio` only loads atomics and stores an epoch. Clip descriptors and PCM buffers are already in the published snapshot. Unused output channels are cleared every block.
+
+`TransportClock::setSampleRate` runs from `audioDeviceAboutToStart`, not from the IO callback. Device-rate changes `triggerAsyncUpdate()` so recompile/resample happens on the message thread. Device preference I/O, WAV decode, snapshot compile, and mailbox reclaim stay off the audio thread.
+
+Message-thread status reads use `peekPublished()` so they cannot claim the audio epoch and accidentally allow reclamation of a snapshot the callback still holds.

@@ -1,5 +1,7 @@
 # Project format
 
+Phase 2A does not save or load projects. The in-memory `ProjectDocument` is the editable model, but there is no `.essekstudio` file yet. The notes below remain the intended later format.
+
 During development, projects use an original `.essekstudio` directory: `project.json` for schema-versioned document data, `plugin-state/<slot-id>.bin` for opaque plug-in state, `media/` for collected copies, and disposable cache/waveform data.
 
 Audio normally remains externally referenced until the user runs asset collection. IDs are UUID-like immutable identifiers for tracks, clips, assets, plug-in slots, and automation lanes. Saves write a temporary manifest/state set, flush it, then atomically replace the previous generation. Autosave uses dated copies.

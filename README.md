@@ -2,20 +2,20 @@
 
 `essekstudio` is a Windows 11 x64 desktop DAW written in C++20 with JUCE, CMake, and MSVC.
 
-This repository currently contains **Phase 1: audio foundation**. It can open a Windows audio output device, render a deterministic 440 Hz test tone, run a sample-accurate transport clock, restart/recover audio, and show device/meter diagnostics. It does not implement a DAW (no clips, mixer, MIDI, or plugins).
+This repository currently contains **Phase 2A: WAV timeline playback**. It can import a short PCM WAV, place clips on an absolute tick timeline, prepare audio off the callback, and play those clips sample-accurately through the Phase 1 device/transport foundation. It does not save projects, export audio, host plugins, or provide a mixer.
 
 ## Current status
 
-Phase 1 (1A device/tone + 1B transport/recovery):
+Phase 2A (WAV asset, prepared clip, timeline playback) on top of Phase 1:
 
-- `essekstudio_core` — JUCE-free static library with a deterministic version identifier
-- `essekstudio_engine` — test-tone renderer, sample-accurate transport clock, `AudioDeviceManager` lifecycle, callback, restart/recovery, and local device preferences
-- `essekstudio_app` — engineering shell with transport controls, test-tone toggle, meter, CPU/xrun readouts, restart/close/reopen, and JUCE audio settings
-- `essekstudio_tests` — Catch2 tests registered with CTest, including tone-renderer and transport-clock coverage
+- `essekstudio_core` — JUCE-free `ProjectDocument`, stable `EntityId`s, and tick timeline math
+- `essekstudio_engine` — WAV decode/prepare, immutable `EngineSnapshot`, epoch mailbox, clip mixer, plus Phase 1 device/transport/tone
+- `essekstudio_app` — engineering shell with Import WAV, one track lane, waveform envelope, clip start/offset fields, transport, test tone, and device diagnostics
+- `essekstudio_tests` — Catch2/CTest coverage including generated-WAV clip playback and snapshot mailbox tests
 
-Device preferences are stored per-machine at the resolved JUCE user-application-data path, typically `C:\Users\<user>\AppData\Roaming\essekstudio\audio-device.xml`. That file is not a project document.
+Device preferences remain per-machine at the JUCE user-application-data path, typically `C:\Users\<user>\AppData\Roaming\essekstudio\audio-device.xml`. That file is not a project document. There is no `.essekstudio` save/load yet.
 
-Transport is a real-time sample clock, not clip playback. Test tone is independent of Play/Stop. ASIO is not enabled in this build. Sequencing, plugin hosting, scanner, and DAW editing belong to later phases.
+Transport still owns the playhead. Clips render only while playing. Test tone is independent and mixes additively with clips. ASIO is not enabled. MIDI, mixer, plugins, looping, clip gain/pan, and offline export belong to later phases.
 
 ## Prerequisites
 
