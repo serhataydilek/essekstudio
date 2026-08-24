@@ -2,6 +2,7 @@ add_library(essekstudio_engine STATIC
     src/AudioStatus.cpp
     src/DevicePreferences.cpp
     src/TestToneRenderer.cpp
+    src/TransportClock.cpp
     src/AudioEngine.cpp
 )
 

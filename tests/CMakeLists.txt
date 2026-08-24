@@ -3,6 +3,7 @@ add_executable(essekstudio_tests
     AudioStatusTests.cpp
     DevicePreferencesTests.cpp
     TestToneRendererTests.cpp
+    TransportClockTests.cpp
 )
 
 target_link_libraries(essekstudio_tests
