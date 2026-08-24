@@ -1,11 +1,28 @@
 #pragma once
 
+#include <essekstudio/core/ProjectDocument.h>
 #include <essekstudio/engine/AudioEngine.h>
 
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 namespace essekstudio::app {
+
+class TimelineLaneComponent final : public juce::Component
+{
+public:
+    TimelineLaneComponent(engine::AudioEngine& audioEngine, core::ProjectDocument& projectDocument);
+
+    void paint(juce::Graphics& graphics) override;
+    void setPlayheadSeconds(double seconds);
+    void setPixelsPerSecond(double pixels);
+
+private:
+    engine::AudioEngine& engine;
+    core::ProjectDocument& document;
+    double playheadSeconds {0.0};
+    double pixelsPerSecond {80.0};
+};
 
 class AudioFoundationComponent final : public juce::Component,
                                        private juce::Timer
@@ -20,8 +37,12 @@ public:
 private:
     void timerCallback() override;
     void refreshStatus();
+    void importWav();
+    void applyClipEdits();
+    void syncEditorsFromDocument();
 
     engine::AudioEngine& engine;
+    core::ProjectDocument document;
     juce::Label title;
     juce::Label deviceLabel;
     juce::Label typeLabel;
@@ -36,6 +57,8 @@ private:
     juce::Label transportTimeLabel;
     juce::Label transportSamplesLabel;
     juce::Label errorLabel;
+    juce::Label projectStatusLabel;
+    juce::Label assetLabel;
     juce::Label meterCaption;
     juce::TextButton playButton { "Play" };
     juce::TextButton stopButton { "Stop" };
@@ -45,8 +68,16 @@ private:
     juce::TextButton closeAudioButton { "Close Audio" };
     juce::TextButton reopenButton { "Reopen Audio" };
     juce::TextButton settingsButton { "Audio Settings" };
+    juce::TextButton importButton { "Import WAV" };
+    juce::Label startCaption;
+    juce::Label offsetCaption;
+    juce::TextEditor startEditor;
+    juce::TextEditor offsetEditor;
+    juce::TextButton applyClipButton { "Apply Clip" };
     juce::Component meterBar;
+    TimelineLaneComponent timeline;
     juce::AudioDeviceSelectorComponent deviceSelector;
+    std::unique_ptr<juce::FileChooser> fileChooser;
     float displayedPeak {0.0f};
     bool settingsVisible {false};
 

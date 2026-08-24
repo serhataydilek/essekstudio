@@ -1,5 +1,8 @@
 #include "AudioFoundationComponent.h"
 
+#include <essekstudio/core/TimelineTime.h>
+#include <essekstudio/engine/TestToneRenderer.h>
+
 #include <cmath>
 
 namespace essekstudio::app {
@@ -28,8 +31,81 @@ juce::String formatTransportTime(double seconds)
 
 } // namespace
 
+TimelineLaneComponent::TimelineLaneComponent(engine::AudioEngine& audioEngine, core::ProjectDocument& projectDocument)
+    : engine(audioEngine),
+      document(projectDocument)
+{
+}
+
+void TimelineLaneComponent::setPlayheadSeconds(double seconds)
+{
+    playheadSeconds = seconds > 0.0 ? seconds : 0.0;
+}
+
+void TimelineLaneComponent::setPixelsPerSecond(double pixels)
+{
+    pixelsPerSecond = pixels > 1.0 ? pixels : 1.0;
+}
+
+void TimelineLaneComponent::paint(juce::Graphics& graphics)
+{
+    graphics.fillAll(juce::Colour(0xff101010));
+    graphics.setColour(juce::Colour(0xff2a2a2a));
+    graphics.drawRect(getLocalBounds());
+
+    const auto* clip = document.firstClip();
+    if (clip != nullptr)
+    {
+        const auto startSeconds = core::ticksToSeconds(clip->timelineStartTicks);
+        const auto durationSeconds = juce::jmax(0.05, core::ticksToSeconds(clip->durationTicks));
+        const float x = static_cast<float>(startSeconds * pixelsPerSecond);
+        const float width = static_cast<float>(durationSeconds * pixelsPerSecond);
+        auto clipBounds = juce::Rectangle<float>(x + 4.0f, 10.0f, width, static_cast<float>(getHeight() - 20));
+        graphics.setColour(juce::Colour(0xff244a38));
+        graphics.fillRoundedRectangle(clipBounds, 4.0f);
+        graphics.setColour(accent);
+        graphics.drawRoundedRectangle(clipBounds, 4.0f, 1.0f);
+
+        if (const auto* prepared = engine.preparedAsset(clip->assetId))
+        {
+            const auto& envelope = prepared->waveform;
+            if (envelope.bucketCount > 1 && envelope.minima.size() == envelope.maxima.size())
+            {
+                juce::Path path;
+                const float mid = clipBounds.getCentreY();
+                const float amp = clipBounds.getHeight() * 0.42f;
+                for (int i = 0; i < envelope.bucketCount; ++i)
+                {
+                    const float px = clipBounds.getX()
+                                     + clipBounds.getWidth() * static_cast<float>(i)
+                                           / static_cast<float>(envelope.bucketCount - 1);
+                    const float py = mid - envelope.maxima[static_cast<std::size_t>(i)] * amp;
+                    if (i == 0)
+                        path.startNewSubPath(px, py);
+                    else
+                        path.lineTo(px, py);
+                }
+                graphics.setColour(juce::Colour(0xff8fd5b0));
+                graphics.strokePath(path, juce::PathStrokeType(1.2f));
+            }
+        }
+
+        graphics.setColour(juce::Colours::white);
+        graphics.setFont(12.0f);
+        auto name = juce::String("clip");
+        if (const auto* asset = document.findAsset(clip->assetId))
+            name = asset->originalFileName;
+        graphics.drawText(name, clipBounds.reduced(6.0f, 4.0f).toNearestInt(), juce::Justification::topLeft);
+    }
+
+    const float playX = 4.0f + static_cast<float>(playheadSeconds * pixelsPerSecond);
+    graphics.setColour(juce::Colours::white);
+    graphics.drawLine(playX, 0.0f, playX, static_cast<float>(getHeight()), 1.2f);
+}
+
 AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEngine)
     : engine(audioEngine),
+      timeline(audioEngine, document),
       deviceSelector(audioEngine.deviceManager(), 0, 0, 1, 2, false, false, true, false)
 {
     title.setText("essekstudio audio foundation", juce::dontSendNotification);
@@ -39,13 +115,16 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     for (auto* label : { &deviceLabel, &typeLabel, &sampleRateLabel, &bufferLabel,
                          &statusLabel, &cpuLabel, &xrunLabel, &availableTypesLabel,
                          &preferencesLabel, &transportStateLabel, &transportTimeLabel,
-                         &transportSamplesLabel, &errorLabel, &meterCaption })
+                         &transportSamplesLabel, &errorLabel, &projectStatusLabel,
+                         &assetLabel, &meterCaption, &startCaption, &offsetCaption })
     {
         label->setColour(juce::Label::textColourId, juce::Colours::lightgrey);
         addAndMakeVisible(*label);
     }
 
     meterCaption.setText("Output peak", juce::dontSendNotification);
+    startCaption.setText("Clip start (s)", juce::dontSendNotification);
+    offsetCaption.setText("Source offset (s)", juce::dontSendNotification);
     errorLabel.setColour(juce::Label::textColourId, juce::Colour(0xffd08080));
     addAndMakeVisible(title);
     addAndMakeVisible(playButton);
@@ -56,10 +135,19 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     addAndMakeVisible(closeAudioButton);
     addAndMakeVisible(reopenButton);
     addAndMakeVisible(settingsButton);
+    addAndMakeVisible(importButton);
+    addAndMakeVisible(startEditor);
+    addAndMakeVisible(offsetEditor);
+    addAndMakeVisible(applyClipButton);
     addAndMakeVisible(meterBar);
+    addAndMakeVisible(timeline);
     addChildComponent(deviceSelector);
 
     toneButton.setColour(juce::ToggleButton::textColourId, juce::Colours::white);
+    startEditor.setText("0.000");
+    offsetEditor.setText("0.000");
+    startEditor.setInputRestrictions(16, "0123456789.");
+    offsetEditor.setInputRestrictions(16, "0123456789.");
 
     playButton.onClick = [this] { engine.play(); };
     stopButton.onClick = [this] { engine.stop(); };
@@ -67,6 +155,8 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     restartButton.onClick = [this] { engine.restartAudio(); };
     closeAudioButton.onClick = [this] { engine.closeAudioOutput(); };
     reopenButton.onClick = [this] { engine.reopenAudioOutput(); };
+    applyClipButton.onClick = [this] { applyClipEdits(); };
+    importButton.onClick = [this] { importWav(); };
     toneButton.onClick = [this]
     {
         engine.setToneEnabled(toneButton.getToggleState());
@@ -81,13 +171,45 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
         resized();
     };
 
+    engine.setAssetPreparedCallback([this](core::EntityId assetId, bool ok, std::string error)
+    {
+        if (auto* asset = document.findAsset(assetId))
+        {
+            if (ok)
+            {
+                if (const auto* prepared = engine.preparedAsset(assetId))
+                {
+                    asset->sourceSampleRate = prepared->sourceSampleRate;
+                    asset->sourceChannelCount = prepared->channelCount;
+                    asset->sourceFrameCount = prepared->frameCount;
+                    asset->missing = false;
+                    if (auto* clip = document.firstClip(); clip != nullptr && clip->durationTicks == 0)
+                    {
+                        clip->durationTicks = core::samplesToTicks(prepared->frameCount,
+                                                                   std::llround(prepared->sourceSampleRate));
+                    }
+                }
+            }
+            else
+            {
+                asset->missing = true;
+                projectStatusLabel.setText(makeLine("Project", error), juce::dontSendNotification);
+            }
+        }
+        engine.setProject(document);
+        syncEditorsFromDocument();
+        timeline.repaint();
+    });
+
+    engine.setProject(document);
     refreshStatus();
     startTimerHz(15);
-    setSize(820, 760);
+    setSize(1100, 900);
 }
 
 AudioFoundationComponent::~AudioFoundationComponent()
 {
+    engine.setAssetPreparedCallback({});
     stopTimer();
 }
 
@@ -129,6 +251,8 @@ void AudioFoundationComponent::resized()
     transportTimeLabel.setBounds(row());
     transportSamplesLabel.setBounds(row());
     errorLabel.setBounds(row());
+    projectStatusLabel.setBounds(row());
+    assetLabel.setBounds(row());
     bounds.removeFromTop(6);
     meterCaption.setBounds(row());
     meterBar.setBounds(bounds.removeFromTop(16));
@@ -152,6 +276,20 @@ void AudioFoundationComponent::resized()
     reopenButton.setBounds(deviceRow.removeFromLeft(120));
     deviceRow.removeFromLeft(8);
     settingsButton.setBounds(deviceRow.removeFromLeft(130));
+    bounds.removeFromTop(8);
+
+    auto clipRow = bounds.removeFromTop(28);
+    importButton.setBounds(clipRow.removeFromLeft(120));
+    clipRow.removeFromLeft(8);
+    startCaption.setBounds(clipRow.removeFromLeft(100));
+    startEditor.setBounds(clipRow.removeFromLeft(80));
+    clipRow.removeFromLeft(8);
+    offsetCaption.setBounds(clipRow.removeFromLeft(120));
+    offsetEditor.setBounds(clipRow.removeFromLeft(80));
+    clipRow.removeFromLeft(8);
+    applyClipButton.setBounds(clipRow.removeFromLeft(110));
+    bounds.removeFromTop(10);
+    timeline.setBounds(bounds.removeFromTop(120));
     bounds.removeFromTop(12);
 
     if (settingsVisible)
@@ -161,6 +299,56 @@ void AudioFoundationComponent::resized()
 void AudioFoundationComponent::timerCallback()
 {
     refreshStatus();
+}
+
+void AudioFoundationComponent::importWav()
+{
+    fileChooser = std::make_unique<juce::FileChooser>("Import WAV", juce::File{}, "*.wav");
+    const auto browserFlags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
+    fileChooser->launchAsync(browserFlags, [this](const juce::FileChooser& chooser)
+    {
+        const auto file = chooser.getResult();
+        if (!file.existsAsFile())
+            return;
+
+        core::AudioAsset asset;
+        asset.sourcePath = file.getFullPathName().toStdString();
+        asset.originalFileName = file.getFileName().toStdString();
+        auto& storedAsset = document.addAsset(std::move(asset));
+
+        core::AudioClip clip;
+        clip.assetId = storedAsset.id;
+        document.addClip(clip);
+        engine.setProject(document);
+        engine.prepareAsset(storedAsset.id, storedAsset.sourcePath);
+        syncEditorsFromDocument();
+        timeline.repaint();
+    });
+}
+
+void AudioFoundationComponent::applyClipEdits()
+{
+    auto* clip = document.firstClip();
+    if (clip == nullptr)
+        return;
+
+    document.setClipTimelineStart(clip->id, core::secondsToTicks(startEditor.getText().getDoubleValue()));
+    document.setClipSourceOffset(clip->id, core::secondsToTicks(offsetEditor.getText().getDoubleValue()));
+    engine.setProject(document);
+    timeline.repaint();
+}
+
+void AudioFoundationComponent::syncEditorsFromDocument()
+{
+    if (const auto* clip = document.firstClip())
+    {
+        startEditor.setText(juce::String(core::ticksToSeconds(clip->timelineStartTicks), 3), false);
+        offsetEditor.setText(juce::String(core::ticksToSeconds(clip->sourceOffsetTicks), 3), false);
+        juce::String assetName = "-";
+        if (const auto* asset = document.findAsset(clip->assetId))
+            assetName = asset->originalFileName;
+        assetLabel.setText(makeLine("Asset", assetName), juce::dontSendNotification);
+    }
 }
 
 void AudioFoundationComponent::refreshStatus()
@@ -197,7 +385,12 @@ void AudioFoundationComponent::refreshStatus()
                                   juce::dontSendNotification);
     errorLabel.setText(makeLine("Last error", status.errorMessage.empty() ? "-" : status.errorMessage),
                        juce::dontSendNotification);
+    const auto projectText = !status.compileError.empty() ? status.compileError
+                           : (!status.projectStatus.empty() ? status.projectStatus : "ready");
+    projectStatusLabel.setText(makeLine("Project", projectText), juce::dontSendNotification);
     toneButton.setToggleState(status.toneEnabled, juce::dontSendNotification);
+    timeline.setPlayheadSeconds(status.transport.elapsedSeconds);
+    timeline.repaint();
 
     juce::StringArray typeNames;
     for (auto* type : engine.deviceManager().getAvailableDeviceTypes())
