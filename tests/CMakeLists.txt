@@ -1,10 +1,13 @@
 add_executable(essekstudio_tests
     CoreSmokeTests.cpp
+    AudioStatusTests.cpp
+    TestToneRendererTests.cpp
 )
 
 target_link_libraries(essekstudio_tests
     PRIVATE
         essekstudio_core
+        essekstudio_engine
         Catch2::Catch2WithMain
 )
 

@@ -22,6 +22,7 @@ set(CATCH_INSTALL_EXTRAS OFF CACHE BOOL "Disable Catch2 extras install" FORCE)
 add_subdirectory(third_party/Catch2)
 
 add_subdirectory(libs/essekstudio_core)
+add_subdirectory(libs/essekstudio_engine)
 add_subdirectory(apps/essekstudio_app)
 
 if(BUILD_TESTING)
