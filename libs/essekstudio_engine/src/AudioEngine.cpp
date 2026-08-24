@@ -26,8 +26,6 @@ void AudioEngine::initialise()
     setRuntimeState(DeviceRuntimeState::starting);
     lastError.clear();
     devices.addChangeListener(this);
-    openSavedOrDefaultDevice();
-    adoptCurrentSetupAsChosen();
 
     if (!callbackRegistered)
     {
@@ -35,31 +33,19 @@ void AudioEngine::initialise()
         callbackRegistered = true;
     }
 
+    openSavedOrDefaultDevice();
+    adoptCurrentSetupAsChosen();
     persistEnabled.store(true, std::memory_order_relaxed);
     persistDeviceSettings();
     captureDeviceInfoOnMessageThread();
-
-    if (devices.getCurrentAudioDevice() != nullptr)
-    {
-        lastError.clear();
-        if (!running.load(std::memory_order_relaxed))
-            setRuntimeState(DeviceRuntimeState::starting);
-    }
-    else if (lastError.isEmpty())
-    {
-        lastError = "No audio output device is available.";
-        setRuntimeState(DeviceRuntimeState::noDevice);
-    }
-    else
-    {
-        setRuntimeState(DeviceRuntimeState::error);
-    }
+    applyOpenResult();
 }
 
 void AudioEngine::shutdown()
 {
     persistDeviceSettings();
     persistEnabled.store(false, std::memory_order_relaxed);
+    setRuntimeState(DeviceRuntimeState::stopping);
 
     if (callbackRegistered)
     {
@@ -77,6 +63,78 @@ void AudioEngine::shutdown()
     setRuntimeState(DeviceRuntimeState::stopped);
 }
 
+void AudioEngine::restartAudio()
+{
+    persistDeviceSettings();
+    lastError.clear();
+    setRuntimeState(DeviceRuntimeState::stopping);
+    devices.closeAudioDevice();
+    setRuntimeState(DeviceRuntimeState::starting);
+    startCurrentSetup();
+    persistDeviceSettings();
+    captureDeviceInfoOnMessageThread();
+    applyOpenResult();
+}
+
+void AudioEngine::closeAudioOutput()
+{
+    persistDeviceSettings();
+    lastError.clear();
+    setRuntimeState(DeviceRuntimeState::stopping);
+    devices.closeAudioDevice();
+    running.store(false, std::memory_order_relaxed);
+    outputPeak.store(0.0f, std::memory_order_relaxed);
+    captureDeviceInfoOnMessageThread();
+    setRuntimeState(DeviceRuntimeState::noDevice);
+}
+
+void AudioEngine::reopenAudioOutput()
+{
+    lastError.clear();
+    setRuntimeState(DeviceRuntimeState::starting);
+    startCurrentSetup();
+    persistEnabled.store(true, std::memory_order_relaxed);
+    persistDeviceSettings();
+    captureDeviceInfoOnMessageThread();
+    applyOpenResult();
+}
+
+void AudioEngine::startCurrentSetup()
+{
+    auto setup = devices.getAudioDeviceSetup();
+    if (setup.outputDeviceName.isEmpty() && devices.getCurrentAudioDevice() == nullptr)
+    {
+        openSavedOrDefaultDevice();
+        adoptCurrentSetupAsChosen();
+        return;
+    }
+
+    const auto error = devices.setAudioDeviceSetup(setup, true);
+    if (error.isNotEmpty())
+    {
+        lastError = error;
+        openSavedOrDefaultDevice();
+        adoptCurrentSetupAsChosen();
+    }
+}
+
+void AudioEngine::applyOpenResult()
+{
+    const bool open = devices.getCurrentAudioDevice() != nullptr;
+    if (open)
+    {
+        lastError.clear();
+        if (!running.load(std::memory_order_relaxed))
+            setRuntimeState(DeviceRuntimeState::starting);
+        return;
+    }
+
+    const bool hadError = lastError.isNotEmpty();
+    if (!hadError)
+        lastError = "No audio output device is available.";
+    setRuntimeState(deviceStateAfterOpenAttempt(false, hadError));
+}
+
 void AudioEngine::setToneEnabled(bool shouldEnable) noexcept
 {
     toneRenderer.setEnabled(shouldEnable);
@@ -85,6 +143,26 @@ void AudioEngine::setToneEnabled(bool shouldEnable) noexcept
 bool AudioEngine::toneEnabled() const noexcept
 {
     return toneRenderer.enabled();
+}
+
+void AudioEngine::play() noexcept
+{
+    transport.requestPlay();
+}
+
+void AudioEngine::stop() noexcept
+{
+    transport.requestStop();
+}
+
+void AudioEngine::returnToStart() noexcept
+{
+    transport.requestReturnToStart();
+}
+
+juce::String AudioEngine::preferencesPath() const
+{
+    return DevicePreferences::file().getFullPathName();
 }
 
 AudioStatus AudioEngine::snapshotStatus() const
@@ -100,6 +178,8 @@ AudioStatus AudioEngine::snapshotStatus() const
     status.xrunCount = juce::jmax(0, devices.getXRunCount());
     status.outputPeak = outputPeak.load(std::memory_order_relaxed);
     status.errorMessage = lastError.toStdString();
+    status.preferencesPath = DevicePreferences::file().getFullPathName().toStdString();
+    status.transport = transport.snapshot();
     return status;
 }
 
@@ -110,6 +190,9 @@ void AudioEngine::persistDeviceSettings()
 
     const auto xml = devices.createStateXml();
     if (xml == nullptr)
+        return;
+
+    if (xml->getStringAttribute("audioOutputDeviceName").isEmpty())
         return;
 
     DevicePreferences::save(*xml);
@@ -167,6 +250,7 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
     const auto newRate = device != nullptr ? device->getCurrentSampleRate() : 44100.0;
     const auto newBuffer = device != nullptr ? device->getCurrentBufferSizeSamples() : 0;
     toneRenderer.setSampleRate(newRate);
+    transport.setSampleRate(newRate);
     sampleRate.store(newRate, std::memory_order_relaxed);
     bufferSize.store(newBuffer, std::memory_order_relaxed);
     running.store(true, std::memory_order_relaxed);
@@ -177,7 +261,8 @@ void AudioEngine::audioDeviceStopped()
 {
     running.store(false, std::memory_order_relaxed);
     outputPeak.store(0.0f, std::memory_order_relaxed);
-    if (runtimeState.load(std::memory_order_relaxed) != DeviceRuntimeState::error)
+    const auto state = runtimeState.load(std::memory_order_relaxed);
+    if (state != DeviceRuntimeState::error && state != DeviceRuntimeState::starting)
         setRuntimeState(DeviceRuntimeState::stopped);
 }
 
@@ -188,6 +273,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const*,
                                                    int numSamples,
                                                    const juce::AudioIODeviceCallbackContext&)
 {
+    transport.processBlock(numSamples);
     toneRenderer.render(outputChannelData, numOutputChannels, numSamples);
     outputPeak.store(toneRenderer.lastPeak(), std::memory_order_relaxed);
 }

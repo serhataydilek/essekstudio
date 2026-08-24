@@ -2,6 +2,7 @@
 
 #include <essekstudio/engine/AudioStatus.h>
 #include <essekstudio/engine/TestToneRenderer.h>
+#include <essekstudio/engine/TransportClock.h>
 
 #include <juce_audio_devices/juce_audio_devices.h>
 
@@ -21,13 +22,21 @@ public:
 
     void initialise();
     void shutdown();
+    void restartAudio();
+    void closeAudioOutput();
+    void reopenAudioOutput();
 
     void setToneEnabled(bool shouldEnable) noexcept;
     [[nodiscard]] bool toneEnabled() const noexcept;
 
+    void play() noexcept;
+    void stop() noexcept;
+    void returnToStart() noexcept;
+
     [[nodiscard]] AudioStatus snapshotStatus() const;
     [[nodiscard]] juce::AudioDeviceManager& deviceManager() noexcept { return devices; }
     [[nodiscard]] const juce::AudioDeviceManager& deviceManager() const noexcept { return devices; }
+    [[nodiscard]] juce::String preferencesPath() const;
 
     void persistDeviceSettings();
 
@@ -45,11 +54,14 @@ private:
 
     void openSavedOrDefaultDevice();
     void adoptCurrentSetupAsChosen();
+    void startCurrentSetup();
     void captureDeviceInfoOnMessageThread();
     void setRuntimeState(DeviceRuntimeState newState) noexcept;
+    void applyOpenResult();
 
     juce::AudioDeviceManager devices;
     TestToneRenderer toneRenderer;
+    TransportClock transport;
     std::atomic<DeviceRuntimeState> runtimeState {DeviceRuntimeState::noDevice};
     std::atomic<bool> running {false};
     std::atomic<double> sampleRate {0.0};

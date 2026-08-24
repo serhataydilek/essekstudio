@@ -1,5 +1,7 @@
 #pragma once
 
+#include <essekstudio/engine/TransportClock.h>
+
 #include <string>
 
 namespace essekstudio::engine {
@@ -9,6 +11,7 @@ enum class DeviceRuntimeState
     noDevice,
     starting,
     running,
+    stopping,
     stopped,
     error
 };
@@ -25,8 +28,14 @@ struct AudioStatus
     int xrunCount {0};
     float outputPeak {0.0f};
     std::string errorMessage;
+    std::string preferencesPath;
+    TransportSnapshot transport {};
 };
 
 [[nodiscard]] const char* toString(DeviceRuntimeState state) noexcept;
+
+[[nodiscard]] DeviceRuntimeState deviceStateAfterOpenAttempt(bool deviceOpen, bool hadError) noexcept;
+[[nodiscard]] DeviceRuntimeState deviceStateAfterClose(bool hadError) noexcept;
+[[nodiscard]] bool deviceStateImpliesOpenDevice(DeviceRuntimeState state) noexcept;
 
 }
