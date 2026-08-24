@@ -1,6 +1,7 @@
 add_executable(essekstudio_tests
     CoreSmokeTests.cpp
     AudioStatusTests.cpp
+    DevicePreferencesTests.cpp
     TestToneRendererTests.cpp
 )
 
