@@ -1,0 +1,690 @@
+#include <essekstudio/engine/ProjectIo.h>
+
+#include <juce_core/juce_core.h>
+
+#include <charconv>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <utility>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
+namespace essekstudio::engine {
+namespace {
+
+juce::String utf8(const std::string& text)
+{
+    return juce::String::fromUTF8(text.c_str());
+}
+
+juce::File utf8File(const std::string& path)
+{
+    return juce::File(utf8(path));
+}
+
+std::string toUtf8(const juce::String& text)
+{
+    return text.toStdString();
+}
+
+std::string fail(const char* message)
+{
+    return message;
+}
+
+bool parseInt64Text(const std::string& text, std::int64_t& out)
+{
+    if (text.empty())
+        return false;
+
+    const char* const begin = text.data();
+    const char* const end = begin + text.size();
+    std::int64_t value = 0;
+    const auto parsed = std::from_chars(begin, end, value);
+    if (parsed.ec != std::errc() || parsed.ptr != end)
+        return false;
+
+    out = value;
+    return true;
+}
+
+bool exactInt64FromDouble(double value, std::int64_t& out)
+{
+    if (!std::isfinite(value) || value != std::floor(value))
+        return false;
+    if (value < static_cast<double>(std::numeric_limits<std::int64_t>::min())
+        || value > static_cast<double>(std::numeric_limits<std::int64_t>::max()))
+    {
+        return false;
+    }
+
+    const auto converted = static_cast<std::int64_t>(value);
+    if (static_cast<double>(converted) != value)
+        return false;
+
+    out = converted;
+    return true;
+}
+
+bool readTicks(const juce::var& value, const char* field, std::int64_t& out, std::string& error)
+{
+    if (value.isVoid())
+    {
+        error = std::string("missing ") + field;
+        return false;
+    }
+    if (value.isBool() || value.isArray() || value.isObject())
+    {
+        error = std::string(field) + " must be a tick string or integer";
+        return false;
+    }
+    if (value.isString())
+    {
+        if (!parseInt64Text(toUtf8(value.toString()), out))
+        {
+            error = std::string(field) + " is not an integer tick string";
+            return false;
+        }
+        return true;
+    }
+    if (value.isInt() || value.isInt64())
+    {
+        out = static_cast<std::int64_t>(static_cast<juce::int64>(value));
+        return true;
+    }
+    if (value.isDouble())
+    {
+        if (!exactInt64FromDouble(static_cast<double>(value), out))
+        {
+            error = std::string(field) + " is not an exact integer";
+            return false;
+        }
+        return true;
+    }
+
+    error = std::string(field) + " must be a tick string or integer";
+    return false;
+}
+
+bool readRequiredString(const juce::DynamicObject& object, const char* field, std::string& out, std::string& error)
+{
+    if (!object.hasProperty(field))
+    {
+        error = std::string("missing ") + field;
+        return false;
+    }
+
+    const auto value = object.getProperty(field);
+    if (!value.isString())
+    {
+        error = std::string(field) + " must be a string";
+        return false;
+    }
+
+    out = toUtf8(value.toString());
+    return true;
+}
+
+bool readOptionalString(const juce::DynamicObject& object, const char* field, std::string& out, std::string& error)
+{
+    if (!object.hasProperty(field))
+    {
+        out.clear();
+        return true;
+    }
+
+    const auto value = object.getProperty(field);
+    if (!value.isString())
+    {
+        error = std::string(field) + " must be a string";
+        return false;
+    }
+
+    out = toUtf8(value.toString());
+    return true;
+}
+
+bool readSchemaVersion(const juce::var& value, int& out, std::string& error)
+{
+    if (value.isVoid())
+    {
+        error = "missing schemaVersion";
+        return false;
+    }
+    if (value.isBool() || value.isString() || value.isArray() || value.isObject())
+    {
+        error = "schemaVersion must be an integer";
+        return false;
+    }
+
+    std::int64_t parsed = 0;
+    if (value.isInt() || value.isInt64())
+        parsed = static_cast<std::int64_t>(static_cast<juce::int64>(value));
+    else if (value.isDouble())
+    {
+        if (!exactInt64FromDouble(static_cast<double>(value), parsed))
+        {
+            error = "schemaVersion must be an integer";
+            return false;
+        }
+    }
+    else
+    {
+        error = "schemaVersion must be an integer";
+        return false;
+    }
+
+    if (parsed < std::numeric_limits<int>::min() || parsed > std::numeric_limits<int>::max())
+    {
+        error = "schemaVersion is out of range";
+        return false;
+    }
+
+    out = static_cast<int>(parsed);
+    return true;
+}
+
+bool readNonNegativeDouble(const juce::var& value, const char* field, double& out, std::string& error)
+{
+    if (value.isVoid())
+    {
+        out = 0.0;
+        return true;
+    }
+    if (value.isBool() || value.isString() || value.isArray() || value.isObject())
+    {
+        error = std::string(field) + " must be a number";
+        return false;
+    }
+
+    const auto parsed = static_cast<double>(value);
+    if (!std::isfinite(parsed) || parsed < 0.0)
+    {
+        error = std::string(field) + " must be finite and >= 0";
+        return false;
+    }
+
+    out = parsed;
+    return true;
+}
+
+bool readNonNegativeInt(const juce::var& value, const char* field, int& out, std::string& error)
+{
+    std::int64_t parsed = 0;
+    if (value.isVoid())
+    {
+        out = 0;
+        return true;
+    }
+    if (value.isString())
+    {
+        if (!parseInt64Text(toUtf8(value.toString()), parsed))
+        {
+            error = std::string(field) + " must be an integer";
+            return false;
+        }
+    }
+    else if (value.isInt() || value.isInt64())
+        parsed = static_cast<std::int64_t>(static_cast<juce::int64>(value));
+    else if (value.isDouble())
+    {
+        if (!exactInt64FromDouble(static_cast<double>(value), parsed))
+        {
+            error = std::string(field) + " must be an integer";
+            return false;
+        }
+    }
+    else
+    {
+        error = std::string(field) + " must be an integer";
+        return false;
+    }
+
+    if (parsed < 0 || parsed > std::numeric_limits<int>::max())
+    {
+        error = std::string(field) + " must be >= 0";
+        return false;
+    }
+
+    out = static_cast<int>(parsed);
+    return true;
+}
+
+bool readNonNegativeInt64(const juce::var& value, const char* field, std::int64_t& out, std::string& error)
+{
+    if (value.isVoid())
+    {
+        out = 0;
+        return true;
+    }
+    if (!readTicks(value, field, out, error))
+        return false;
+    if (out < 0)
+    {
+        error = std::string(field) + " must be >= 0";
+        return false;
+    }
+    return true;
+}
+
+bool requireArray(const juce::DynamicObject& object, const char* field, juce::var& array, std::string& error)
+{
+    if (!object.hasProperty(field))
+    {
+        error = std::string("missing ") + field;
+        return false;
+    }
+
+    array = object.getProperty(field);
+    if (!array.isArray())
+    {
+        error = std::string(field) + " must be an array";
+        return false;
+    }
+    return true;
+}
+
+bool parseAsset(const juce::var& value, core::AudioAsset& asset, std::string& error)
+{
+    auto* object = value.getDynamicObject();
+    if (object == nullptr)
+    {
+        error = "asset must be an object";
+        return false;
+    }
+
+    std::string id;
+    if (!readRequiredString(*object, "id", id, error))
+        return false;
+    asset.id.value = std::move(id);
+    if (!readOptionalString(*object, "sourcePath", asset.sourcePath, error))
+        return false;
+    if (!readOptionalString(*object, "originalFileName", asset.originalFileName, error))
+        return false;
+    if (!readNonNegativeDouble(object->getProperty("sourceSampleRate"), "sourceSampleRate",
+                               asset.sourceSampleRate, error))
+    {
+        return false;
+    }
+    if (!readNonNegativeInt(object->getProperty("sourceChannelCount"), "sourceChannelCount",
+                            asset.sourceChannelCount, error))
+    {
+        return false;
+    }
+    if (!readNonNegativeInt64(object->getProperty("sourceFrameCount"), "sourceFrameCount",
+                              asset.sourceFrameCount, error))
+    {
+        return false;
+    }
+
+    asset.missing = false;
+    return true;
+}
+
+bool parseClip(const juce::var& value, core::AudioClip& clip, std::string& error)
+{
+    auto* object = value.getDynamicObject();
+    if (object == nullptr)
+    {
+        error = "clip must be an object";
+        return false;
+    }
+
+    std::string id;
+    std::string assetId;
+    std::string trackId;
+    if (!readRequiredString(*object, "id", id, error)
+        || !readRequiredString(*object, "assetId", assetId, error)
+        || !readRequiredString(*object, "trackId", trackId, error)
+        || !readTicks(object->getProperty("timelineStartTicks"), "timelineStartTicks",
+                      clip.timelineStartTicks, error)
+        || !readTicks(object->getProperty("sourceOffsetTicks"), "sourceOffsetTicks",
+                      clip.sourceOffsetTicks, error)
+        || !readTicks(object->getProperty("durationTicks"), "durationTicks", clip.durationTicks, error))
+    {
+        return false;
+    }
+
+    clip.id.value = std::move(id);
+    clip.assetId.value = std::move(assetId);
+    clip.trackId.value = std::move(trackId);
+    return true;
+}
+
+bool parseTrack(const juce::var& value, core::AudioTrack& track, std::string& error)
+{
+    auto* object = value.getDynamicObject();
+    if (object == nullptr)
+    {
+        error = "track must be an object";
+        return false;
+    }
+
+    if (object->hasProperty("type"))
+    {
+        const auto typeValue = object->getProperty("type");
+        if (!typeValue.isString() || typeValue.toString() != "audio")
+        {
+            error = "unsupported track type";
+            return false;
+        }
+    }
+
+    std::string id;
+    if (!readRequiredString(*object, "id", id, error))
+        return false;
+    track.id.value = std::move(id);
+    if (!readOptionalString(*object, "name", track.name, error))
+        return false;
+    if (track.name.empty())
+        track.name = "Audio 1";
+
+    juce::var clips;
+    if (!requireArray(*object, "clips", clips, error))
+        return false;
+
+    for (int i = 0; i < clips.size(); ++i)
+    {
+        core::AudioClip clip;
+        if (!parseClip(clips[i], clip, error))
+            return false;
+        track.clips.push_back(std::move(clip));
+    }
+
+    return true;
+}
+
+void applyMissingFlags(core::ProjectDocument& document, const std::string& projectDirectory)
+{
+    for (const auto& asset : document.assets())
+    {
+        const auto resolved = resolveAssetPath(projectDirectory, asset.sourcePath);
+        const bool missing = resolved.empty() || !utf8File(resolved).existsAsFile();
+        document.markAssetMissing(asset.id, missing);
+    }
+}
+
+bool writeTextFile(const juce::File& file, const std::string& text, std::string& error)
+{
+    if (file.exists())
+    {
+        if (file.isDirectory() || !file.deleteFile())
+        {
+            error = "could not replace temporary project file";
+            return false;
+        }
+    }
+
+    juce::FileOutputStream stream(file);
+    if (!stream.openedOk())
+    {
+        error = "could not write temporary project file";
+        return false;
+    }
+
+    if (!stream.write(text.data(), text.size()))
+    {
+        error = "could not write temporary project file";
+        return false;
+    }
+
+    stream.flush();
+    if (stream.getStatus().failed())
+    {
+        error = "could not flush temporary project file";
+        return false;
+    }
+
+    return true;
+}
+
+bool replaceFileWindows(const juce::File& from, const juce::File& to, std::string& error)
+{
+#ifdef _WIN32
+    const auto replaced = ::MoveFileExW(from.getFullPathName().toWideCharPointer(),
+                                        to.getFullPathName().toWideCharPointer(),
+                                        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    if (replaced == FALSE)
+    {
+        error = "could not replace project.json";
+        return false;
+    }
+    return true;
+#else
+    juce::ignoreUnused(from, to);
+    error = "project save is only implemented on Windows";
+    return false;
+#endif
+}
+
+} // namespace
+
+std::string resolveAssetPath(const std::string& projectDirectory, const std::string& storedPath)
+{
+    if (storedPath.empty())
+        return {};
+
+    const auto stored = utf8(storedPath);
+    if (juce::File::isAbsolutePath(stored))
+        return toUtf8(juce::File(stored).getFullPathName());
+
+    if (projectDirectory.empty())
+        return storedPath;
+
+    return toUtf8(utf8File(projectDirectory).getChildFile(stored).getFullPathName());
+}
+
+std::string storedAssetPath(const std::string& projectDirectory, const std::string& sourcePath)
+{
+    if (sourcePath.empty())
+        return {};
+
+    auto normalized = utf8(sourcePath).replaceCharacter('\\', '/');
+    if (!juce::File::isAbsolutePath(normalized))
+        return toUtf8(normalized);
+
+    if (projectDirectory.empty())
+        return sourcePath;
+
+    const auto directory = utf8File(projectDirectory);
+    const auto asset = juce::File(utf8(sourcePath));
+    if (asset.isAChildOf(directory))
+        return toUtf8(asset.getRelativePathFrom(directory).replaceCharacter('\\', '/'));
+
+    return toUtf8(asset.getFullPathName());
+}
+
+std::string serializeProjectJson(const core::ProjectDocument& document, const std::string& projectDirectory)
+{
+    auto* root = new juce::DynamicObject();
+    root->setProperty("schemaVersion", core::currentProjectSchemaVersion);
+    root->setProperty("id", utf8(document.id().value));
+    root->setProperty("name", utf8(document.name()));
+
+    juce::Array<juce::var> assets;
+    for (const auto& asset : document.assets())
+    {
+        auto* object = new juce::DynamicObject();
+        object->setProperty("id", utf8(asset.id.value));
+        object->setProperty("sourcePath", utf8(storedAssetPath(projectDirectory, asset.sourcePath)));
+        object->setProperty("originalFileName", utf8(asset.originalFileName));
+        object->setProperty("sourceSampleRate", asset.sourceSampleRate);
+        object->setProperty("sourceChannelCount", asset.sourceChannelCount);
+        object->setProperty("sourceFrameCount", static_cast<juce::int64>(asset.sourceFrameCount));
+        assets.add(juce::var(object));
+    }
+    root->setProperty("assets", assets);
+
+    juce::Array<juce::var> tracks;
+    for (const auto& track : document.tracks())
+    {
+        auto* object = new juce::DynamicObject();
+        object->setProperty("id", utf8(track.id.value));
+        object->setProperty("name", utf8(track.name));
+        object->setProperty("type", "audio");
+
+        juce::Array<juce::var> clips;
+        for (const auto& clip : track.clips)
+        {
+            auto* clipObject = new juce::DynamicObject();
+            clipObject->setProperty("id", utf8(clip.id.value));
+            clipObject->setProperty("assetId", utf8(clip.assetId.value));
+            clipObject->setProperty("trackId", utf8(clip.trackId.value));
+            clipObject->setProperty("timelineStartTicks", juce::String(clip.timelineStartTicks));
+            clipObject->setProperty("sourceOffsetTicks", juce::String(clip.sourceOffsetTicks));
+            clipObject->setProperty("durationTicks", juce::String(clip.durationTicks));
+            clips.add(juce::var(clipObject));
+        }
+        object->setProperty("clips", clips);
+        tracks.add(juce::var(object));
+    }
+    root->setProperty("tracks", tracks);
+
+    return toUtf8(juce::JSON::toString(juce::var(root), false));
+}
+
+ProjectIoResult parseProjectJson(const std::string& jsonText, const std::string& projectDirectory)
+{
+    ProjectIoResult result;
+    const auto parsed = juce::JSON::parse(utf8(jsonText));
+    auto* root = parsed.getDynamicObject();
+    if (root == nullptr)
+    {
+        result.error = fail("malformed JSON");
+        return result;
+    }
+
+    int schemaVersion = 0;
+    if (!readSchemaVersion(root->getProperty("schemaVersion"), schemaVersion, result.error))
+        return result;
+    if (schemaVersion != core::currentProjectSchemaVersion)
+    {
+        result.error = schemaVersion > core::currentProjectSchemaVersion
+                           ? "unsupported future schemaVersion"
+                           : "unsupported schemaVersion";
+        return result;
+    }
+
+    core::ProjectContents contents;
+    std::string id;
+    if (!readRequiredString(*root, "id", id, result.error))
+        return result;
+    contents.id.value = std::move(id);
+    if (!readOptionalString(*root, "name", contents.name, result.error))
+        return result;
+
+    juce::var assets;
+    juce::var tracks;
+    if (!requireArray(*root, "assets", assets, result.error)
+        || !requireArray(*root, "tracks", tracks, result.error))
+    {
+        return result;
+    }
+
+    for (int i = 0; i < assets.size(); ++i)
+    {
+        core::AudioAsset asset;
+        if (!parseAsset(assets[i], asset, result.error))
+            return result;
+        contents.assets.push_back(std::move(asset));
+    }
+
+    for (int i = 0; i < tracks.size(); ++i)
+    {
+        core::AudioTrack track;
+        if (!parseTrack(tracks[i], track, result.error))
+            return result;
+        contents.tracks.push_back(std::move(track));
+    }
+
+    if (!result.document.replaceValidated(std::move(contents), result.error))
+        return result;
+
+    applyMissingFlags(result.document, projectDirectory);
+    result.ok = true;
+    result.error.clear();
+    return result;
+}
+
+ProjectIoResult loadProject(const std::string& projectDirectory)
+{
+    ProjectIoResult result;
+    const auto directory = utf8File(projectDirectory);
+    if (!directory.isDirectory())
+    {
+        result.error = "project directory does not exist";
+        return result;
+    }
+
+    const auto file = directory.getChildFile(core::projectFileName);
+    if (!file.existsAsFile())
+    {
+        result.error = "project.json is missing";
+        return result;
+    }
+
+    const auto text = file.loadFileAsString();
+    if (text.isEmpty() && file.getSize() > 0)
+    {
+        result.error = "could not read project.json";
+        return result;
+    }
+
+    return parseProjectJson(toUtf8(text), toUtf8(directory.getFullPathName()));
+}
+
+ProjectIoResult saveProject(const std::string& projectDirectory, const core::ProjectDocument& document)
+{
+    ProjectIoResult result;
+    result.error = core::validateProjectContents(document.contents());
+    if (!result.error.empty())
+        return result;
+
+    if (projectDirectory.empty())
+    {
+        result.error = "project directory is empty";
+        return result;
+    }
+
+    auto directory = utf8File(projectDirectory);
+    if (!directory.exists())
+    {
+        if (!directory.createDirectory())
+        {
+            result.error = "could not create project directory";
+            return result;
+        }
+    }
+    else if (!directory.isDirectory())
+    {
+        result.error = "project path is not a directory";
+        return result;
+    }
+
+    const auto json = serializeProjectJson(document, toUtf8(directory.getFullPathName()));
+    const auto destination = directory.getChildFile(core::projectFileName);
+    const auto temporary = directory.getChildFile(core::projectTempFileName);
+
+    if (!writeTextFile(temporary, json, result.error))
+        return result;
+
+    if (!replaceFileWindows(temporary, destination, result.error))
+        return result;
+
+    result.ok = true;
+    result.error.clear();
+    result.document = document;
+    applyMissingFlags(result.document, toUtf8(directory.getFullPathName()));
+    return result;
+}
+
+}

@@ -1,6 +1,81 @@
 #include <essekstudio/core/ProjectDocument.h>
 
+#include <cmath>
+#include <unordered_set>
+
 namespace essekstudio::core {
+namespace {
+
+bool isFiniteNonNegative(double value) noexcept
+{
+    return std::isfinite(value) && value >= 0.0;
+}
+
+bool insertUniqueId(std::unordered_set<std::string>& seen, const EntityId& id, const char* kind, std::string& error)
+{
+    if (id.empty())
+    {
+        error = std::string("empty ") + kind + " id";
+        return false;
+    }
+
+    if (!seen.insert(id.value).second)
+    {
+        error = std::string("duplicate ") + kind + " id";
+        return false;
+    }
+
+    return true;
+}
+
+} // namespace
+
+std::string validateProjectContents(const ProjectContents& contents)
+{
+    if (contents.id.empty())
+        return "empty project id";
+
+    if (contents.tracks.empty())
+        return "project must contain at least one track";
+
+    std::unordered_set<std::string> assetIds;
+    std::unordered_set<std::string> trackIds;
+    std::unordered_set<std::string> clipIds;
+
+    for (const auto& asset : contents.assets)
+    {
+        std::string error;
+        if (!insertUniqueId(assetIds, asset.id, "asset", error))
+            return error;
+        if (!isFiniteNonNegative(asset.sourceSampleRate))
+            return "asset sourceSampleRate must be finite and >= 0";
+        if (asset.sourceChannelCount < 0)
+            return "asset sourceChannelCount must be >= 0";
+        if (asset.sourceFrameCount < 0)
+            return "asset sourceFrameCount must be >= 0";
+    }
+
+    for (const auto& track : contents.tracks)
+    {
+        std::string error;
+        if (!insertUniqueId(trackIds, track.id, "track", error))
+            return error;
+
+        for (const auto& clip : track.clips)
+        {
+            if (!insertUniqueId(clipIds, clip.id, "clip", error))
+                return error;
+            if (clip.assetId.empty() || assetIds.find(clip.assetId.value) == assetIds.end())
+                return "clip assetId does not refer to an asset";
+            if (clip.trackId != track.id)
+                return "clip trackId does not match its track";
+            if (clip.timelineStartTicks < 0 || clip.sourceOffsetTicks < 0 || clip.durationTicks < 0)
+                return "clip timing must be >= 0";
+        }
+    }
+
+    return {};
+}
 
 ProjectDocument::ProjectDocument()
     : projectId(makeEntityId())
@@ -19,6 +94,11 @@ AudioTrack& ProjectDocument::primaryTrack()
 const AudioTrack& ProjectDocument::primaryTrack() const
 {
     return trackList.front();
+}
+
+ProjectContents ProjectDocument::contents() const
+{
+    return ProjectContents {projectId, projectName, assetList, trackList};
 }
 
 AudioAsset& ProjectDocument::addAsset(AudioAsset asset)
@@ -161,6 +241,24 @@ bool ProjectDocument::markAssetMissing(const EntityId& assetId, bool isMissing)
         return false;
 
     asset->missing = isMissing;
+    return true;
+}
+
+void ProjectDocument::setName(std::string name)
+{
+    projectName = std::move(name);
+}
+
+bool ProjectDocument::replaceValidated(ProjectContents nextContents, std::string& error)
+{
+    error = validateProjectContents(nextContents);
+    if (!error.empty())
+        return false;
+
+    projectId = std::move(nextContents.id);
+    projectName = std::move(nextContents.name);
+    assetList = std::move(nextContents.assets);
+    trackList = std::move(nextContents.tracks);
     return true;
 }
 

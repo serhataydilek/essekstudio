@@ -3,10 +3,16 @@
 #include <essekstudio/core/EntityId.h>
 #include <essekstudio/core/TimelineTime.h>
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
 namespace essekstudio::core {
+
+inline constexpr int currentProjectSchemaVersion = 1;
+inline constexpr const char* projectFileName = "project.json";
+inline constexpr const char* projectDirectoryExtension = ".essekstudio";
+inline constexpr const char* projectTempFileName = "project.json.tmp";
 
 struct AudioAsset
 {
@@ -36,6 +42,16 @@ struct AudioTrack
     std::vector<AudioClip> clips;
 };
 
+struct ProjectContents
+{
+    EntityId id;
+    std::string name;
+    std::vector<AudioAsset> assets;
+    std::vector<AudioTrack> tracks;
+};
+
+[[nodiscard]] std::string validateProjectContents(const ProjectContents& contents);
+
 class ProjectDocument
 {
 public:
@@ -47,6 +63,7 @@ public:
     [[nodiscard]] const std::vector<AudioTrack>& tracks() const noexcept { return trackList; }
     [[nodiscard]] AudioTrack& primaryTrack();
     [[nodiscard]] const AudioTrack& primaryTrack() const;
+    [[nodiscard]] ProjectContents contents() const;
 
     AudioAsset& addAsset(AudioAsset asset);
     AudioClip& addClip(AudioClip clip);
@@ -63,6 +80,8 @@ public:
     bool setClipSourceOffset(const EntityId& clipId, std::int64_t ticks);
     bool setClipDuration(const EntityId& clipId, std::int64_t ticks);
     bool markAssetMissing(const EntityId& assetId, bool isMissing);
+    void setName(std::string name);
+    bool replaceValidated(ProjectContents nextContents, std::string& error);
 
 private:
     EntityId projectId;

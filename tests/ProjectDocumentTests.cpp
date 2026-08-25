@@ -5,6 +5,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <string>
+
 TEST_CASE("timeline ticks convert exactly at 44100, 48000, and 96000")
 {
     using namespace essekstudio::core;
@@ -51,4 +53,57 @@ TEST_CASE("project document owns assets clips and a default track")
     REQUIRE(document.findClip(storedClip.id)->timelineStartTicks == 0);
     REQUIRE(document.markAssetMissing(stored.id, true));
     REQUIRE(document.findAsset(stored.id)->missing);
+
+    const auto originalId = document.id();
+    essekstudio::core::ProjectContents invalid;
+    invalid.id = essekstudio::core::makeEntityId();
+    std::string error = "unchanged";
+    REQUIRE_FALSE(document.replaceValidated(invalid, error));
+    REQUIRE_FALSE(error.empty());
+    REQUIRE(document.id() == originalId);
+    REQUIRE(document.tracks().size() == 1);
+
+    essekstudio::core::ProjectContents valid = document.contents();
+    valid.name = "Saved Name";
+    REQUIRE(document.replaceValidated(valid, error));
+    REQUIRE(error.empty());
+    REQUIRE(document.name() == "Saved Name");
+
+    document.setName("Renamed");
+    REQUIRE(document.name() == "Renamed");
+}
+
+TEST_CASE("project contents validation rejects duplicate dangling and invalid timing")
+{
+    using namespace essekstudio::core;
+    ProjectDocument document;
+    AudioAsset asset;
+    auto& storedAsset = document.addAsset(asset);
+    AudioClip clip;
+    clip.assetId = storedAsset.id;
+    clip.durationTicks = secondsToTicks(1.0);
+    document.addClip(clip);
+
+    auto contents = document.contents();
+    REQUIRE(validateProjectContents(contents).empty());
+
+    auto duplicateAsset = contents;
+    duplicateAsset.assets.push_back(contents.assets.front());
+    REQUIRE(validateProjectContents(duplicateAsset) == "duplicate asset id");
+
+    auto dangling = contents;
+    dangling.tracks.front().clips.front().assetId = makeEntityId();
+    REQUIRE(validateProjectContents(dangling) == "clip assetId does not refer to an asset");
+
+    auto mismatchedTrack = contents;
+    mismatchedTrack.tracks.front().clips.front().trackId = makeEntityId();
+    REQUIRE(validateProjectContents(mismatchedTrack) == "clip trackId does not match its track");
+
+    auto negative = contents;
+    negative.tracks.front().clips.front().timelineStartTicks = -1;
+    REQUIRE(validateProjectContents(negative) == "clip timing must be >= 0");
+
+    ProjectContents emptyTracks;
+    emptyTracks.id = makeEntityId();
+    REQUIRE(validateProjectContents(emptyTracks) == "project must contain at least one track");
 }
