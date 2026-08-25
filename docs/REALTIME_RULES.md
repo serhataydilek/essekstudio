@@ -12,8 +12,8 @@ JUCE device callback → `AudioEngine::audioDeviceIOCallbackWithContext` → `Tr
 
 That path consumes a bounded SPSC command queue (lock-free `uint32_t` slots on Windows x64/MSVC), advances an `int64` sample position only while playing, mixes prepared clip samples by pointer arithmetic into already-cleared output, additively mixes the diagnostic tone from atomics, and publishes peak through an atomic.
 
-It performs no UI, file, settings, string, XML, WAV decode, waveform generation, snapshot destruction, `shared_ptr` release, mutex, map insertion, or heap allocation. `loadForAudio` only loads atomics and stores an epoch. Clip descriptors and PCM buffers are already in the published snapshot. Unused output channels are cleared every block.
+It performs no UI, file, settings, string, XML, JSON, WAV decode, waveform generation, snapshot destruction, `shared_ptr` release, mutex, map insertion, or heap allocation. `loadForAudio` only loads atomics, retries if the epoch pair disagrees, and stores an epoch. Clip descriptors and PCM buffers are already in the published snapshot. Unused output channels are cleared every block.
 
-`TransportClock::setSampleRate` runs from `audioDeviceAboutToStart`, not from the IO callback. Device-rate changes `triggerAsyncUpdate()` so recompile/resample happens on the message thread. Device preference I/O, WAV decode, snapshot compile, and mailbox reclaim stay off the audio thread.
+`TransportClock::setSampleRate` runs from `audioDeviceAboutToStart`, not from the IO callback. Device-rate changes `triggerAsyncUpdate()` so recompile/resample happens on the message thread. Device preference I/O, project JSON save/load, WAV decode, snapshot compile, and mailbox reclaim stay off the audio thread.
 
 Message-thread status reads use `peekPublished()` so they cannot claim the audio epoch and accidentally allow reclamation of a snapshot the callback still holds.

@@ -2,18 +2,18 @@
 
 `essekstudio` is a Windows 11 x64 desktop DAW written in C++20 with JUCE, CMake, and MSVC.
 
-This repository currently contains **Phase 2A: WAV timeline playback**. It can import a short PCM WAV, place clips on an absolute tick timeline, prepare audio off the callback, and play those clips sample-accurately through the Phase 1 device/transport foundation. It does not save projects, export audio, host plugins, or provide a mixer.
+This repository currently contains **Phase 2B: project persistence**. It can import a short PCM WAV, place clips on an absolute tick timeline, save and reopen a schema 1 `.essekstudio` project, prepare audio off the callback, and play those clips sample-accurately through the Phase 1 device/transport foundation. It does not export audio, host plugins, or provide a mixer.
 
 ## Current status
 
-Phase 2A (WAV asset, prepared clip, timeline playback) on top of Phase 1:
+Phase 2B (project save/load) on top of Phase 2A and Phase 1:
 
-- `essekstudio_core` — JUCE-free `ProjectDocument`, stable `EntityId`s, and tick timeline math
-- `essekstudio_engine` — WAV decode/prepare, immutable `EngineSnapshot`, epoch mailbox, clip mixer, plus Phase 1 device/transport/tone
-- `essekstudio_app` — engineering shell with Import WAV, one track lane, waveform envelope, clip start/offset fields, transport, test tone, and device diagnostics
-- `essekstudio_tests` — Catch2/CTest coverage including generated-WAV clip playback and snapshot mailbox tests
+- `essekstudio_core` — JUCE-free `ProjectDocument`, stable `EntityId`s, tick timeline math, and schema 1 validation
+- `essekstudio_engine` — `ProjectIo` save/load with `juce::JSON`, WAV decode/prepare, immutable `EngineSnapshot`, seqlock mailbox, clip mixer, plus Phase 1 device/transport/tone
+- `essekstudio_app` — engineering shell with Import WAV, Save/Open Project, one track lane, waveform envelope, clip start/offset fields, transport, test tone, and device diagnostics
+- `essekstudio_tests` — Catch2/CTest coverage including generated-WAV clip playback, project JSON round-trips, and snapshot mailbox tests
 
-Device preferences remain per-machine at the JUCE user-application-data path, typically `C:\Users\<user>\AppData\Roaming\essekstudio\audio-device.xml`. That file is not a project document. There is no `.essekstudio` save/load yet.
+Device preferences remain per-machine at the JUCE user-application-data path, typically `C:\Users\<user>\AppData\Roaming\essekstudio\audio-device.xml`. That file is not a project document. Projects are `.essekstudio` directories containing `project.json`.
 
 Transport still owns the playhead. Clips render only while playing. Test tone is independent and mixes additively with clips. ASIO is not enabled. MIDI, mixer, plugins, looping, clip gain/pan, and offline export belong to later phases.
 

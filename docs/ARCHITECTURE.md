@@ -12,6 +12,8 @@ Persistent/editor state (`essekstudio_core::ProjectDocument`):
 - audio assets (stable IDs, source path, original filename, source metadata, missing flag)
 - audio tracks and clips (stable IDs, asset ID, timeline start, source offset, duration)
 
+That document round-trips through `essekstudio_engine::ProjectIo` as schema 1 `project.json` inside a `.essekstudio` directory. JSON parsing uses already-pinned `juce::JSON` at the engine boundary; `ProjectDocument` stays JUCE-free. `missing` is runtime-only and is recomputed from the filesystem on load.
+
 Runtime/prepared state (`essekstudio_engine`):
 
 - decoded in-memory PCM (`PreparedAsset`)
@@ -50,7 +52,9 @@ Source/device rate mismatch is handled by pre-resampling the whole asset to the 
 
 `compileSnapshot` is pure and does not modify `ProjectDocument`. Unknown asset IDs fail the compile and the previous snapshot remains published. Known but missing/unprepared assets omit those clips, set a warning, and still succeed so playback can continue with silence for those clips. Invalid source ranges are clamped. Overlapping clips are summed in float with no limiter.
 
-`SnapshotMailbox` publishes `unique_ptr<EngineSnapshot>` by atomic pointer. The callback calls `loadForAudio()`, which records an epoch handshake. `peekPublished()` is for the message thread and does not claim the epoch. Retired snapshots are deleted only on a non-RT thread after the audio thread has observed the new epoch. The callback never destroys a snapshot and never uses `shared_ptr`.
+`SnapshotMailbox` publishes `unique_ptr<EngineSnapshot>` by atomic pointer plus an epoch. The callback `loadForAudio()` seqlock-retries until the epoch and pointer loads agree, then records that epoch. `peekPublished()` is for the message thread and does not claim the epoch. Retired snapshots are deleted only on a non-RT thread after the audio thread has observed the matching epoch. The callback never destroys a snapshot and never uses `shared_ptr`. The retry loop loads atomics only; it does not allocate, lock, or free.
+
+Opening a project (`AudioEngine::openProject`) clears prepared assets, assigns the loaded document, publishes a fresh snapshot immediately so the previous project cannot keep sounding, then prepares existing WAV files on the worker. `setProject` remains the in-session edit path and keeps prepared assets whose IDs still match.
 
 ## Callback path
 
@@ -60,8 +64,8 @@ Clips render only while transport is playing. Test tone remains independently to
 
 ## UI
 
-The Phase 2A shell can import a WAV, show one track lane with a prepared waveform envelope, numeric clip start/offset, transport playhead derived from the engine clock, and compile/prepare status. It is an engineering slice, not the final DAW UI.
+The Phase 2B shell can import a WAV, save/open a `.essekstudio` project directory, show one track lane with a prepared waveform envelope, numeric clip start/offset, transport playhead derived from the engine clock, and compile/prepare status. It is an engineering slice, not the final DAW UI.
 
-## Not in Phase 2A
+## Not in Phase 2B
 
-Project save/load, autosave, asset relink UI, clip gain/pan, looping, offline WAV export, mixer, MIDI, plugins, undo.
+Autosave, crash recovery, asset relink UI, clip gain/pan, looping, offline WAV export, mixer, MIDI, plugins, undo.

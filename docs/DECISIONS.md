@@ -34,8 +34,12 @@ Store clip placement in integer ticks at 28,224,000 per second, not in the curre
 
 ## ADR-009: Epoch mailbox for engine snapshots
 
-Publish prepared snapshots with an atomic raw pointer plus an epoch handshake. The audio callback records the epoch it has seen; the message thread reclaims retired `unique_ptr`s only after that handshake. This avoids `shared_ptr` last-release destruction on the audio thread.
+Publish prepared snapshots with an atomic raw pointer plus an epoch handshake. `loadForAudio` seqlock-retries until the epoch and pointer are consistent, then records that epoch; the message thread reclaims retired `unique_ptr`s only after that handshake. This avoids `shared_ptr` last-release destruction on the audio thread and closes the window where epoch and pointer could be observed from different publishes.
 
 ## ADR-010: In-memory WAV prepare and pre-resample
 
 Phase 2A fully decodes short WAV assets on a worker and pre-resamples them to the current engine rate before publish. The callback copies/mixes prepared stereo PCM. This trades memory for real-time safety. Streaming, arbitrary codecs, and files longer than 120 s at 192 kHz are out of scope.
+
+## ADR-011: Schema 1 project directory and engine-side JSON
+
+The first shipped project format is schemaVersion 1 inside a `.essekstudio` directory. Core stays JUCE-free; `juce::JSON` is used only in `essekstudio_engine::ProjectIo`. Tick fields are decimal strings. No historical migrations exist because no earlier schema shipped. Windows save writes `project.json.tmp`, flushes, and replaces with `MoveFileExW` `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH`.

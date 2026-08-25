@@ -1,67 +1,43 @@
 # Project format
 
-Phase 2A does not save or load projects. The in-memory `ProjectDocument` is the editable model, but there is no `.essekstudio` file yet. The notes below remain the intended later format.
+Phase 2B ships the first on-disk project format. A project is a directory whose name ends in `.essekstudio` and contains `project.json`. Audio files stay at their referenced paths; this phase does not copy, collect, or rewrite media into `media/`.
 
-During development, projects use an original `.essekstudio` directory: `project.json` for schema-versioned document data, `plugin-state/<slot-id>.bin` for opaque plug-in state, `media/` for collected copies, and disposable cache/waveform data.
+`project.json` uses **schemaVersion 1**. That is the initial schema for this tree. No earlier schema has shipped, so there are no migrations. Unknown, missing, or future `schemaVersion` values are rejected and the currently open document is left unchanged.
 
-Audio normally remains externally referenced until the user runs asset collection. IDs are UUID-like immutable identifiers for tracks, clips, assets, plug-in slots, and automation lanes. Saves write a temporary manifest/state set, flush it, then atomically replace the previous generation. Autosave uses dated copies.
+Saves write `project.json.tmp` in the project directory, flush that file, then replace `project.json` with `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`. That is the Windows replace used here; it is not a stronger durability claim. If the temporary write fails, the existing `project.json` is not touched. If the replace fails, save reports failure.
 
-Loading validates the schema and migrates sequentially. Missing media is represented by relinkable placeholders; missing plug-ins retain their saved state in visible placeholders. Corrupt manifests fall back to the newest valid autosave. Packaged archives are deferred.
-
-## Schema versions
-
-The current `project.json` schema version is **5**.
-
-- Schema 1: drum channels, patterns, and core project fields.
-- Schema 2: Arrangement / Playlist tracks, clips, and loop range.
-- Schema 3: instrument channels, instrument patterns, and notes.
-- Schema 4: Mixer routing-intent and empty insert-slot placeholders. All source destinations are Master. No buses or sends.
-- Schema 5: Mixer buses, returns, primary destination kind/id, and sends.
-
-Schemas 1–4 load by sequential migration. Schema 4 writes a top-level `mixer` object without `buses`/`sends`. Older projects without `mixer` receive default routes to Master and eight empty insert slots during `ensureProjectDefaults` / `reconcileMixerState`. Schema 4 → 5 keeps those Mixer inserts and source routes, forces destinations to Master, and starts with zero buses and zero sends. Schema versions greater than 5 are rejected before replacing an active document.
-
-Mute, solo, volume, name, and sample path remain on drum/instrument channel objects. Mixer JSON does not duplicate those source fields. Bus mute, solo, and volume are Mixer-owned and persist on each bus object.
-
-See `docs/PHASE4_MIXER_ROUTING.md` for Mixer field layout, cycle/deletion policy, and the Phase 4B-1 audio-deferral rule.
-
-## Schema 5 Mixer JSON
-
-Top-level `mixer` object:
+## Schema 1
 
 ```json
 {
-  "masterDestinationId": 1,
-  "masterInserts": [ { "occupied": false, "enabled": true }, "...8 slots" ],
-  "sources": [
+  "schemaVersion": 1,
+  "id": "0123456789abcdef0123456789abcdef",
+  "name": "Untitled",
+  "assets": [
     {
-      "kind": "drum",
-      "sourceId": 1,
-      "destinationKind": "master",
-      "destinationId": 1,
-      "inserts": [ { "occupied": false, "enabled": true } ]
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sourcePath": "clip.wav",
+      "originalFileName": "clip.wav",
+      "sourceSampleRate": 48000.0,
+      "sourceChannelCount": 1,
+      "sourceFrameCount": 48000
     }
   ],
-  "buses": [
+  "tracks": [
     {
-      "id": 2,
-      "name": "Bus 1",
-      "role": "subgroup",
-      "destinationKind": "master",
-      "destinationId": 1,
-      "volume": 1.0,
-      "muted": false,
-      "solo": false,
-      "inserts": [ { "occupied": false, "enabled": true } ]
-    }
-  ],
-  "sends": [
-    {
-      "id": 1,
-      "ownerKind": "drum",
-      "ownerId": 1,
-      "destinationBusId": 2,
-      "level": 0.0,
-      "enabled": true
+      "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "name": "Audio 1",
+      "type": "audio",
+      "clips": [
+        {
+          "id": "cccccccccccccccccccccccccccccccc",
+          "assetId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "trackId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "timelineStartTicks": "0",
+          "sourceOffsetTicks": "0",
+          "durationTicks": "28224000"
+        }
+      ]
     }
   ]
 }
@@ -69,11 +45,12 @@ Top-level `mixer` object:
 
 Field notes:
 
-- `kind` / `ownerKind`: `drum` | `instrument` (sources); sends also allow `bus`
-- `destinationKind`: `master` | `bus`
-- `role`: `subgroup` | `return`
-- Bus `id` is a stable project-level ID and never equals `masterDestinationId` (`1`)
-- Send `id` is a stable Mixer-owned ID; duplicates to the same owner+destination are forbidden
-- Runtime bus indexes, UI selection, meter values, and transient graph state are not written
+- Tick fields are written as decimal strings so values above `2^53` survive JSON. Load accepts a tick string or an exact integer.
+- `sourcePath` is UTF-8. If the file is inside the `.essekstudio` directory it is stored relative with `/`. External files stay absolute. Missing files do not fail the load; `missing` is recomputed from the filesystem and is not serialized.
+- Track `type` may be omitted (treated as `audio`). Any other type is rejected.
+- A project must contain at least one track. Duplicate IDs, dangling `assetId`, mismatched `clip.trackId`, and negative timing are rejected.
+- Unknown keys in schema 1 are ignored. Runtime objects are not written: decoded buffers, waveform cache, snapshots, mailbox state, meters, playhead, device settings, or worker jobs.
 
-Invalid persisted routes are repaired on load (`reconcileMixerState`): missing/self/cycle primaries fall back to Master; invalid or cyclic sends are removed. The project is not rejected solely for an invalid Mixer route.
+Device preferences remain at the JUCE user-application-data path (`essekstudio/audio-device.xml`) and are not part of the project.
+
+Autosave, crash recovery, packaged archives, asset collection, and relink UI are later work.
