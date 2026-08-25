@@ -78,8 +78,17 @@ private:
     juce::TextButton openProjectButton { "Open Project" };
     juce::Label startCaption;
     juce::Label offsetCaption;
+    juce::Label durationCaption;
+    juce::Label gainCaption;
+    juce::Label panCaption;
+    juce::Label loopLengthCaption;
     juce::TextEditor startEditor;
     juce::TextEditor offsetEditor;
+    juce::TextEditor durationEditor;
+    juce::TextEditor gainEditor;
+    juce::Slider panSlider;
+    juce::ToggleButton loopButton { "Loop" };
+    juce::TextEditor loopLengthEditor;
     juce::TextButton applyClipButton { "Apply Clip" };
     juce::Component meterBar;
     TimelineLaneComponent timeline;

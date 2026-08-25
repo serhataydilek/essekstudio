@@ -118,7 +118,8 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
                          &preferencesLabel, &transportStateLabel, &transportTimeLabel,
                          &transportSamplesLabel, &errorLabel, &projectStatusLabel,
                          &projectPathLabel, &persistenceLabel, &assetLabel, &meterCaption,
-                         &startCaption, &offsetCaption })
+                         &startCaption, &offsetCaption, &durationCaption, &gainCaption,
+                         &panCaption, &loopLengthCaption })
     {
         label->setColour(juce::Label::textColourId, juce::Colours::lightgrey);
         addAndMakeVisible(*label);
@@ -127,6 +128,10 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     meterCaption.setText("Output peak", juce::dontSendNotification);
     startCaption.setText("Clip start (s)", juce::dontSendNotification);
     offsetCaption.setText("Source offset (s)", juce::dontSendNotification);
+    durationCaption.setText("Duration (s)", juce::dontSendNotification);
+    gainCaption.setText("Gain (dB)", juce::dontSendNotification);
+    panCaption.setText("Pan L/C/R", juce::dontSendNotification);
+    loopLengthCaption.setText("Loop length (s)", juce::dontSendNotification);
     errorLabel.setColour(juce::Label::textColourId, juce::Colour(0xffd08080));
     addAndMakeVisible(title);
     addAndMakeVisible(playButton);
@@ -142,6 +147,11 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     addAndMakeVisible(openProjectButton);
     addAndMakeVisible(startEditor);
     addAndMakeVisible(offsetEditor);
+    addAndMakeVisible(durationEditor);
+    addAndMakeVisible(gainEditor);
+    addAndMakeVisible(panSlider);
+    addAndMakeVisible(loopButton);
+    addAndMakeVisible(loopLengthEditor);
     addAndMakeVisible(applyClipButton);
     addAndMakeVisible(meterBar);
     addAndMakeVisible(timeline);
@@ -150,8 +160,19 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     toneButton.setColour(juce::ToggleButton::textColourId, juce::Colours::white);
     startEditor.setText("0.000");
     offsetEditor.setText("0.000");
+    durationEditor.setText("0.000");
+    gainEditor.setText("0.0");
+    loopLengthEditor.setText("0.000");
     startEditor.setInputRestrictions(16, "0123456789.");
     offsetEditor.setInputRestrictions(16, "0123456789.");
+    durationEditor.setInputRestrictions(16, "0123456789.");
+    gainEditor.setInputRestrictions(16, "-0123456789.");
+    loopLengthEditor.setInputRestrictions(16, "0123456789.");
+    panSlider.setRange(core::minClipPan, core::maxClipPan, 0.01);
+    panSlider.setValue(0.0, juce::dontSendNotification);
+    panSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    panSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 56, 20);
+    loopButton.setColour(juce::ToggleButton::textColourId, juce::Colours::white);
 
     playButton.onClick = [this] { engine.play(); };
     stopButton.onClick = [this] { engine.stop(); };
@@ -212,7 +233,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     setPersistenceMessage("No project file");
     refreshStatus();
     startTimerHz(15);
-    setSize(1100, 960);
+    setSize(1100, 1080);
 }
 
 AudioFoundationComponent::~AudioFoundationComponent()
@@ -300,6 +321,24 @@ void AudioFoundationComponent::resized()
     applyClipButton.setBounds(clipRow.removeFromLeft(110));
     bounds.removeFromTop(8);
 
+    auto mixRow = bounds.removeFromTop(28);
+    durationCaption.setBounds(mixRow.removeFromLeft(90));
+    durationEditor.setBounds(mixRow.removeFromLeft(70));
+    mixRow.removeFromLeft(8);
+    gainCaption.setBounds(mixRow.removeFromLeft(80));
+    gainEditor.setBounds(mixRow.removeFromLeft(60));
+    mixRow.removeFromLeft(8);
+    panCaption.setBounds(mixRow.removeFromLeft(80));
+    panSlider.setBounds(mixRow);
+    bounds.removeFromTop(8);
+
+    auto loopRow = bounds.removeFromTop(28);
+    loopButton.setBounds(loopRow.removeFromLeft(80));
+    loopRow.removeFromLeft(8);
+    loopLengthCaption.setBounds(loopRow.removeFromLeft(120));
+    loopLengthEditor.setBounds(loopRow.removeFromLeft(80));
+    bounds.removeFromTop(8);
+
     auto projectRow = bounds.removeFromTop(28);
     saveProjectButton.setBounds(projectRow.removeFromLeft(130));
     projectRow.removeFromLeft(8);
@@ -350,6 +389,25 @@ void AudioFoundationComponent::applyClipEdits()
 
     document.setClipTimelineStart(clip->id, core::secondsToTicks(startEditor.getText().getDoubleValue()));
     document.setClipSourceOffset(clip->id, core::secondsToTicks(offsetEditor.getText().getDoubleValue()));
+    document.setClipDuration(clip->id, core::secondsToTicks(durationEditor.getText().getDoubleValue()));
+    if (!document.setClipGainDb(clip->id, gainEditor.getText().getDoubleValue()))
+    {
+        setPersistenceMessage("Gain must be between -96 and +24 dB");
+        return;
+    }
+    if (!document.setClipPan(clip->id, panSlider.getValue()))
+    {
+        setPersistenceMessage("Pan must be between -1 and +1");
+        return;
+    }
+    document.setClipLoopEnabled(clip->id, loopButton.getToggleState());
+    document.setClipLoopLength(clip->id, core::secondsToTicks(loopLengthEditor.getText().getDoubleValue()));
+    const auto error = core::validateProjectContents(document.contents());
+    if (!error.empty())
+    {
+        setPersistenceMessage(juce::String::fromUTF8(error.c_str()));
+        return;
+    }
     engine.setProject(document);
     timeline.repaint();
 }
@@ -360,6 +418,11 @@ void AudioFoundationComponent::syncEditorsFromDocument()
     {
         startEditor.setText(juce::String(core::ticksToSeconds(clip->timelineStartTicks), 3), false);
         offsetEditor.setText(juce::String(core::ticksToSeconds(clip->sourceOffsetTicks), 3), false);
+        durationEditor.setText(juce::String(core::ticksToSeconds(clip->durationTicks), 3), false);
+        gainEditor.setText(juce::String(clip->gainDb, 1), false);
+        panSlider.setValue(clip->pan, juce::dontSendNotification);
+        loopButton.setToggleState(clip->loopEnabled, juce::dontSendNotification);
+        loopLengthEditor.setText(juce::String(core::ticksToSeconds(clip->loopLengthTicks), 3), false);
         juce::String assetName = "-";
         if (const auto* asset = document.findAsset(clip->assetId))
             assetName = asset->originalFileName;
@@ -369,6 +432,11 @@ void AudioFoundationComponent::syncEditorsFromDocument()
     {
         startEditor.setText("0.000", false);
         offsetEditor.setText("0.000", false);
+        durationEditor.setText("0.000", false);
+        gainEditor.setText("0.0", false);
+        panSlider.setValue(0.0, juce::dontSendNotification);
+        loopButton.setToggleState(false, juce::dontSendNotification);
+        loopLengthEditor.setText("0.000", false);
         assetLabel.setText(makeLine("Asset", "-"), juce::dontSendNotification);
     }
 }
