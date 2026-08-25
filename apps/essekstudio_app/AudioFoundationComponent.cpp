@@ -1,6 +1,7 @@
 #include "AudioFoundationComponent.h"
 
 #include <essekstudio/core/TimelineTime.h>
+#include <essekstudio/engine/ProjectIo.h>
 #include <essekstudio/engine/TestToneRenderer.h>
 
 #include <cmath>
@@ -116,7 +117,8 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
                          &statusLabel, &cpuLabel, &xrunLabel, &availableTypesLabel,
                          &preferencesLabel, &transportStateLabel, &transportTimeLabel,
                          &transportSamplesLabel, &errorLabel, &projectStatusLabel,
-                         &assetLabel, &meterCaption, &startCaption, &offsetCaption })
+                         &projectPathLabel, &persistenceLabel, &assetLabel, &meterCaption,
+                         &startCaption, &offsetCaption })
     {
         label->setColour(juce::Label::textColourId, juce::Colours::lightgrey);
         addAndMakeVisible(*label);
@@ -136,6 +138,8 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     addAndMakeVisible(reopenButton);
     addAndMakeVisible(settingsButton);
     addAndMakeVisible(importButton);
+    addAndMakeVisible(saveProjectButton);
+    addAndMakeVisible(openProjectButton);
     addAndMakeVisible(startEditor);
     addAndMakeVisible(offsetEditor);
     addAndMakeVisible(applyClipButton);
@@ -157,6 +161,8 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     reopenButton.onClick = [this] { engine.reopenAudioOutput(); };
     applyClipButton.onClick = [this] { applyClipEdits(); };
     importButton.onClick = [this] { importWav(); };
+    saveProjectButton.onClick = [this] { saveProject(); };
+    openProjectButton.onClick = [this] { openProject(); };
     toneButton.onClick = [this]
     {
         engine.setToneEnabled(toneButton.getToggleState());
@@ -202,9 +208,11 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     });
 
     engine.setProject(document);
+    projectPathLabel.setText(makeLine("Project file", "-"), juce::dontSendNotification);
+    setPersistenceMessage("No project file");
     refreshStatus();
     startTimerHz(15);
-    setSize(1100, 900);
+    setSize(1100, 960);
 }
 
 AudioFoundationComponent::~AudioFoundationComponent()
@@ -252,6 +260,8 @@ void AudioFoundationComponent::resized()
     transportSamplesLabel.setBounds(row());
     errorLabel.setBounds(row());
     projectStatusLabel.setBounds(row());
+    projectPathLabel.setBounds(row());
+    persistenceLabel.setBounds(row());
     assetLabel.setBounds(row());
     bounds.removeFromTop(6);
     meterCaption.setBounds(row());
@@ -288,6 +298,12 @@ void AudioFoundationComponent::resized()
     offsetEditor.setBounds(clipRow.removeFromLeft(80));
     clipRow.removeFromLeft(8);
     applyClipButton.setBounds(clipRow.removeFromLeft(110));
+    bounds.removeFromTop(8);
+
+    auto projectRow = bounds.removeFromTop(28);
+    saveProjectButton.setBounds(projectRow.removeFromLeft(130));
+    projectRow.removeFromLeft(8);
+    openProjectButton.setBounds(projectRow.removeFromLeft(130));
     bounds.removeFromTop(10);
     timeline.setBounds(bounds.removeFromTop(120));
     bounds.removeFromTop(12);
@@ -349,6 +365,89 @@ void AudioFoundationComponent::syncEditorsFromDocument()
             assetName = asset->originalFileName;
         assetLabel.setText(makeLine("Asset", assetName), juce::dontSendNotification);
     }
+    else
+    {
+        startEditor.setText("0.000", false);
+        offsetEditor.setText("0.000", false);
+        assetLabel.setText(makeLine("Asset", "-"), juce::dontSendNotification);
+    }
+}
+
+void AudioFoundationComponent::setPersistenceMessage(const juce::String& message)
+{
+    persistenceMessage = message;
+    persistenceLabel.setText(makeLine("Save/Open", persistenceMessage), juce::dontSendNotification);
+}
+
+void AudioFoundationComponent::saveProject()
+{
+    const auto start = lastProjectDirectory.exists() ? lastProjectDirectory.getParentDirectory() : juce::File{};
+    fileChooser = std::make_unique<juce::FileChooser>("Save Project", start, "*.essekstudio");
+    const auto browserFlags = juce::FileBrowserComponent::saveMode
+                            | juce::FileBrowserComponent::canSelectDirectories
+                            | juce::FileBrowserComponent::warnAboutOverwriting;
+    fileChooser->launchAsync(browserFlags, [this](const juce::FileChooser& chooser)
+    {
+        auto directory = chooser.getResult();
+        if (directory == juce::File{})
+            return;
+
+        if (directory.existsAsFile() && directory.getFileName() == core::projectFileName)
+            directory = directory.getParentDirectory();
+
+        if (!directory.getFileName().endsWithIgnoreCase(core::projectDirectoryExtension))
+        {
+            juce::String folderName = juce::String::fromUTF8(document.name().c_str());
+            if (folderName.isEmpty())
+                folderName = "Untitled";
+            const juce::String forbidden("<>:\"/\\|?*");
+            for (int i = 0; i < forbidden.length(); ++i)
+                folderName = folderName.replaceCharacter(forbidden[i], '_');
+            directory = directory.getChildFile(folderName + core::projectDirectoryExtension);
+        }
+
+        const auto saved = engine::saveProject(directory.getFullPathName().toStdString(), document);
+        if (!saved.ok)
+        {
+            setPersistenceMessage(saved.error.empty() ? "Save failed" : juce::String::fromUTF8(saved.error.c_str()));
+            return;
+        }
+
+        lastProjectDirectory = directory;
+        projectPathLabel.setText(makeLine("Project file", directory.getFullPathName()), juce::dontSendNotification);
+        setPersistenceMessage("Saved");
+    });
+}
+
+void AudioFoundationComponent::openProject()
+{
+    const auto start = lastProjectDirectory.exists() ? lastProjectDirectory : juce::File{};
+    fileChooser = std::make_unique<juce::FileChooser>("Open Project", start, "*.essekstudio");
+    const auto browserFlags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories;
+    fileChooser->launchAsync(browserFlags, [this](const juce::FileChooser& chooser)
+    {
+        auto directory = chooser.getResult();
+        if (directory == juce::File{})
+            return;
+
+        if (directory.existsAsFile() && directory.getFileName() == core::projectFileName)
+            directory = directory.getParentDirectory();
+
+        const auto loaded = engine::loadProject(directory.getFullPathName().toStdString());
+        if (!loaded.ok)
+        {
+            setPersistenceMessage(loaded.error.empty() ? "Open failed" : juce::String::fromUTF8(loaded.error.c_str()));
+            return;
+        }
+
+        document = loaded.document;
+        engine.openProject(document, directory.getFullPathName().toStdString());
+        lastProjectDirectory = directory;
+        projectPathLabel.setText(makeLine("Project file", directory.getFullPathName()), juce::dontSendNotification);
+        setPersistenceMessage("Opened");
+        syncEditorsFromDocument();
+        timeline.repaint();
+    });
 }
 
 void AudioFoundationComponent::refreshStatus()
@@ -388,6 +487,10 @@ void AudioFoundationComponent::refreshStatus()
     const auto projectText = !status.compileError.empty() ? status.compileError
                            : (!status.projectStatus.empty() ? status.projectStatus : "ready");
     projectStatusLabel.setText(makeLine("Project", projectText), juce::dontSendNotification);
+    if (projectPathLabel.getText().isEmpty())
+        projectPathLabel.setText(makeLine("Project file", "-"), juce::dontSendNotification);
+    persistenceLabel.setText(makeLine("Save/Open", persistenceMessage.isEmpty() ? "-" : persistenceMessage),
+                             juce::dontSendNotification);
     toneButton.setToggleState(status.toneEnabled, juce::dontSendNotification);
     timeline.setPlayheadSeconds(status.transport.elapsedSeconds);
     timeline.repaint();

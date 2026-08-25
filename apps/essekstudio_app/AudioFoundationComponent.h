@@ -40,6 +40,9 @@ private:
     void importWav();
     void applyClipEdits();
     void syncEditorsFromDocument();
+    void saveProject();
+    void openProject();
+    void setPersistenceMessage(const juce::String& message);
 
     engine::AudioEngine& engine;
     core::ProjectDocument document;
@@ -58,6 +61,8 @@ private:
     juce::Label transportSamplesLabel;
     juce::Label errorLabel;
     juce::Label projectStatusLabel;
+    juce::Label projectPathLabel;
+    juce::Label persistenceLabel;
     juce::Label assetLabel;
     juce::Label meterCaption;
     juce::TextButton playButton { "Play" };
@@ -69,6 +74,8 @@ private:
     juce::TextButton reopenButton { "Reopen Audio" };
     juce::TextButton settingsButton { "Audio Settings" };
     juce::TextButton importButton { "Import WAV" };
+    juce::TextButton saveProjectButton { "Save Project" };
+    juce::TextButton openProjectButton { "Open Project" };
     juce::Label startCaption;
     juce::Label offsetCaption;
     juce::TextEditor startEditor;
@@ -78,6 +85,8 @@ private:
     TimelineLaneComponent timeline;
     juce::AudioDeviceSelectorComponent deviceSelector;
     std::unique_ptr<juce::FileChooser> fileChooser;
+    juce::File lastProjectDirectory;
+    juce::String persistenceMessage;
     float displayedPeak {0.0f};
     bool settingsVisible {false};
 
