@@ -1,16 +1,27 @@
 # Project format
 
-Phase 2B ships the first on-disk project format. A project is a directory whose name ends in `.essekstudio` and contains `project.json`. Audio files stay at their referenced paths; this phase does not copy, collect, or rewrite media into `media/`.
+A project is a directory whose name ends in `.essekstudio` and contains `project.json`. Audio files stay at their referenced paths; this phase does not copy, collect, or rewrite media.
 
-`project.json` uses **schemaVersion 1**. That is the initial schema for this tree. No earlier schema has shipped, so there are no migrations. Unknown, missing, or future `schemaVersion` values are rejected and the currently open document is left unchanged.
+The current write format is **schemaVersion 2**. Schema 1 remains readable. Unknown, missing, or future (`> 2`) `schemaVersion` values are rejected and the currently open document is left unchanged. Opening a schema-1 file does not rewrite it; the migrated document exists only in memory until the user saves, which writes schema 2.
 
-Saves write `project.json.tmp` in the project directory, flush that file, then replace `project.json` with `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`. That is the Windows replace used here; it is not a stronger durability claim. If the temporary write fails, the existing `project.json` is not touched. If the replace fails, save reports failure.
+Saves write `project.json.tmp` in the project directory, flush that file, then replace `project.json` with `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`. If the temporary write fails, the existing `project.json` is not touched. If the replace fails, save reports failure.
 
-## Schema 1
+## Schema 1 → 2
+
+Schema 1 clips have no gain/pan/loop fields. On load they receive:
+
+- `gainDb`: `0.0` (unity)
+- `pan`: `0.0` (centre balance)
+- `loopEnabled`: `false`
+- `loopLengthTicks`: `0`
+
+Extra keys in schema 1 are ignored, including any accidental `gainDb`/`pan` values. That keeps Phase 2B playback identical.
+
+## Schema 2
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "0123456789abcdef0123456789abcdef",
   "name": "Untitled",
   "assets": [
@@ -35,7 +46,11 @@ Saves write `project.json.tmp` in the project directory, flush that file, then r
           "trackId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "timelineStartTicks": "0",
           "sourceOffsetTicks": "0",
-          "durationTicks": "28224000"
+          "durationTicks": "197568000",
+          "gainDb": 0.0,
+          "pan": 0.0,
+          "loopEnabled": true,
+          "loopLengthTicks": "56448000"
         }
       ]
     }
@@ -45,12 +60,12 @@ Saves write `project.json.tmp` in the project directory, flush that file, then r
 
 Field notes:
 
-- Tick fields are written as decimal strings so values above `2^53` survive JSON. Load accepts a tick string or an exact integer.
-- `sourcePath` is UTF-8. If the file is inside the `.essekstudio` directory it is stored relative with `/`. External files stay absolute. Missing files do not fail the load; `missing` is recomputed from the filesystem and is not serialized.
-- Track `type` may be omitted (treated as `audio`). Any other type is rejected.
-- A project must contain at least one track. Duplicate IDs, dangling `assetId`, mismatched `clip.trackId`, and negative timing are rejected.
-- Unknown keys in schema 1 are ignored. Runtime objects are not written: decoded buffers, waveform cache, snapshots, mailbox state, meters, playhead, device settings, or worker jobs.
+- Tick fields are decimal strings. Load accepts a tick string or an exact integer.
+- `durationTicks` is the clip's length on the timeline.
+- `loopLengthTicks` is the repeating source region `[sourceOffsetTicks, sourceOffsetTicks + loopLengthTicks)` when `loopEnabled` is true. It does not affect playback when looping is off. Enabled loops require `loopLengthTicks > 0` and a source range that fits the known asset duration, without integer overflow.
+- `gainDb` is finite and in `[-96, +24]`. Linear gain is not stored.
+- `pan` is a stereo balance in `[-1, +1]`, not an equal-power pan: centre keeps L and R at the clip gain; positive pan attenuates left only; negative pan attenuates right only.
+- `sourcePath` is UTF-8. Paths inside the project directory are stored relative with `/`. `missing` is recomputed from the filesystem and is not serialized.
+- Runtime objects are not written: decoded buffers, waveform cache, snapshots, mailbox state, meters, playhead, device settings, precomputed multipliers, or sample loop coordinates.
 
 Device preferences remain at the JUCE user-application-data path (`essekstudio/audio-device.xml`) and are not part of the project.
-
-Autosave, crash recovery, packaged archives, asset collection, and relink UI are later work.

@@ -2,20 +2,20 @@
 
 `essekstudio` is a Windows 11 x64 desktop DAW written in C++20 with JUCE, CMake, and MSVC.
 
-This repository currently contains **Phase 2B: project persistence**. It can import a short PCM WAV, place clips on an absolute tick timeline, save and reopen a schema 1 `.essekstudio` project, prepare audio off the callback, and play those clips sample-accurately through the Phase 1 device/transport foundation. It does not export audio, host plugins, or provide a mixer.
+This repository currently contains **Phase 2C: clip gain, pan, and looping**. It can import a short PCM WAV, place clips on an absolute tick timeline, apply static gain and stereo balance, loop a source region sample-accurately, and save/reopen a schema 2 `.essekstudio` project. Schema 1 projects load with unity/centre/no-loop defaults. It does not export audio, host plugins, or provide a mixer.
 
 ## Current status
 
-Phase 2B (project save/load) on top of Phase 2A and Phase 1:
+Phase 2C (gain, balance pan, sample-accurate looping) on top of Phase 2B/2A/1:
 
-- `essekstudio_core` — JUCE-free `ProjectDocument`, stable `EntityId`s, tick timeline math, and schema 1 validation
-- `essekstudio_engine` — `ProjectIo` save/load with `juce::JSON`, WAV decode/prepare, immutable `EngineSnapshot`, seqlock mailbox, clip mixer, plus Phase 1 device/transport/tone
-- `essekstudio_app` — engineering shell with Import WAV, Save/Open Project, one track lane, waveform envelope, clip start/offset fields, transport, test tone, and device diagnostics
-- `essekstudio_tests` — Catch2/CTest coverage including generated-WAV clip playback, project JSON round-trips, and snapshot mailbox tests
+- `essekstudio_core` — JUCE-free `ProjectDocument`, tick timeline math, clip `gainDb`/`pan`/`loopEnabled`/`loopLengthTicks`, and schema 2 validation
+- `essekstudio_engine` — schema 1→2 migration, precomputed clip gains, drift-free loop mixing, WAV prepare, immutable snapshots, seqlock mailbox, plus Phase 1 device/transport/tone
+- `essekstudio_app` — engineering shell with Import WAV, Save/Open, gain/pan/loop controls, one track lane, waveform, transport, test tone, and device diagnostics
+- `essekstudio_tests` — Catch2/CTest coverage including schema migration, loop wraps, long-run drift, and save/load mix equivalence
 
 Device preferences remain per-machine at the JUCE user-application-data path, typically `C:\Users\<user>\AppData\Roaming\essekstudio\audio-device.xml`. That file is not a project document. Projects are `.essekstudio` directories containing `project.json`.
 
-Transport still owns the playhead. Clips render only while playing. Test tone is independent and mixes additively with clips. ASIO is not enabled. MIDI, mixer, plugins, looping, clip gain/pan, and offline export belong to later phases.
+Transport still owns the playhead. Clips render only while playing. Test tone is independent and mixes additively with clips. ASIO is not enabled. MIDI, mixer, plugins, and offline export belong to later phases.
 
 ## Prerequisites
 

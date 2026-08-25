@@ -42,4 +42,8 @@ Phase 2A fully decodes short WAV assets on a worker and pre-resamples them to th
 
 ## ADR-011: Schema 1 project directory and engine-side JSON
 
-The first shipped project format is schemaVersion 1 inside a `.essekstudio` directory. Core stays JUCE-free; `juce::JSON` is used only in `essekstudio_engine::ProjectIo`. Tick fields are decimal strings. No historical migrations exist because no earlier schema shipped. Windows save writes `project.json.tmp`, flushes, and replaces with `MoveFileExW` `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH`.
+The first shipped project format is schemaVersion 1 inside a `.essekstudio` directory. Core stays JUCE-free; `juce::JSON` is used only in `essekstudio_engine::ProjectIo`. Tick fields are decimal strings. Windows save writes `project.json.tmp`, flushes, and replaces with `MoveFileExW` `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH`.
+
+## ADR-012: Schema 2 clip gain, balance pan, and source loops
+
+Newly saved projects write schemaVersion 2. Schema 1 loads in memory with `gainDb = 0`, `pan = 0`, `loopEnabled = false`, `loopLengthTicks = 0` and is not rewritten until an explicit save. Gain is stored in dB `[-96, +24]` and converted to linear multipliers at compile time (`0 dB` is exactly `1.0`). Pan is a stereo balance, not an equal-power pan law, so centre playback matches Phase 2B. `durationTicks` is timeline length; `loopLengthTicks` is the repeating source region. Loop source position is derived from an absolute timeline offset modulo loop length so repetitions cannot accumulate tick-rounding error.
