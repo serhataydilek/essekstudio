@@ -276,6 +276,47 @@ bool readNonNegativeInt64(const juce::var& value, const char* field, std::int64_
     return true;
 }
 
+bool readFiniteDouble(const juce::var& value, const char* field, double& out, std::string& error)
+{
+    if (value.isVoid())
+    {
+        error = std::string("missing ") + field;
+        return false;
+    }
+    if (value.isBool() || value.isString() || value.isArray() || value.isObject())
+    {
+        error = std::string(field) + " must be a number";
+        return false;
+    }
+
+    const auto parsed = static_cast<double>(value);
+    if (!std::isfinite(parsed))
+    {
+        error = std::string(field) + " must be finite";
+        return false;
+    }
+
+    out = parsed;
+    return true;
+}
+
+bool readRequiredBool(const juce::var& value, const char* field, bool& out, std::string& error)
+{
+    if (value.isVoid())
+    {
+        error = std::string("missing ") + field;
+        return false;
+    }
+    if (!value.isBool())
+    {
+        error = std::string(field) + " must be a boolean";
+        return false;
+    }
+
+    out = static_cast<bool>(value);
+    return true;
+}
+
 bool requireArray(const juce::DynamicObject& object, const char* field, juce::var& array, std::string& error)
 {
     if (!object.hasProperty(field))
@@ -330,7 +371,7 @@ bool parseAsset(const juce::var& value, core::AudioAsset& asset, std::string& er
     return true;
 }
 
-bool parseClip(const juce::var& value, core::AudioClip& clip, std::string& error)
+bool parseClip(const juce::var& value, core::AudioClip& clip, int schemaVersion, std::string& error)
 {
     auto* object = value.getDynamicObject();
     if (object == nullptr)
@@ -357,10 +398,26 @@ bool parseClip(const juce::var& value, core::AudioClip& clip, std::string& error
     clip.id.value = std::move(id);
     clip.assetId.value = std::move(assetId);
     clip.trackId.value = std::move(trackId);
+    clip.gainDb = 0.0;
+    clip.pan = 0.0;
+    clip.loopEnabled = false;
+    clip.loopLengthTicks = 0;
+
+    if (schemaVersion < 2)
+        return true;
+
+    if (!readFiniteDouble(object->getProperty("gainDb"), "gainDb", clip.gainDb, error)
+        || !readFiniteDouble(object->getProperty("pan"), "pan", clip.pan, error)
+        || !readRequiredBool(object->getProperty("loopEnabled"), "loopEnabled", clip.loopEnabled, error)
+        || !readTicks(object->getProperty("loopLengthTicks"), "loopLengthTicks", clip.loopLengthTicks, error))
+    {
+        return false;
+    }
+
     return true;
 }
 
-bool parseTrack(const juce::var& value, core::AudioTrack& track, std::string& error)
+bool parseTrack(const juce::var& value, core::AudioTrack& track, int schemaVersion, std::string& error)
 {
     auto* object = value.getDynamicObject();
     if (object == nullptr)
@@ -395,7 +452,7 @@ bool parseTrack(const juce::var& value, core::AudioTrack& track, std::string& er
     for (int i = 0; i < clips.size(); ++i)
     {
         core::AudioClip clip;
-        if (!parseClip(clips[i], clip, error))
+        if (!parseClip(clips[i], clip, schemaVersion, error))
             return false;
         track.clips.push_back(std::move(clip));
     }
@@ -542,6 +599,10 @@ std::string serializeProjectJson(const core::ProjectDocument& document, const st
             clipObject->setProperty("timelineStartTicks", juce::String(clip.timelineStartTicks));
             clipObject->setProperty("sourceOffsetTicks", juce::String(clip.sourceOffsetTicks));
             clipObject->setProperty("durationTicks", juce::String(clip.durationTicks));
+            clipObject->setProperty("gainDb", clip.gainDb);
+            clipObject->setProperty("pan", clip.pan);
+            clipObject->setProperty("loopEnabled", clip.loopEnabled);
+            clipObject->setProperty("loopLengthTicks", juce::String(clip.loopLengthTicks));
             clips.add(juce::var(clipObject));
         }
         object->setProperty("clips", clips);
@@ -566,7 +627,8 @@ ProjectIoResult parseProjectJson(const std::string& jsonText, const std::string&
     int schemaVersion = 0;
     if (!readSchemaVersion(root->getProperty("schemaVersion"), schemaVersion, result.error))
         return result;
-    if (schemaVersion != core::currentProjectSchemaVersion)
+    if (schemaVersion < core::minimumProjectSchemaVersion
+        || schemaVersion > core::currentProjectSchemaVersion)
     {
         result.error = schemaVersion > core::currentProjectSchemaVersion
                            ? "unsupported future schemaVersion"
@@ -601,7 +663,7 @@ ProjectIoResult parseProjectJson(const std::string& jsonText, const std::string&
     for (int i = 0; i < tracks.size(); ++i)
     {
         core::AudioTrack track;
-        if (!parseTrack(tracks[i], track, result.error))
+        if (!parseTrack(tracks[i], track, schemaVersion, result.error))
             return result;
         contents.tracks.push_back(std::move(track));
     }

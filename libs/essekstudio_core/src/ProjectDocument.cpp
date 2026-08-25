@@ -1,6 +1,8 @@
 #include <essekstudio/core/ProjectDocument.h>
 
 #include <cmath>
+#include <limits>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace essekstudio::core {
@@ -28,7 +30,48 @@ bool insertUniqueId(std::unordered_set<std::string>& seen, const EntityId& id, c
     return true;
 }
 
+[[nodiscard]] std::int64_t roundedAssetRate(double sampleRate) noexcept
+{
+    if (!(sampleRate > 0.0) || !std::isfinite(sampleRate))
+        return 0;
+
+    const auto rounded = std::llround(sampleRate);
+    return rounded > 0 ? rounded : 0;
+}
+
 } // namespace
+
+bool isValidClipGainDb(double gainDb) noexcept
+{
+    return std::isfinite(gainDb) && gainDb >= minClipGainDb && gainDb <= maxClipGainDb;
+}
+
+bool isValidClipPan(double pan) noexcept
+{
+    return std::isfinite(pan) && pan >= minClipPan && pan <= maxClipPan;
+}
+
+float clipGainDbToLinear(double gainDb) noexcept
+{
+    if (!isValidClipGainDb(gainDb))
+        return 0.0f;
+    if (gainDb == 0.0)
+        return 1.0f;
+    return static_cast<float>(std::pow(10.0, gainDb / 20.0));
+}
+
+void clipBalanceMultipliers(float linearGain, float pan, float& left, float& right) noexcept
+{
+    if (pan > 0.0f)
+    {
+        left = linearGain * (1.0f - pan);
+        right = linearGain;
+        return;
+    }
+
+    left = linearGain;
+    right = linearGain * (1.0f + pan);
+}
 
 std::string validateProjectContents(const ProjectContents& contents)
 {
@@ -39,6 +82,7 @@ std::string validateProjectContents(const ProjectContents& contents)
         return "project must contain at least one track";
 
     std::unordered_set<std::string> assetIds;
+    std::unordered_map<std::string, const AudioAsset*> assetsById;
     std::unordered_set<std::string> trackIds;
     std::unordered_set<std::string> clipIds;
 
@@ -53,6 +97,7 @@ std::string validateProjectContents(const ProjectContents& contents)
             return "asset sourceChannelCount must be >= 0";
         if (asset.sourceFrameCount < 0)
             return "asset sourceFrameCount must be >= 0";
+        assetsById.emplace(asset.id.value, &asset);
     }
 
     for (const auto& track : contents.tracks)
@@ -71,6 +116,30 @@ std::string validateProjectContents(const ProjectContents& contents)
                 return "clip trackId does not match its track";
             if (clip.timelineStartTicks < 0 || clip.sourceOffsetTicks < 0 || clip.durationTicks < 0)
                 return "clip timing must be >= 0";
+            if (!isValidClipGainDb(clip.gainDb))
+                return "clip gainDb is out of range";
+            if (!isValidClipPan(clip.pan))
+                return "clip pan is out of range";
+            if (clip.loopLengthTicks < 0)
+                return "clip loopLengthTicks must be >= 0";
+
+            if (!clip.loopEnabled)
+                continue;
+
+            if (clip.loopLengthTicks <= 0)
+                return "enabled loop length must be > 0";
+            if (clip.loopLengthTicks > (std::numeric_limits<std::int64_t>::max() - clip.sourceOffsetTicks))
+                return "clip loop source range overflows";
+
+            const auto* asset = assetsById[clip.assetId.value];
+            const auto rate = roundedAssetRate(asset->sourceSampleRate);
+            if (asset->sourceFrameCount > 0 && rate > 0)
+            {
+                const auto assetTicks = samplesToTicks(asset->sourceFrameCount, rate);
+                const auto loopEnd = clip.sourceOffsetTicks + clip.loopLengthTicks;
+                if (loopEnd > assetTicks)
+                    return "loop source range exceeds asset duration";
+            }
         }
     }
 
@@ -122,6 +191,14 @@ AudioClip& ProjectDocument::addClip(AudioClip clip)
         clip.sourceOffsetTicks = 0;
     if (clip.durationTicks < 0)
         clip.durationTicks = 0;
+    if (!isValidClipGainDb(clip.gainDb))
+        clip.gainDb = 0.0;
+    if (!isValidClipPan(clip.pan))
+        clip.pan = 0.0;
+    if (clip.loopLengthTicks < 0)
+        clip.loopLengthTicks = 0;
+    if (!clip.loopEnabled)
+        clip.loopLengthTicks = clip.loopLengthTicks < 0 ? 0 : clip.loopLengthTicks;
 
     for (auto& existing : trackList)
     {
@@ -231,6 +308,46 @@ bool ProjectDocument::setClipDuration(const EntityId& clipId, std::int64_t ticks
         return false;
 
     clip->durationTicks = ticks < 0 ? 0 : ticks;
+    return true;
+}
+
+bool ProjectDocument::setClipGainDb(const EntityId& clipId, double gainDb)
+{
+    auto* clip = findClip(clipId);
+    if (clip == nullptr || !isValidClipGainDb(gainDb))
+        return false;
+
+    clip->gainDb = gainDb;
+    return true;
+}
+
+bool ProjectDocument::setClipPan(const EntityId& clipId, double pan)
+{
+    auto* clip = findClip(clipId);
+    if (clip == nullptr || !isValidClipPan(pan))
+        return false;
+
+    clip->pan = pan;
+    return true;
+}
+
+bool ProjectDocument::setClipLoopEnabled(const EntityId& clipId, bool enabled)
+{
+    auto* clip = findClip(clipId);
+    if (clip == nullptr)
+        return false;
+
+    clip->loopEnabled = enabled;
+    return true;
+}
+
+bool ProjectDocument::setClipLoopLength(const EntityId& clipId, std::int64_t ticks)
+{
+    auto* clip = findClip(clipId);
+    if (clip == nullptr)
+        return false;
+
+    clip->loopLengthTicks = ticks < 0 ? 0 : ticks;
     return true;
 }
 

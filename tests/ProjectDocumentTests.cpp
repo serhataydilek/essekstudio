@@ -5,6 +5,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <limits>
 #include <string>
 
 TEST_CASE("timeline ticks convert exactly at 44100, 48000, and 96000")
@@ -102,6 +103,31 @@ TEST_CASE("project contents validation rejects duplicate dangling and invalid ti
     auto negative = contents;
     negative.tracks.front().clips.front().timelineStartTicks = -1;
     REQUIRE(validateProjectContents(negative) == "clip timing must be >= 0");
+
+    auto loud = contents;
+    loud.tracks.front().clips.front().gainDb = 25.0;
+    REQUIRE(validateProjectContents(loud) == "clip gainDb is out of range");
+
+    auto wide = contents;
+    wide.tracks.front().clips.front().pan = 1.5;
+    REQUIRE(validateProjectContents(wide) == "clip pan is out of range");
+
+    auto nanGain = contents;
+    nanGain.tracks.front().clips.front().gainDb = std::numeric_limits<double>::quiet_NaN();
+    REQUIRE(validateProjectContents(nanGain) == "clip gainDb is out of range");
+
+    auto zeroLoop = contents;
+    zeroLoop.tracks.front().clips.front().loopEnabled = true;
+    zeroLoop.tracks.front().clips.front().loopLengthTicks = 0;
+    REQUIRE(validateProjectContents(zeroLoop) == "enabled loop length must be > 0");
+
+    auto pastEnd = contents;
+    pastEnd.assets.front().sourceSampleRate = 48000.0;
+    pastEnd.assets.front().sourceFrameCount = 16;
+    pastEnd.tracks.front().clips.front().loopEnabled = true;
+    pastEnd.tracks.front().clips.front().sourceOffsetTicks = samplesToTicks(8, 48000LL);
+    pastEnd.tracks.front().clips.front().loopLengthTicks = samplesToTicks(16, 48000LL);
+    REQUIRE(validateProjectContents(pastEnd) == "loop source range exceeds asset duration");
 
     ProjectContents emptyTracks;
     emptyTracks.id = makeEntityId();
