@@ -47,3 +47,7 @@ The first shipped project format is schemaVersion 1 inside a `.essekstudio` dire
 ## ADR-012: Schema 2 clip gain, balance pan, and source loops
 
 Newly saved projects write schemaVersion 2. Schema 1 loads in memory with `gainDb = 0`, `pan = 0`, `loopEnabled = false`, `loopLengthTicks = 0` and is not rewritten until an explicit save. Gain is stored in dB `[-96, +24]` and converted to linear multipliers at compile time (`0 dB` is exactly `1.0`). Pan is a stereo balance, not an equal-power pan law, so centre playback matches Phase 2B. `durationTicks` is timeline length; `loopLengthTicks` is the repeating source region. Loop source position is derived from an absolute timeline offset modulo loop length so repetitions cannot accumulate tick-rounding error.
+
+## ADR-013: Isolated offline renderer sharing clip mix semantics
+
+Offline export compiles a frozen `ProjectDocument` copy into a private `EngineSnapshot` and renders with `mixPreparedClips`. It does not hijack the live mailbox or require a device. Canonical output is 24-bit stereo PCM WAV. Internal sums stay unclipped; saturation happens only when converting to integer PCM. Missing/unprepared assets remain silent with a warning. Test tone is runtime diagnostics and is omitted from export. Schema stays at 2 because export settings are session state, not project data.

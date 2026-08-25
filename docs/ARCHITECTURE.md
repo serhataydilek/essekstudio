@@ -30,7 +30,7 @@ Absolute timeline time is integer ticks at `28,224,000` ticks per second. That r
 
 `samplesToTicks(samples, rate) = (samples * ticksPerSecond + rate/2) / rate`
 
-Clip positions are stored in ticks, never as the current device sample index. There is no tempo map in Phase 2C.
+Clip positions are stored in ticks, never as the current device sample index. There is no tempo map in Phase 2D.
 
 ## Asset and clip model
 
@@ -62,6 +62,18 @@ The mixer walks contiguous source spans between loop wraps. Source index is `sou
 
 Opening a project (`AudioEngine::openProject`) clears prepared assets, assigns the loaded document, publishes a fresh snapshot immediately so the previous project cannot keep sounding, then prepares existing WAV files on the worker. `setProject` remains the in-session edit path and keeps prepared assets whose IDs still match.
 
+## Offline WAV export
+
+`OfflineRenderer` is a non-realtime boundary. Export copies `ProjectDocument` at start so later UI edits cannot mutate the job. It prepares source WAVs with `decodeWavFile`, compiles a private `EngineSnapshot` through `compileSnapshot`, and renders finite blocks with the same `mixPreparedClips` used by the device callback. It does not use `AudioDeviceManager`, the live `SnapshotMailbox`, wall-clock timing, or the diagnostic test tone.
+
+The render range is half-open `[startTicks, endTicks)`. Default UI export is `0` to `projectEndTicks`, where `projectEndTicks` is the checked maximum of `clip.timelineStartTicks + clip.durationTicks`. Empty or overflowing ranges fail instead of writing an ambiguous file. Output frame count is `ticksToSamples(endTicks) - ticksToSamples(startTicks)` at the explicit export sample rate (8 kHz–192 kHz, same band as prepared WAV assets). The first output frame is the sample at `startTicks`; rendering does not start at zero and discard prefix samples.
+
+Internal mixing stays unclipped float. The 24-bit stereo PCM writer saturates to `[-1, +1]` only at that conversion boundary. There is no limiter, normaliser, dither control, or codec choice. Missing or unreadable assets omit those clips (silence) with a warning and still succeed if compilation otherwise succeeds, matching live snapshot behaviour. Corrupt files are treated the same way. Invalid loops or compile errors fail the export.
+
+Destination writes use `destination.wav.tmp`, then `MoveFileExW` with `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH`. Success is reported only after replacement. Failure deletes the temp file when safe and leaves an existing destination intact. That is a best-effort Windows replace, not a transactional filesystem. Cooperative cancellation is checked between blocks; a cancelled job does not promote the temp file.
+
+Progress is `renderedFrames / totalFrames` and does not affect samples. The app runs export on a worker thread and posts UI updates with `SafePointer` on the message thread. Realtime playback may continue from the live mailbox independently.
+
 ## Callback path
 
 JUCE callback → transport command drain → clip mix from the published snapshot (if playing and rates match) → transport advance → additive test-tone mix → atomic peak store.
@@ -70,8 +82,8 @@ Clips render only while transport is playing. Test tone remains independently to
 
 ## UI
 
-The Phase 2C shell can import a WAV, save/open a `.essekstudio` project, edit clip start/offset/duration, gain (dB), balance pan, and loop length, show one track lane with a prepared waveform envelope, transport playhead derived from the engine clock, and compile/prepare status. It is an engineering slice, not the final DAW UI.
+The Phase 2D shell can import a WAV, save/open a `.essekstudio` project, export a 24-bit stereo WAV of the whole project, edit clip start/offset/duration, gain (dB), balance pan, and loop length, show one track lane with a prepared waveform envelope, transport playhead derived from the engine clock, and compile/prepare/export status. It is an engineering slice, not the final DAW UI.
 
-## Not in Phase 2C
+## Not in Phase 2D
 
-Autosave, crash recovery, asset relink UI, offline WAV export, mixer, MIDI, plugins, undo, drag trim, multi-lane editing.
+Autosave, crash recovery, asset relink UI, asset collection, mixer, MIDI, plugins, undo, drag trim, multi-lane editing, MP3/FLAC, stems, normalisation, or plugin-tail rendering.

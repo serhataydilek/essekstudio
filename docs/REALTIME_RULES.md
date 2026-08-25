@@ -6,14 +6,14 @@ UI-to-engine changes use bounded lock-free command queues and atomics for small 
 
 Every future audio change must document its callback allocations, locking behavior, worst-case work, and device-change behavior. A code review fails if a callback reaches filesystem/UI/project parsing paths or introduces a blocking primitive.
 
-The Phase 2C callback path is:
+The Phase 2D callback path is:
 
 JUCE device callback → `AudioEngine::audioDeviceIOCallbackWithContext` → `TransportClock::applyPendingCommands` → `SnapshotMailbox::loadForAudio` → `mixPreparedClips` → `TransportClock::advance` → `TestToneRenderer::mix` → atomic peak store.
 
 That path consumes a bounded SPSC command queue (lock-free `uint32_t` slots on Windows x64/MSVC), advances an `int64` sample position only while playing, mixes prepared clip samples by pointer arithmetic into already-cleared output, applying precomputed left/right gains and walking contiguous loop spans, additively mixes the diagnostic tone from atomics, and publishes peak through an atomic.
 
-It performs no UI, file, settings, string, XML, JSON, WAV decode, waveform generation, snapshot destruction, `shared_ptr` release, mutex, map insertion, heap allocation, or per-sample dB conversion. `loadForAudio` only loads atomics, retries if the epoch pair disagrees, and stores an epoch. Loop wraps use integer modulo of an absolute timeline offset, not accumulated rounded durations. Clip descriptors and PCM buffers are already in the published snapshot. Unused output channels are cleared every block.
+It performs no UI, file, settings, string, XML, JSON, WAV decode, waveform generation, WAV write, snapshot destruction, `shared_ptr` release, mutex, map insertion, heap allocation, or per-sample dB conversion. `loadForAudio` only loads atomics, retries if the epoch pair disagrees, and stores an epoch. Loop wraps use integer modulo of an absolute timeline offset, not accumulated rounded durations. Clip descriptors and PCM buffers are already in the published snapshot. Unused output channels are cleared every block.
 
-`TransportClock::setSampleRate` runs from `audioDeviceAboutToStart`, not from the IO callback. Device-rate changes `triggerAsyncUpdate()` so recompile/resample happens on the message thread. Device preference I/O, project JSON save/load, WAV decode, snapshot compile, and mailbox reclaim stay off the audio thread.
+`TransportClock::setSampleRate` runs from `audioDeviceAboutToStart`, not from the IO callback. Device-rate changes `triggerAsyncUpdate()` so recompile/resample happens on the message thread. Device preference I/O, project JSON save/load, WAV decode, snapshot compile, mailbox reclaim, and offline WAV export stay off the audio thread. `OfflineRenderer` may allocate and write files because it is explicitly non-realtime and uses its own snapshot.
 
 Message-thread status reads use `peekPublished()` so they cannot claim the audio epoch and accidentally allow reclamation of a snapshot the callback still holds.
