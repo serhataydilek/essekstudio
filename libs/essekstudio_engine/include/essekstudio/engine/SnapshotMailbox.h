@@ -19,7 +19,7 @@ public:
     SnapshotMailbox& operator=(const SnapshotMailbox&) = delete;
 
     void publish(std::unique_ptr<EngineSnapshot> snapshot);
-    // Audio thread only: records that the callback has observed the current epoch.
+    // Audio thread only: seqlock-retries until epoch and pointer are consistent, then claims that epoch.
     [[nodiscard]] const EngineSnapshot* loadForAudio() const noexcept;
     // Message/worker thread: read the published pointer without claiming the audio epoch.
     [[nodiscard]] const EngineSnapshot* peekPublished() const noexcept;

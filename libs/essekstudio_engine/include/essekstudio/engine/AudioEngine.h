@@ -48,8 +48,10 @@ public:
     void returnToStart() noexcept;
 
     void setProject(const core::ProjectDocument& document);
+    void openProject(const core::ProjectDocument& document, const std::string& projectDirectory);
     void prepareAsset(const core::EntityId& assetId, const std::string& path);
     void compileAndPublish();
+    [[nodiscard]] const std::string& projectDirectory() const noexcept { return openProjectDirectory; }
 
     using AssetPreparedCallback = std::function<void(core::EntityId, bool, std::string)>;
     void setAssetPreparedCallback(AssetPreparedCallback callback);
@@ -97,6 +99,7 @@ private:
     TransportClock transport;
     SnapshotMailbox mailbox;
     core::ProjectDocument projectDocument;
+    std::string openProjectDirectory;
     std::unordered_map<std::string, PreparedAsset> preparedAssets;
     AssetPreparedCallback assetPreparedCallback;
 

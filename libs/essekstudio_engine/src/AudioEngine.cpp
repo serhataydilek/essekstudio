@@ -1,6 +1,7 @@
 #include <essekstudio/engine/AudioEngine.h>
 #include <essekstudio/engine/ClipMixer.h>
 #include <essekstudio/engine/DevicePreferences.h>
+#include <essekstudio/engine/ProjectIo.h>
 #include <essekstudio/engine/SnapshotCompiler.h>
 #include <essekstudio/engine/WavDecoder.h>
 
@@ -210,6 +211,31 @@ void AudioEngine::setProject(const core::ProjectDocument& document)
 {
     projectDocument = document;
     compileAndPublish();
+}
+
+void AudioEngine::openProject(const core::ProjectDocument& document, const std::string& projectDirectory)
+{
+    preparedAssets.clear();
+    openProjectDirectory = projectDirectory;
+    projectDocument = document;
+
+    for (const auto& asset : projectDocument.assets())
+    {
+        const auto resolved = resolveAssetPath(openProjectDirectory, asset.sourcePath);
+        const bool exists = !resolved.empty()
+                            && juce::File(juce::String::fromUTF8(resolved.c_str())).existsAsFile();
+        projectDocument.markAssetMissing(asset.id, !exists);
+    }
+
+    compileAndPublish();
+
+    for (const auto& asset : projectDocument.assets())
+    {
+        if (asset.missing || asset.sourcePath.empty())
+            continue;
+
+        prepareAsset(asset.id, resolveAssetPath(openProjectDirectory, asset.sourcePath));
+    }
 }
 
 void AudioEngine::setAssetPreparedCallback(AssetPreparedCallback callback)

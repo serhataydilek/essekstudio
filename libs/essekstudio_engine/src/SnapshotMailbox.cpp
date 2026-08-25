@@ -18,10 +18,17 @@ SnapshotMailbox::~SnapshotMailbox()
 
 const EngineSnapshot* SnapshotMailbox::loadForAudio() const noexcept
 {
-    const auto currentEpoch = epoch.load(std::memory_order_acquire);
-    const auto* snapshot = published.load(std::memory_order_acquire);
-    audioEpoch.store(currentEpoch, std::memory_order_release);
-    return snapshot != nullptr ? snapshot : &empty;
+    for (;;)
+    {
+        const auto firstEpoch = epoch.load(std::memory_order_acquire);
+        const auto* snapshot = published.load(std::memory_order_acquire);
+        const auto secondEpoch = epoch.load(std::memory_order_acquire);
+        if (firstEpoch != secondEpoch)
+            continue;
+
+        audioEpoch.store(firstEpoch, std::memory_order_release);
+        return snapshot != nullptr ? snapshot : &empty;
+    }
 }
 
 const EngineSnapshot* SnapshotMailbox::peekPublished() const noexcept
