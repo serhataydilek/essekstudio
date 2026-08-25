@@ -8,6 +8,7 @@ add_executable(essekstudio_tests
     ClipPlaybackTests.cpp
     ProjectPersistenceTests.cpp
     ClipGainPanLoopTests.cpp
+    OfflineExportTests.cpp
 )
 
 target_link_libraries(essekstudio_tests
