@@ -18,6 +18,10 @@ struct PreparedClip
     std::int64_t lengthSamples {0};
     int bufferIndex {0};
     std::int64_t sourceStartSample {0};
+    std::int64_t loopLengthSamples {0};
+    bool loopEnabled {false};
+    float leftGain {1.0f};
+    float rightGain {1.0f};
 };
 
 struct EngineSnapshot

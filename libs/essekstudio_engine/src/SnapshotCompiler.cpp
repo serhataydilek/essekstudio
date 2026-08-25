@@ -1,10 +1,12 @@
 #include <essekstudio/engine/SnapshotCompiler.h>
 #include <essekstudio/core/TimelineTime.h>
+#include <essekstudio/core/ProjectDocument.h>
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace essekstudio::engine {
 namespace {
@@ -146,9 +148,61 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
             if (preparedClip.sourceStartSample >= buffer.frameCount)
                 continue;
 
+            if (!core::isValidClipGainDb(clip.gainDb) || !core::isValidClipPan(clip.pan))
+            {
+                result.error = "Clip gain or pan is invalid.";
+                return result;
+            }
+
             const auto remaining = buffer.frameCount - preparedClip.sourceStartSample;
-            if (preparedClip.lengthSamples > remaining)
-                preparedClip.lengthSamples = remaining;
+            preparedClip.loopEnabled = clip.loopEnabled;
+            preparedClip.loopLengthSamples = 0;
+            core::clipBalanceMultipliers(core::clipGainDbToLinear(clip.gainDb),
+                                         static_cast<float>(clip.pan),
+                                         preparedClip.leftGain,
+                                         preparedClip.rightGain);
+
+            if (clip.loopEnabled)
+            {
+                if (clip.loopLengthTicks <= 0
+                    || clip.loopLengthTicks > (std::numeric_limits<std::int64_t>::max() - clip.sourceOffsetTicks))
+                {
+                    result.error = "Clip loop source range is invalid.";
+                    return result;
+                }
+
+                const auto loopEndTicks = clip.sourceOffsetTicks + clip.loopLengthTicks;
+                if (rate > 0 && loopEndTicks > (std::numeric_limits<std::int64_t>::max() - core::ticksPerSecond / 2) / rate)
+                {
+                    result.error = "Clip loop conversion overflows.";
+                    return result;
+                }
+
+                const auto loopEndSample = core::ticksToSamples(loopEndTicks, rate);
+                if (loopEndSample < preparedClip.sourceStartSample)
+                {
+                    result.error = "Clip loop source range is invalid.";
+                    return result;
+                }
+
+                preparedClip.loopLengthSamples = loopEndSample - preparedClip.sourceStartSample;
+                if (preparedClip.loopLengthSamples <= 0)
+                {
+                    result.error = "Clip loop length is empty after conversion.";
+                    return result;
+                }
+                if (preparedClip.sourceStartSample + preparedClip.loopLengthSamples > buffer.frameCount)
+                {
+                    result.error = "Clip loop source range exceeds the prepared asset.";
+                    return result;
+                }
+            }
+            else
+            {
+                if (preparedClip.lengthSamples > remaining)
+                    preparedClip.lengthSamples = remaining;
+            }
+
             if (preparedClip.lengthSamples <= 0)
                 continue;
 
