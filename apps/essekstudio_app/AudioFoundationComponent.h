@@ -2,9 +2,14 @@
 
 #include <essekstudio/core/ProjectDocument.h>
 #include <essekstudio/engine/AudioEngine.h>
+#include <essekstudio/engine/OfflineRenderer.h>
 
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_gui_basics/juce_gui_basics.h>
+
+#include <atomic>
+#include <memory>
+#include <thread>
 
 namespace essekstudio::app {
 
@@ -42,6 +47,9 @@ private:
     void syncEditorsFromDocument();
     void saveProject();
     void openProject();
+    void exportWav();
+    void setExportProgress(std::int64_t renderedFrames, std::int64_t totalFrames);
+    void finishExport(const engine::OfflineRenderResult& result, const juce::String& destinationPath);
     void setPersistenceMessage(const juce::String& message);
 
     engine::AudioEngine& engine;
@@ -76,6 +84,10 @@ private:
     juce::TextButton importButton { "Import WAV" };
     juce::TextButton saveProjectButton { "Save Project" };
     juce::TextButton openProjectButton { "Open Project" };
+    juce::TextButton exportWavButton { "Export WAV" };
+    juce::ComboBox exportRateBox;
+    juce::Label exportRateCaption;
+    juce::Label exportStatusLabel;
     juce::Label startCaption;
     juce::Label offsetCaption;
     juce::Label durationCaption;
@@ -98,6 +110,10 @@ private:
     juce::String persistenceMessage;
     float displayedPeak {0.0f};
     bool settingsVisible {false};
+    bool exportRateInitialised {false};
+    bool exportRunning {false};
+    std::shared_ptr<std::atomic<bool>> exportCancel;
+    std::thread exportThread;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AudioFoundationComponent)
 };

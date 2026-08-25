@@ -119,7 +119,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
                          &transportSamplesLabel, &errorLabel, &projectStatusLabel,
                          &projectPathLabel, &persistenceLabel, &assetLabel, &meterCaption,
                          &startCaption, &offsetCaption, &durationCaption, &gainCaption,
-                         &panCaption, &loopLengthCaption })
+                         &panCaption, &loopLengthCaption, &exportRateCaption, &exportStatusLabel })
     {
         label->setColour(juce::Label::textColourId, juce::Colours::lightgrey);
         addAndMakeVisible(*label);
@@ -132,6 +132,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     gainCaption.setText("Gain (dB)", juce::dontSendNotification);
     panCaption.setText("Pan L/C/R", juce::dontSendNotification);
     loopLengthCaption.setText("Loop length (s)", juce::dontSendNotification);
+    exportRateCaption.setText("Export Hz", juce::dontSendNotification);
     errorLabel.setColour(juce::Label::textColourId, juce::Colour(0xffd08080));
     addAndMakeVisible(title);
     addAndMakeVisible(playButton);
@@ -145,6 +146,8 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     addAndMakeVisible(importButton);
     addAndMakeVisible(saveProjectButton);
     addAndMakeVisible(openProjectButton);
+    addAndMakeVisible(exportWavButton);
+    addAndMakeVisible(exportRateBox);
     addAndMakeVisible(startEditor);
     addAndMakeVisible(offsetEditor);
     addAndMakeVisible(durationEditor);
@@ -173,6 +176,10 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     panSlider.setSliderStyle(juce::Slider::LinearHorizontal);
     panSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 56, 20);
     loopButton.setColour(juce::ToggleButton::textColourId, juce::Colours::white);
+    exportRateBox.addItem("44100", 44100);
+    exportRateBox.addItem("48000", 48000);
+    exportRateBox.addItem("96000", 96000);
+    exportRateBox.setSelectedId(48000, juce::dontSendNotification);
 
     playButton.onClick = [this] { engine.play(); };
     stopButton.onClick = [this] { engine.stop(); };
@@ -184,6 +191,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     importButton.onClick = [this] { importWav(); };
     saveProjectButton.onClick = [this] { saveProject(); };
     openProjectButton.onClick = [this] { openProject(); };
+    exportWavButton.onClick = [this] { exportWav(); };
     toneButton.onClick = [this]
     {
         engine.setToneEnabled(toneButton.getToggleState());
@@ -233,13 +241,17 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     setPersistenceMessage("No project file");
     refreshStatus();
     startTimerHz(15);
-    setSize(1100, 1080);
+    setSize(1100, 1120);
 }
 
 AudioFoundationComponent::~AudioFoundationComponent()
 {
     engine.setAssetPreparedCallback({});
     stopTimer();
+    if (exportCancel != nullptr)
+        exportCancel->store(true, std::memory_order_release);
+    if (exportThread.joinable())
+        exportThread.join();
 }
 
 void AudioFoundationComponent::paint(juce::Graphics& graphics)
@@ -343,6 +355,13 @@ void AudioFoundationComponent::resized()
     saveProjectButton.setBounds(projectRow.removeFromLeft(130));
     projectRow.removeFromLeft(8);
     openProjectButton.setBounds(projectRow.removeFromLeft(130));
+    projectRow.removeFromLeft(8);
+    exportWavButton.setBounds(projectRow.removeFromLeft(120));
+    projectRow.removeFromLeft(8);
+    exportRateCaption.setBounds(projectRow.removeFromLeft(80));
+    exportRateBox.setBounds(projectRow.removeFromLeft(90));
+    bounds.removeFromTop(8);
+    exportStatusLabel.setBounds(bounds.removeFromTop(22));
     bounds.removeFromTop(10);
     timeline.setBounds(bounds.removeFromTop(120));
     bounds.removeFromTop(12);
@@ -379,6 +398,119 @@ void AudioFoundationComponent::importWav()
         syncEditorsFromDocument();
         timeline.repaint();
     });
+}
+
+void AudioFoundationComponent::exportWav()
+{
+    if (exportRunning)
+        return;
+
+    const auto extent = core::projectEndTicks(document);
+    if (!extent.ok)
+    {
+        setPersistenceMessage(juce::String::fromUTF8(extent.error.c_str()));
+        exportStatusLabel.setText(makeLine("Export", extent.error), juce::dontSendNotification);
+        return;
+    }
+
+    const auto start = lastProjectDirectory.exists() ? lastProjectDirectory.getParentDirectory() : juce::File{};
+    fileChooser = std::make_unique<juce::FileChooser>("Export WAV", start, "*.wav");
+    const auto browserFlags = juce::FileBrowserComponent::saveMode
+                            | juce::FileBrowserComponent::canSelectFiles
+                            | juce::FileBrowserComponent::warnAboutOverwriting;
+    fileChooser->launchAsync(browserFlags, [this, extent](const juce::FileChooser& chooser)
+    {
+        auto destination = chooser.getResult();
+        if (destination == juce::File{})
+            return;
+
+        if (!destination.hasFileExtension(".wav"))
+            destination = destination.withFileExtension(".wav");
+
+        engine::OfflineRenderConfig config;
+        config.startTicks = 0;
+        config.endTicks = extent.endTicks;
+        config.sampleRate = static_cast<double>(exportRateBox.getSelectedId());
+        if (!engine::isSupportedExportSampleRate(config.sampleRate))
+            config.sampleRate = 48000.0;
+
+        if (exportThread.joinable())
+            exportThread.join();
+
+        exportRunning = true;
+        exportWavButton.setEnabled(false);
+        exportStatusLabel.setText(makeLine("Export", "Rendering..."), juce::dontSendNotification);
+
+        exportCancel = std::make_shared<std::atomic<bool>>(false);
+        const auto frozen = document;
+        const auto projectDirectory = lastProjectDirectory.getFullPathName().toStdString();
+        const auto destinationPath = destination.getFullPathName().toStdString();
+        juce::Component::SafePointer<AudioFoundationComponent> safeThis(this);
+
+        exportThread = std::thread([frozen, projectDirectory, destinationPath, config,
+                                    cancel = exportCancel, safeThis]()
+        {
+            const auto result = engine::exportOfflineWav(
+                frozen,
+                projectDirectory,
+                config,
+                destinationPath,
+                cancel.get(),
+                [safeThis](std::int64_t renderedFrames, std::int64_t totalFrames)
+                {
+                    juce::MessageManager::callAsync([safeThis, renderedFrames, totalFrames]
+                    {
+                        if (safeThis != nullptr)
+                            safeThis->setExportProgress(renderedFrames, totalFrames);
+                    });
+                });
+
+            juce::MessageManager::callAsync([safeThis, result, path = juce::String::fromUTF8(destinationPath.c_str())]
+            {
+                if (safeThis != nullptr)
+                    safeThis->finishExport(result, path);
+            });
+        });
+    });
+}
+
+void AudioFoundationComponent::setExportProgress(std::int64_t renderedFrames, std::int64_t totalFrames)
+{
+    if (totalFrames <= 0)
+        return;
+
+    const auto percent = static_cast<int>((renderedFrames * 100) / totalFrames);
+    exportStatusLabel.setText(makeLine("Export",
+                                       juce::String(renderedFrames) + " / " + juce::String(totalFrames)
+                                           + " (" + juce::String(percent) + "%)"),
+                              juce::dontSendNotification);
+}
+
+void AudioFoundationComponent::finishExport(const engine::OfflineRenderResult& result, const juce::String& destinationPath)
+{
+    exportRunning = false;
+    exportWavButton.setEnabled(true);
+
+    if (result.cancelled)
+    {
+        exportStatusLabel.setText(makeLine("Export", "Cancelled"), juce::dontSendNotification);
+        return;
+    }
+
+    if (!result.ok)
+    {
+        const auto message = result.error.empty() ? juce::String("Export failed")
+                                                  : juce::String::fromUTF8(result.error.c_str());
+        exportStatusLabel.setText(makeLine("Export", message), juce::dontSendNotification);
+        setPersistenceMessage(message);
+        return;
+    }
+
+    juce::String message = "Exported " + destinationPath;
+    if (!result.warning.empty())
+        message += " (" + juce::String::fromUTF8(result.warning.c_str()) + ")";
+    exportStatusLabel.setText(makeLine("Export", message), juce::dontSendNotification);
+    setPersistenceMessage("Exported WAV");
 }
 
 void AudioFoundationComponent::applyClipEdits()
@@ -559,6 +691,19 @@ void AudioFoundationComponent::refreshStatus()
         projectPathLabel.setText(makeLine("Project file", "-"), juce::dontSendNotification);
     persistenceLabel.setText(makeLine("Save/Open", persistenceMessage.isEmpty() ? "-" : persistenceMessage),
                              juce::dontSendNotification);
+    if (!exportRateInitialised)
+    {
+        if (engine::isSupportedExportSampleRate(status.sampleRate))
+        {
+            const auto rateId = static_cast<int>(std::llround(status.sampleRate));
+            if (exportRateBox.indexOfItemId(rateId) < 0)
+                exportRateBox.addItem(juce::String(rateId), rateId);
+            exportRateBox.setSelectedId(rateId, juce::dontSendNotification);
+        }
+        exportRateInitialised = true;
+    }
+    if (exportStatusLabel.getText().isEmpty())
+        exportStatusLabel.setText(makeLine("Export", "-"), juce::dontSendNotification);
     toneButton.setToggleState(status.toneEnabled, juce::dontSendNotification);
     timeline.setPlayheadSeconds(status.transport.elapsedSeconds);
     timeline.repaint();
