@@ -11,8 +11,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -315,6 +317,77 @@ TEST_CASE("48 kHz source compiled to 44100 preserves duration")
     REQUIRE(compiled.snapshot.buffers.front().frameCount == 441);
     REQUIRE(compiled.snapshot.clips.front().lengthSamples == 441);
     file.deleteFile();
+}
+
+TEST_CASE("mailbox seqlock keeps a held snapshot valid under concurrent publish")
+{
+    essekstudio::engine::SnapshotMailbox mailbox;
+    auto first = std::make_unique<essekstudio::engine::EngineSnapshot>();
+    first->generation = 101;
+    mailbox.publish(std::move(first));
+    const auto* held = mailbox.loadForAudio();
+    REQUIRE(held->generation == 101);
+
+    std::atomic<bool> stop {false};
+    std::atomic<std::uint64_t> observed {101};
+    std::thread holder([&]
+    {
+        while (!stop.load(std::memory_order_relaxed))
+            observed.store(held->generation, std::memory_order_relaxed);
+    });
+    std::thread writer([&]
+    {
+        for (std::uint64_t generation = 102; generation < 5102; ++generation)
+        {
+            auto snapshot = std::make_unique<essekstudio::engine::EngineSnapshot>();
+            snapshot->generation = generation;
+            mailbox.publish(std::move(snapshot));
+        }
+    });
+    writer.join();
+    REQUIRE(held->generation == 101);
+    stop.store(true, std::memory_order_relaxed);
+    holder.join();
+    REQUIRE(observed.load(std::memory_order_relaxed) == 101);
+    REQUIRE(mailbox.loadForAudio()->generation >= 102);
+    mailbox.reclaimRetired();
+}
+
+TEST_CASE("mailbox loadForAudio stays consistent under concurrent publish")
+{
+    essekstudio::engine::SnapshotMailbox mailbox;
+    auto first = std::make_unique<essekstudio::engine::EngineSnapshot>();
+    first->generation = 1;
+    mailbox.publish(std::move(first));
+
+    std::atomic<bool> stop {false};
+    std::atomic<std::uint64_t> maxSeen {0};
+    std::thread reader([&]
+    {
+        while (!stop.load(std::memory_order_relaxed))
+        {
+            const auto* snapshot = mailbox.loadForAudio();
+            const auto generation = snapshot->generation;
+            if (generation == 0)
+                continue;
+            if (generation > maxSeen.load(std::memory_order_relaxed))
+                maxSeen.store(generation, std::memory_order_relaxed);
+        }
+    });
+    std::thread writer([&]
+    {
+        for (std::uint64_t generation = 2; generation < 4002; ++generation)
+        {
+            auto snapshot = std::make_unique<essekstudio::engine::EngineSnapshot>();
+            snapshot->generation = generation;
+            mailbox.publish(std::move(snapshot));
+        }
+    });
+    writer.join();
+    stop.store(true, std::memory_order_relaxed);
+    reader.join();
+    REQUIRE(maxSeen.load(std::memory_order_relaxed) >= 2);
+    mailbox.reclaimRetired();
 }
 
 TEST_CASE("peekPublished does not claim the audio epoch")

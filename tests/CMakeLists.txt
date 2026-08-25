@@ -6,6 +6,7 @@ add_executable(essekstudio_tests
     TransportClockTests.cpp
     ProjectDocumentTests.cpp
     ClipPlaybackTests.cpp
+    ProjectPersistenceTests.cpp
 )
 
 target_link_libraries(essekstudio_tests
