@@ -108,4 +108,13 @@ private:
     std::vector<AudioTrack> trackList;
 };
 
+struct ProjectExtentResult
+{
+    bool ok {false};
+    std::int64_t endTicks {0};
+    std::string error;
+};
+
+[[nodiscard]] ProjectExtentResult projectEndTicks(const ProjectDocument& document);
+
 }

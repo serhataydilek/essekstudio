@@ -379,4 +379,45 @@ bool ProjectDocument::replaceValidated(ProjectContents nextContents, std::string
     return true;
 }
 
+ProjectExtentResult projectEndTicks(const ProjectDocument& document)
+{
+    ProjectExtentResult result;
+    std::int64_t end = 0;
+    bool anyClip = false;
+
+    for (const auto& track : document.tracks())
+    {
+        for (const auto& clip : track.clips)
+        {
+            anyClip = true;
+            if (clip.timelineStartTicks < 0 || clip.durationTicks < 0)
+            {
+                result.error = "Clip timeline range is invalid.";
+                return result;
+            }
+
+            if (clip.durationTicks > 0
+                && clip.timelineStartTicks > (std::numeric_limits<std::int64_t>::max() - clip.durationTicks))
+            {
+                result.error = "Clip timeline range overflows.";
+                return result;
+            }
+
+            const auto clipEnd = clip.timelineStartTicks + clip.durationTicks;
+            if (clipEnd > end)
+                end = clipEnd;
+        }
+    }
+
+    if (!anyClip || end <= 0)
+    {
+        result.error = "Project has no duration to export.";
+        return result;
+    }
+
+    result.ok = true;
+    result.endTicks = end;
+    return result;
+}
+
 }
