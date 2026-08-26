@@ -21,13 +21,16 @@ public:
     void paint(juce::Graphics& graphics) override;
     void refreshFromModel();
 
+    std::function<void()> onPatternEdited;
+
 private:
     class ChannelRowComponent final : public juce::Component
     {
     public:
         ChannelRowComponent(core::Pattern& pattern,
                             const core::ChannelRackRowView& row,
-                            std::function<void()> onEdited);
+                            std::function<void()> onEdited,
+                            std::function<void()> onRemoved);
 
         void resized() override;
 
@@ -40,6 +43,7 @@ private:
         juce::TextButton removeButton { "Remove" };
         std::vector<std::unique_ptr<juce::TextButton>> stepButtons;
         std::function<void()> onEdited;
+        std::function<void()> onRemoved;
     };
 
     void rebuildRows();

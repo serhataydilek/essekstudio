@@ -13,10 +13,12 @@ const auto stepBeat = juce::Colour(0xff3a3a3a);
 
 ChannelRackComponent::ChannelRowComponent::ChannelRowComponent(core::Pattern& ownedPattern,
                                                                const core::ChannelRackRowView& row,
-                                                               std::function<void()> edited)
+                                                               std::function<void()> edited,
+                                                               std::function<void()> removed)
     : pattern(ownedPattern),
       channelId(row.channelId),
-      onEdited(std::move(edited))
+      onEdited(std::move(edited)),
+      onRemoved(std::move(removed))
 {
     nameLabel.setText(row.label, juce::dontSendNotification);
     nameLabel.setColour(juce::Label::textColourId,
@@ -27,8 +29,8 @@ ChannelRackComponent::ChannelRowComponent::ChannelRowComponent(core::Pattern& ow
     removeButton.onClick = [this]
     {
         pattern.removeChannel(channelId);
-        if (onEdited)
-            onEdited();
+        if (onRemoved)
+            onRemoved();
     };
 
     stepButtons.reserve(row.activeSteps.size());
@@ -40,6 +42,8 @@ ChannelRackComponent::ChannelRowComponent::ChannelRowComponent(core::Pattern& ow
         {
             pattern.toggleStep(channelId, i);
             syncStepColours();
+            if (onEdited)
+                onEdited();
         };
         addAndMakeVisible(*button);
         stepButtons.push_back(std::move(button));
@@ -102,6 +106,8 @@ ChannelRackComponent::ChannelRackComponent(core::Pattern& ownedPattern, const co
             return;
         pattern.setStepCount(selected);
         rebuildRows();
+        if (onPatternEdited)
+            onPatternEdited();
     };
 
     addChannelButton.onClick = [this] { addSelectedAsset(); };
@@ -183,7 +189,20 @@ void ChannelRackComponent::rebuildRows()
     const auto view = core::describeChannelRack(pattern, document);
     for (const auto& row : view)
     {
-        auto component = std::make_unique<ChannelRowComponent>(pattern, row, [this] { refreshFromModel(); });
+        auto component = std::make_unique<ChannelRowComponent>(
+            pattern,
+            row,
+            [this]
+            {
+                if (onPatternEdited)
+                    onPatternEdited();
+            },
+            [this]
+            {
+                refreshFromModel();
+                if (onPatternEdited)
+                    onPatternEdited();
+            });
         rowList.addAndMakeVisible(*component);
         rows.push_back(std::move(component));
     }
@@ -197,6 +216,8 @@ void ChannelRackComponent::addSelectedAsset()
         return;
     pattern.addChannel(selectableAssetIds[static_cast<std::size_t>(index)]);
     refreshFromModel();
+    if (onPatternEdited)
+        onPatternEdited();
 }
 
 } // namespace essekstudio::app

@@ -1,5 +1,6 @@
 #include "AudioFoundationComponent.h"
 
+#include <essekstudio/core/Tempo.h>
 #include <essekstudio/core/TimelineTime.h>
 #include <essekstudio/engine/ProjectIo.h>
 #include <essekstudio/engine/TestToneRenderer.h>
@@ -120,7 +121,8 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
                          &transportSamplesLabel, &errorLabel, &projectStatusLabel,
                          &projectPathLabel,                          &persistenceLabel, &assetLabel, &samplerLabel, &meterCaption,
                          &startCaption, &offsetCaption, &durationCaption, &gainCaption,
-                         &panCaption, &loopLengthCaption, &exportRateCaption, &exportStatusLabel })
+                         &panCaption, &loopLengthCaption, &exportRateCaption, &exportStatusLabel,
+                         &bpmCaption })
     {
         label->setColour(juce::Label::textColourId, juce::Colours::lightgrey);
         addAndMakeVisible(*label);
@@ -134,12 +136,14 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     panCaption.setText("Pan L/C/R", juce::dontSendNotification);
     loopLengthCaption.setText("Loop length (s)", juce::dontSendNotification);
     exportRateCaption.setText("Export Hz", juce::dontSendNotification);
+    bpmCaption.setText("BPM", juce::dontSendNotification);
     errorLabel.setColour(juce::Label::textColourId, juce::Colour(0xffd08080));
     addAndMakeVisible(title);
     addAndMakeVisible(playButton);
     addAndMakeVisible(stopButton);
     addAndMakeVisible(returnButton);
     addAndMakeVisible(triggerSamplerButton);
+    addAndMakeVisible(bpmEditor);
     addAndMakeVisible(toneButton);
     addAndMakeVisible(restartButton);
     addAndMakeVisible(closeAudioButton);
@@ -174,6 +178,9 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     durationEditor.setInputRestrictions(16, "0123456789.");
     gainEditor.setInputRestrictions(16, "-0123456789.");
     loopLengthEditor.setInputRestrictions(16, "0123456789.");
+    bpmEditor.setInputRestrictions(12, "0123456789.");
+    bpmEditor.setText("120", juce::dontSendNotification);
+    bpmEditor.setJustification(juce::Justification::centred);
     panSlider.setRange(core::minClipPan, core::maxClipPan, 0.01);
     panSlider.setValue(0.0, juce::dontSendNotification);
     panSlider.setSliderStyle(juce::Slider::LinearHorizontal);
@@ -188,6 +195,8 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     stopButton.onClick = [this] { engine.stop(); };
     returnButton.onClick = [this] { engine.returnToStart(); };
     triggerSamplerButton.onClick = [this] { engine.triggerSamplerNow(); };
+    bpmEditor.onReturnKey = [this] { applyTempo(); };
+    bpmEditor.onFocusLost = [this] { applyTempo(); };
     restartButton.onClick = [this] { engine.restartAudio(); };
     closeAudioButton.onClick = [this] { engine.closeAudioOutput(); };
     reopenButton.onClick = [this] { engine.reopenAudioOutput(); };
@@ -242,6 +251,8 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     });
 
     engine.setProject(document);
+    engine.setPattern(sessionPattern);
+    channelRack.onPatternEdited = [this] { engine.setPattern(sessionPattern); };
     projectPathLabel.setText(makeLine("Project file", "-"), juce::dontSendNotification);
     setPersistenceMessage("No project file");
     refreshStatus();
@@ -315,6 +326,9 @@ void AudioFoundationComponent::resized()
     returnButton.setBounds(transportRow.removeFromLeft(140));
     transportRow.removeFromLeft(8);
     triggerSamplerButton.setBounds(transportRow.removeFromLeft(140));
+    transportRow.removeFromLeft(8);
+    bpmCaption.setBounds(transportRow.removeFromLeft(36));
+    bpmEditor.setBounds(transportRow.removeFromLeft(72));
     bounds.removeFromTop(8);
 
     auto deviceRow = bounds.removeFromTop(28);
@@ -417,7 +431,18 @@ void AudioFoundationComponent::exportWav()
         return;
 
     const auto extent = core::projectEndTicks(document);
-    if (!extent.ok)
+    const bool hasActivePattern = !core::enumerateActiveSteps(sessionPattern).empty();
+    const auto patternTicks = hasActivePattern
+        ? core::patternLengthTicks(sessionPattern.stepCount(), engine.tempo().milliBpm(), 4)
+        : 0;
+    std::int64_t endTicks = 0;
+    if (extent.ok && patternTicks > extent.endTicks)
+        endTicks = patternTicks;
+    else if (extent.ok)
+        endTicks = extent.endTicks;
+    else if (patternTicks > 0)
+        endTicks = patternTicks;
+    else
     {
         setPersistenceMessage(juce::String::fromUTF8(extent.error.c_str()));
         exportStatusLabel.setText(makeLine("Export", extent.error), juce::dontSendNotification);
@@ -429,7 +454,7 @@ void AudioFoundationComponent::exportWav()
     const auto browserFlags = juce::FileBrowserComponent::saveMode
                             | juce::FileBrowserComponent::canSelectFiles
                             | juce::FileBrowserComponent::warnAboutOverwriting;
-    fileChooser->launchAsync(browserFlags, [this, extent](const juce::FileChooser& chooser)
+    fileChooser->launchAsync(browserFlags, [this, endTicks](const juce::FileChooser& chooser)
     {
         auto destination = chooser.getResult();
         if (destination == juce::File{})
@@ -440,10 +465,12 @@ void AudioFoundationComponent::exportWav()
 
         engine::OfflineRenderConfig config;
         config.startTicks = 0;
-        config.endTicks = extent.endTicks;
+        config.endTicks = endTicks;
         config.sampleRate = static_cast<double>(exportRateBox.getSelectedId());
         if (!engine::isSupportedExportSampleRate(config.sampleRate))
             config.sampleRate = 48000.0;
+        config.pattern = sessionPattern;
+        config.milliBpm = engine.tempo().milliBpm();
 
         if (exportThread.joinable())
             exportThread.join();
@@ -522,6 +549,19 @@ void AudioFoundationComponent::finishExport(const engine::OfflineRenderResult& r
         message += " (" + juce::String::fromUTF8(result.warning.c_str()) + ")";
     exportStatusLabel.setText(makeLine("Export", message), juce::dontSendNotification);
     setPersistenceMessage("Exported WAV");
+}
+
+void AudioFoundationComponent::applyTempo()
+{
+    const auto requested = bpmEditor.getText().getDoubleValue();
+    if (!engine.setBpm(requested))
+    {
+        bpmEditor.setText(juce::String(engine.tempo().bpm(), 3), juce::dontSendNotification);
+        setPersistenceMessage("BPM must be between 20 and 300");
+        return;
+    }
+
+    bpmEditor.setText(juce::String(engine.tempo().bpm(), 3), juce::dontSendNotification);
 }
 
 void AudioFoundationComponent::applyClipEdits()
