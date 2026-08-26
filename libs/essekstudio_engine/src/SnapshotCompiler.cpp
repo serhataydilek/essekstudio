@@ -1,6 +1,7 @@
 #include <essekstudio/engine/SnapshotCompiler.h>
 #include <essekstudio/core/TimelineTime.h>
 #include <essekstudio/core/ProjectDocument.h>
+#include <essekstudio/engine/PatternPlayback.h>
 #include <essekstudio/engine/Sampler.h>
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -84,7 +85,8 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
                               const std::unordered_map<std::string, PreparedAsset>& preparedAssets,
                               double renderSampleRate,
                               std::uint64_t generation,
-                              const SamplerCompileInput& sampler)
+                              const SamplerCompileInput& sampler,
+                              const PatternCompileInput& pattern)
 {
     CompileResult result;
     result.snapshot.generation = generation;
@@ -322,6 +324,42 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
 
     result.snapshot.samplerSources = std::move(samplerSources);
     result.snapshot.samplerTriggers = std::move(samplerTriggers);
+
+    if (pattern.pattern != nullptr)
+    {
+        std::unordered_map<std::string, int> patternSources = samplerIndexByAsset;
+        for (const auto& channel : pattern.pattern->channels())
+        {
+            if (channel.assetId.empty())
+                continue;
+            if (patternSources.find(channel.assetId.value) != patternSources.end())
+                continue;
+
+            const auto* asset = document.findAsset(channel.assetId);
+            const auto preparedIt = preparedAssets.find(channel.assetId.value);
+            if (asset == nullptr
+                || asset->missing
+                || preparedIt == preparedAssets.end()
+                || !preparedIt->second.available)
+            {
+                warning = "One or more pattern channels are silent because their assets are unavailable.";
+                continue;
+            }
+
+            PreparedSamplerSource source;
+            source.bufferIndex = ensureBuffer(preparedIt->second);
+            patternSources.emplace(channel.assetId.value, static_cast<int>(result.snapshot.samplerSources.size()));
+            result.snapshot.samplerSources.push_back(source);
+        }
+
+        compilePreparedPattern(*pattern.pattern,
+                               pattern.milliBpm,
+                               rate,
+                               patternSources,
+                               result.snapshot.preparedPattern,
+                               warning);
+    }
+
     result.warning = std::move(warning);
     result.ok = true;
     return result;

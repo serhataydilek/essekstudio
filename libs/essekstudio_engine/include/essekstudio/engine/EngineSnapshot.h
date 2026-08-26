@@ -35,6 +35,23 @@ struct PreparedSamplerTrigger
     int sourceIndex {0};
 };
 
+// One cycle of pattern events. Repeats are derived at mix time from absolute
+// step ordinals; this vector is not expanded for future cycles.
+struct PreparedPatternEvent
+{
+    int stepIndex {0};
+    int sourceIndex {0};
+    int channelOrder {0};
+};
+
+struct PreparedPattern
+{
+    int stepCount {0};
+    std::int64_t milliBpm {0};
+    std::int64_t sampleRate {0};
+    std::vector<PreparedPatternEvent> events;
+};
+
 struct EngineSnapshot
 {
     std::uint64_t generation {0};
@@ -43,6 +60,7 @@ struct EngineSnapshot
     std::vector<PreparedClip> clips;
     std::vector<PreparedSamplerSource> samplerSources;
     std::vector<PreparedSamplerTrigger> samplerTriggers;
+    PreparedPattern preparedPattern;
 };
 
 [[nodiscard]] inline const float* snapshotChannel(const PreparedBuffer& buffer, int channel) noexcept

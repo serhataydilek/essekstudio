@@ -7,6 +7,7 @@ add_library(essekstudio_engine STATIC
     src/SnapshotCompiler.cpp
     src/ClipMixer.cpp
     src/Sampler.cpp
+    src/PatternPlayback.cpp
     src/SnapshotMailbox.cpp
     src/ProjectIo.cpp
     src/AudioEngine.cpp

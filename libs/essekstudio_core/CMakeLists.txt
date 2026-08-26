@@ -4,6 +4,7 @@ add_library(essekstudio_core STATIC
     src/TimelineTime.cpp
     src/ProjectDocument.cpp
     src/Pattern.cpp
+    src/Tempo.cpp
 )
 
 target_include_directories(essekstudio_core

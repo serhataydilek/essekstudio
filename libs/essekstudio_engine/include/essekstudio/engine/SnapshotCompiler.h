@@ -1,6 +1,8 @@
 #pragma once
 
+#include <essekstudio/core/Pattern.h>
 #include <essekstudio/core/ProjectDocument.h>
+#include <essekstudio/core/Tempo.h>
 #include <essekstudio/engine/EngineSnapshot.h>
 #include <essekstudio/engine/PreparedAsset.h>
 
@@ -23,6 +25,12 @@ struct SamplerCompileInput
     std::vector<SamplerTriggerSpec> triggers;
 };
 
+struct PatternCompileInput
+{
+    const core::Pattern* pattern {nullptr};
+    std::int64_t milliBpm {core::defaultMilliBpm};
+};
+
 struct CompileResult
 {
     bool ok {false};
@@ -35,6 +43,7 @@ struct CompileResult
                                             const std::unordered_map<std::string, PreparedAsset>& preparedAssets,
                                             double renderSampleRate,
                                             std::uint64_t generation,
-                                            const SamplerCompileInput& sampler = {});
+                                            const SamplerCompileInput& sampler = {},
+                                            const PatternCompileInput& pattern = {});
 
 }
