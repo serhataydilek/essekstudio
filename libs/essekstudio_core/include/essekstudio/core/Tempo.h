@@ -24,6 +24,14 @@ inline constexpr std::int64_t patternStepNumerator = 15000;
                                                 std::int64_t sampleRate,
                                                 std::int64_t milliBpm) noexcept;
 
+// Swing overlay on the same absolute grid. milliPercent 50000 (50%) is bit-identical
+// to the three-argument function. Even ordinals stay on the straight grid.
+// Odd ordinal 2k+1 is quantized from musical position 2k + 2S sixteenths.
+[[nodiscard]] std::int64_t sampleForPatternStep(std::int64_t stepOrdinal,
+                                                std::int64_t sampleRate,
+                                                std::int64_t milliBpm,
+                                                std::int64_t milliPercent) noexcept;
+
 // Floor inverse used to bound cycle search. Not a second timing authority.
 [[nodiscard]] std::int64_t patternStepFloor(std::int64_t sample,
                                             std::int64_t sampleRate,

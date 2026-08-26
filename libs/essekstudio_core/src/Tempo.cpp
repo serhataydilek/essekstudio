@@ -1,4 +1,5 @@
 #include <essekstudio/core/Tempo.h>
+#include <essekstudio/core/Swing.h>
 #include <essekstudio/core/TimelineTime.h>
 
 #include <cmath>
@@ -75,6 +76,44 @@ std::int64_t sampleForPatternStep(std::int64_t stepOrdinal,
     if (rounded < 0)
         return 0;
     return rounded / milliBpm;
+}
+
+std::int64_t sampleForPatternStep(std::int64_t stepOrdinal,
+                                  std::int64_t sampleRate,
+                                  std::int64_t milliBpm,
+                                  std::int64_t milliPercent) noexcept
+{
+    if (stepOrdinal < 0 || sampleRate <= 0 || !isValidMilliBpm(milliBpm))
+        return 0;
+    if (!isValidMilliPercent(milliPercent) || milliPercent == defaultMilliPercent || (stepOrdinal % 2) == 0)
+        return sampleForPatternStep(stepOrdinal, sampleRate, milliBpm);
+
+    const auto pairOrigin = stepOrdinal - 1;
+    std::int64_t twoSwing = 0;
+    if (!multiplyChecked(2, milliPercent, twoSwing))
+        return 0;
+    std::int64_t originScaled = 0;
+    if (!multiplyChecked(pairOrigin, swingRatioDenominator, originScaled))
+        return 0;
+    const auto musicalNumerator = addChecked(originScaled, twoSwing);
+    if (musicalNumerator < 0)
+        return 0;
+
+    std::int64_t withRate = 0;
+    if (!multiplyChecked(musicalNumerator, sampleRate, withRate))
+        return 0;
+    std::int64_t numerator = 0;
+    if (!multiplyChecked(withRate, patternStepNumerator, numerator))
+        return 0;
+
+    std::int64_t denom = 0;
+    if (!multiplyChecked(swingRatioDenominator, milliBpm, denom) || denom <= 0)
+        return 0;
+    const auto rounding = denom / 2;
+    const auto rounded = addChecked(numerator, rounding);
+    if (rounded < 0)
+        return 0;
+    return rounded / denom;
 }
 
 std::int64_t patternStepFloor(std::int64_t sample,

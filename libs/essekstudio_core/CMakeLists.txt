@@ -5,6 +5,7 @@ add_library(essekstudio_core STATIC
     src/ProjectDocument.cpp
     src/Pattern.cpp
     src/Tempo.cpp
+    src/Swing.cpp
 )
 
 target_include_directories(essekstudio_core
