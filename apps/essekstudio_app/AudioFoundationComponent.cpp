@@ -107,6 +107,7 @@ void TimelineLaneComponent::paint(juce::Graphics& graphics)
 AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEngine)
     : engine(audioEngine),
       timeline(audioEngine, document),
+      channelRack(sessionPattern, document),
       deviceSelector(audioEngine.deviceManager(), 0, 0, 1, 2, false, false, true, false)
 {
     title.setText("essekstudio audio foundation", juce::dontSendNotification);
@@ -159,6 +160,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     addAndMakeVisible(applyClipButton);
     addAndMakeVisible(meterBar);
     addAndMakeVisible(timeline);
+    addAndMakeVisible(channelRack);
     addChildComponent(deviceSelector);
 
     toneButton.setColour(juce::ToggleButton::textColourId, juce::Colours::white);
@@ -236,6 +238,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
         engine.setProject(document);
         syncEditorsFromDocument();
         timeline.repaint();
+        channelRack.refreshFromModel();
     });
 
     engine.setProject(document);
@@ -243,7 +246,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     setPersistenceMessage("No project file");
     refreshStatus();
     startTimerHz(15);
-    setSize(1100, 1160);
+    setSize(1100, 1400);
 }
 
 AudioFoundationComponent::~AudioFoundationComponent()
@@ -369,6 +372,8 @@ void AudioFoundationComponent::resized()
     exportStatusLabel.setBounds(bounds.removeFromTop(22));
     bounds.removeFromTop(10);
     timeline.setBounds(bounds.removeFromTop(120));
+    bounds.removeFromTop(10);
+    channelRack.setBounds(bounds.removeFromTop(220));
     bounds.removeFromTop(12);
 
     if (settingsVisible)
@@ -402,6 +407,7 @@ void AudioFoundationComponent::importWav()
         engine.prepareAsset(storedAsset.id, storedAsset.sourcePath);
         syncEditorsFromDocument();
         timeline.repaint();
+        channelRack.refreshFromModel();
     });
 }
 
@@ -652,6 +658,7 @@ void AudioFoundationComponent::openProject()
         setPersistenceMessage("Opened");
         syncEditorsFromDocument();
         timeline.repaint();
+        channelRack.refreshFromModel();
     });
 }
 

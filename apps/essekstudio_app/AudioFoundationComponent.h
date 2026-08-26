@@ -1,8 +1,11 @@
 #pragma once
 
+#include <essekstudio/core/Pattern.h>
 #include <essekstudio/core/ProjectDocument.h>
 #include <essekstudio/engine/AudioEngine.h>
 #include <essekstudio/engine/OfflineRenderer.h>
+
+#include "ChannelRackComponent.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -54,6 +57,7 @@ private:
 
     engine::AudioEngine& engine;
     core::ProjectDocument document;
+    core::Pattern sessionPattern;
     juce::Label title;
     juce::Label deviceLabel;
     juce::Label typeLabel;
@@ -106,6 +110,7 @@ private:
     juce::TextButton applyClipButton { "Apply Clip" };
     juce::Component meterBar;
     TimelineLaneComponent timeline;
+    ChannelRackComponent channelRack;
     juce::AudioDeviceSelectorComponent deviceSelector;
     std::unique_ptr<juce::FileChooser> fileChooser;
     juce::File lastProjectDirectory;
