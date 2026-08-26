@@ -6,13 +6,11 @@ UI-to-engine changes use bounded lock-free command queues and atomics for small 
 
 Every future audio change must document its callback allocations, locking behavior, worst-case work, and device-change behavior. A code review fails if a callback reaches filesystem/UI/project parsing paths or introduces a blocking primitive.
 
-The Phase 3A callback path is unchanged in Phase 3B:
+The Phase 3A callback path is unchanged in structure for Phase 3C:
 
 JUCE device callback → `AudioEngine::audioDeviceIOCallbackWithContext` → `TransportClock::applyPendingCommands` → `SnapshotMailbox::loadForAudio` → `mixPreparedClips` → `SamplerEngine::mix` → `TransportClock::advance` → `TestToneRenderer::mix` → atomic peak store.
 
-JUCE device callback → `AudioEngine::audioDeviceIOCallbackWithContext` → `TransportClock::applyPendingCommands` → `SnapshotMailbox::loadForAudio` → `mixPreparedClips` → `SamplerEngine::mix` → `TransportClock::advance` → `TestToneRenderer::mix` → atomic peak store.
-
-That path consumes a bounded SPSC command queue (lock-free `uint32_t` slots on Windows x64/MSVC), advances an `int64` sample position only while playing, mixes prepared clip samples by pointer arithmetic into already-cleared output, applying precomputed left/right gains and walking contiguous loop spans, mixes one-shot sampler voices from a 32-slot preallocated pool and a 16-slot live trigger queue, additively mixes the diagnostic tone from atomics, and publishes peak through an atomic.
+That path consumes a bounded SPSC command queue (lock-free `uint32_t` slots on Windows x64/MSVC), advances an `int64` sample position only while playing, mixes prepared clip samples by pointer arithmetic into already-cleared output, applying precomputed left/right gains and walking contiguous loop spans, mixes one-shot sampler voices from a 32-slot preallocated pool, a 16-slot live trigger queue, and an immutable one-cycle `PreparedPattern` (absolute step ordinals, no vector growth), additively mixes the diagnostic tone from atomics, and publishes peak through an atomic.
 
 It performs no UI, file, settings, string, XML, JSON, WAV decode, waveform generation, WAV write, snapshot destruction, `shared_ptr` release, mutex, map insertion, heap allocation, or per-sample dB conversion. `loadForAudio` only loads atomics, retries if the epoch pair disagrees, and stores an epoch. Loop wraps use integer modulo of an absolute timeline offset, not accumulated rounded durations. Clip descriptors, sampler descriptors, and PCM buffers are already in the published snapshot. Unused output channels are cleared every block. Sampler voice stealing is oldest-`startSample`, then lowest index. Live sampler overflow drops the oldest queued trigger.
 
@@ -20,4 +18,4 @@ It performs no UI, file, settings, string, XML, JSON, WAV decode, waveform gener
 
 Message-thread status reads use `peekPublished()` so they cannot claim the audio epoch and accidentally allow reclamation of a snapshot the callback still holds.
 
-Pattern / channel-rack edits run only on the message thread. Phase 3B does not read `Pattern` from the audio callback, does not add locks for rack state, and does not enqueue step events on the live sampler queue.
+Pattern / channel-rack / tempo edits run only on the message thread and publish a new immutable snapshot. The callback reads `preparedPattern` only. It does not read mutable `Pattern`, does not add locks for rack state, and does not enqueue step events on the live sampler queue.

@@ -58,4 +58,12 @@ Sampler playback is a compiled snapshot concern, not project schema. `SamplerCom
 
 ## ADR-015: Session pattern and channel rack without playback
 
-A JUCE-free `Pattern` in `essekstudio_core` owns channel order, `EntityId` identity, and binary steps (default 16, max 64). Channels store a project `assetId` only. The editor UI mutates that object on the message thread. Patterns are not serialized; schema stays 2. Phase 3B does not schedule sampler events. Phase 3C must compile `enumerateActiveSteps` into snapshot `SamplerTriggerSpec`s. The Phase 3A live Trigger Sample queue is not the sequencer path.
+A JUCE-free `Pattern` in `essekstudio_core` owns channel order, `EntityId` identity, and binary steps (default 16, max 64). Channels store a project `assetId` only. The editor UI mutates that object on the message thread. Patterns are not serialized; schema stays 2. Phase 3B did not schedule sampler events. Phase 3C compiles `enumerateActiveSteps` into a one-cycle `PreparedPattern` (see ADR-016). The Phase 3A live Trigger Sample queue is not the sequencer path.
+
+## ADR-016: Absolute-ordinal pattern playback with session milli-BPM
+
+Phase 3C maps sixteenth-note pattern steps to engine samples with integer milli-BPM (`120000` = 120 BPM) and
+
+`sampleForPatternStep(n) = (n * sampleRate * 15000 + milliBpm / 2) / milliBpm`
+
+so timing is computed from an absolute musical ordinal rather than accumulated rounded step lengths. One pattern cycle is compiled into `PreparedPattern`; repeating cycles are derived at mix time. The Phase 3A 1024-trigger compile cap is not a pattern duration horizon. Pattern events enter `SamplerEngine` directly; the live Trigger Sample SPSC queue is not used. Tempo, Pattern, channels, and steps remain session-only; schema stays 2. Live pattern/tempo edits publish a new snapshot at a block boundary and do not reset already-started voices.

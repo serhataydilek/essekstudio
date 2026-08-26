@@ -66,7 +66,7 @@ Field notes:
 - `gainDb` is finite and in `[-96, +24]`. Linear gain is not stored.
 - `pan` is a stereo balance in `[-1, +1]`, not an equal-power pan: centre keeps L and R at the clip gain; positive pan attenuates left only; negative pan attenuates right only.
 - `sourcePath` is UTF-8. Paths inside the project directory are stored relative with `/`. `missing` is recomputed from the filesystem and is not serialized.
-- Runtime objects are not written: decoded buffers, waveform cache, snapshots, mailbox state, meters, playhead, device settings, precomputed multipliers, sample loop coordinates, sampler voices, sampler trigger schedules, or session pattern/channel-rack state.
+- Runtime objects are not written: decoded buffers, waveform cache, snapshots, mailbox state, meters, playhead, device settings, precomputed multipliers, sample loop coordinates, sampler voices, sampler trigger schedules, session tempo, or session pattern/channel-rack state.
 
 Device preferences remain at the JUCE user-application-data path (`essekstudio/audio-device.xml`) and are not part of the project.
 
