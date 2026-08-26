@@ -3,6 +3,7 @@
 #include <essekstudio/core/TimelineTime.h>
 #include <essekstudio/engine/ClipMixer.h>
 #include <essekstudio/engine/ProjectIo.h>
+#include <essekstudio/engine/Sampler.h>
 #include <essekstudio/engine/SnapshotCompiler.h>
 #include <essekstudio/engine/WavDecoder.h>
 
@@ -172,6 +173,7 @@ using BlockConsumer = std::function<bool(float* const* channels, int sampleCount
     std::vector<float> left(static_cast<std::size_t>(blockSize), 0.0f);
     std::vector<float> right(static_cast<std::size_t>(blockSize), 0.0f);
     float* channels[2] = { left.data(), right.data() };
+    SamplerEngine sampler;
 
     std::int64_t done = 0;
     while (done < frameCount)
@@ -191,6 +193,7 @@ using BlockConsumer = std::function<bool(float* const* channels, int sampleCount
         std::fill(left.begin(), left.begin() + count, 0.0f);
         std::fill(right.begin(), right.begin() + count, 0.0f);
         mixPreparedClips(snapshot, startSample + done, count, channels, exportChannelCount);
+        sampler.mix(snapshot, startSample + done, count, channels, exportChannelCount);
 
         if (consume != nullptr && !consume(channels, count))
         {

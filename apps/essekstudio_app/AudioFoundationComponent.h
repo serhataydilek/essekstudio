@@ -72,10 +72,12 @@ private:
     juce::Label projectPathLabel;
     juce::Label persistenceLabel;
     juce::Label assetLabel;
+    juce::Label samplerLabel;
     juce::Label meterCaption;
     juce::TextButton playButton { "Play" };
     juce::TextButton stopButton { "Stop" };
     juce::TextButton returnButton { "Return to Start" };
+    juce::TextButton triggerSamplerButton { "Trigger Sample" };
     juce::ToggleButton toneButton { "Test Tone" };
     juce::TextButton restartButton { "Restart Audio" };
     juce::TextButton closeAudioButton { "Close Audio" };

@@ -4,6 +4,7 @@
 #include <essekstudio/engine/AudioStatus.h>
 #include <essekstudio/engine/EngineSnapshot.h>
 #include <essekstudio/engine/PreparedAsset.h>
+#include <essekstudio/engine/Sampler.h>
 #include <essekstudio/engine/SnapshotMailbox.h>
 #include <essekstudio/engine/TestToneRenderer.h>
 #include <essekstudio/engine/TransportClock.h>
@@ -46,6 +47,7 @@ public:
     void play() noexcept;
     void stop() noexcept;
     void returnToStart() noexcept;
+    void triggerSamplerNow() noexcept;
 
     void setProject(const core::ProjectDocument& document);
     void openProject(const core::ProjectDocument& document, const std::string& projectDirectory);
@@ -97,6 +99,7 @@ private:
     juce::AudioDeviceManager devices;
     TestToneRenderer toneRenderer;
     TransportClock transport;
+    SamplerEngine sampler;
     SnapshotMailbox mailbox;
     core::ProjectDocument projectDocument;
     std::string openProjectDirectory;

@@ -34,6 +34,8 @@ struct AudioStatus
     std::string projectStatus;
     std::uint64_t snapshotGeneration {0};
     int preparedClipCount {0};
+    int samplerSourceCount {0};
+    int samplerVoiceCount {0};
     TransportSnapshot transport {};
 };
 

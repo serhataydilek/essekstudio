@@ -2,6 +2,7 @@
 #include <essekstudio/engine/ClipMixer.h>
 #include <essekstudio/engine/DevicePreferences.h>
 #include <essekstudio/engine/ProjectIo.h>
+#include <essekstudio/engine/Sampler.h>
 #include <essekstudio/engine/SnapshotCompiler.h>
 #include <essekstudio/engine/WavDecoder.h>
 
@@ -207,6 +208,11 @@ void AudioEngine::returnToStart() noexcept
     transport.requestReturnToStart();
 }
 
+void AudioEngine::triggerSamplerNow() noexcept
+{
+    sampler.requestLiveTrigger(0);
+}
+
 void AudioEngine::setProject(const core::ProjectDocument& document)
 {
     projectDocument = document;
@@ -272,7 +278,18 @@ void AudioEngine::compileAndPublish()
     if (!(rate > 0.0))
         rate = 48000.0;
 
-    auto compiled = compileSnapshot(projectDocument, preparedAssets, rate, snapshotGeneration++);
+    SamplerCompileInput samplerInput;
+    for (const auto& asset : projectDocument.assets())
+    {
+        const auto preparedIt = preparedAssets.find(asset.id.value);
+        if (preparedIt != preparedAssets.end() && preparedIt->second.available)
+        {
+            samplerInput.sourceAssetIds.push_back(asset.id);
+            break;
+        }
+    }
+
+    auto compiled = compileSnapshot(projectDocument, preparedAssets, rate, snapshotGeneration++, samplerInput);
     if (!compiled.ok)
     {
         compileError = compiled.error;
@@ -356,7 +373,11 @@ AudioStatus AudioEngine::snapshotStatus() const
     status.projectStatus = prepareStatus.empty() ? compileWarning : prepareStatus;
     status.snapshotGeneration = snapshotGeneration;
     if (const auto* snapshot = mailbox.peekPublished())
+    {
         status.preparedClipCount = static_cast<int>(snapshot->clips.size());
+        status.samplerSourceCount = static_cast<int>(snapshot->samplerSources.size());
+    }
+    status.samplerVoiceCount = sampler.activeVoiceCount();
     status.transport = transport.snapshot();
     return status;
 }
@@ -467,6 +488,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const*,
             && std::abs(snapshot->renderSampleRate - deviceRate) < 0.5)
         {
             mixPreparedClips(*snapshot, blockStart, numSamples, outputChannelData, numOutputChannels);
+            sampler.mix(*snapshot, blockStart, numSamples, outputChannelData, numOutputChannels);
         }
     }
 

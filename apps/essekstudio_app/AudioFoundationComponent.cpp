@@ -117,7 +117,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
                          &statusLabel, &cpuLabel, &xrunLabel, &availableTypesLabel,
                          &preferencesLabel, &transportStateLabel, &transportTimeLabel,
                          &transportSamplesLabel, &errorLabel, &projectStatusLabel,
-                         &projectPathLabel, &persistenceLabel, &assetLabel, &meterCaption,
+                         &projectPathLabel,                          &persistenceLabel, &assetLabel, &samplerLabel, &meterCaption,
                          &startCaption, &offsetCaption, &durationCaption, &gainCaption,
                          &panCaption, &loopLengthCaption, &exportRateCaption, &exportStatusLabel })
     {
@@ -138,6 +138,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     addAndMakeVisible(playButton);
     addAndMakeVisible(stopButton);
     addAndMakeVisible(returnButton);
+    addAndMakeVisible(triggerSamplerButton);
     addAndMakeVisible(toneButton);
     addAndMakeVisible(restartButton);
     addAndMakeVisible(closeAudioButton);
@@ -184,6 +185,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     playButton.onClick = [this] { engine.play(); };
     stopButton.onClick = [this] { engine.stop(); };
     returnButton.onClick = [this] { engine.returnToStart(); };
+    triggerSamplerButton.onClick = [this] { engine.triggerSamplerNow(); };
     restartButton.onClick = [this] { engine.restartAudio(); };
     closeAudioButton.onClick = [this] { engine.closeAudioOutput(); };
     reopenButton.onClick = [this] { engine.reopenAudioOutput(); };
@@ -241,7 +243,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     setPersistenceMessage("No project file");
     refreshStatus();
     startTimerHz(15);
-    setSize(1100, 1120);
+    setSize(1100, 1160);
 }
 
 AudioFoundationComponent::~AudioFoundationComponent()
@@ -296,6 +298,7 @@ void AudioFoundationComponent::resized()
     projectPathLabel.setBounds(row());
     persistenceLabel.setBounds(row());
     assetLabel.setBounds(row());
+    samplerLabel.setBounds(row());
     bounds.removeFromTop(6);
     meterCaption.setBounds(row());
     meterBar.setBounds(bounds.removeFromTop(16));
@@ -307,6 +310,8 @@ void AudioFoundationComponent::resized()
     stopButton.setBounds(transportRow.removeFromLeft(90));
     transportRow.removeFromLeft(8);
     returnButton.setBounds(transportRow.removeFromLeft(140));
+    transportRow.removeFromLeft(8);
+    triggerSamplerButton.setBounds(transportRow.removeFromLeft(140));
     bounds.removeFromTop(8);
 
     auto deviceRow = bounds.removeFromTop(28);
@@ -682,6 +687,9 @@ void AudioFoundationComponent::refreshStatus()
                                juce::dontSendNotification);
     transportSamplesLabel.setText(makeLine("Samples", juce::String(status.transport.samplePosition)),
                                   juce::dontSendNotification);
+    juce::String samplerText = status.samplerSourceCount > 0 ? "source 0 ready" : "no source";
+    samplerText += ", voices " + juce::String(status.samplerVoiceCount);
+    samplerLabel.setText(makeLine("Sampler", samplerText), juce::dontSendNotification);
     errorLabel.setText(makeLine("Last error", status.errorMessage.empty() ? "-" : status.errorMessage),
                        juce::dontSendNotification);
     const auto projectText = !status.compileError.empty() ? status.compileError
