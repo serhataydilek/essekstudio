@@ -45,6 +45,7 @@ private:
         int bufferIndex {0};
         std::int64_t sourceFrame {0};
         std::int64_t startSample {0};
+        float gain {1.0f};
     };
 
     void drainLiveTriggers(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept;
@@ -59,7 +60,8 @@ private:
     void startVoice(const EngineSnapshot& snapshot,
                     int sourceIndex,
                     std::int64_t startSample,
-                    std::int64_t sourceFrame) noexcept;
+                    std::int64_t sourceFrame,
+                    float gain = 1.0f) noexcept;
     [[nodiscard]] int allocateVoice() noexcept;
     void mixVoices(const EngineSnapshot& snapshot,
                    std::int64_t blockStart,

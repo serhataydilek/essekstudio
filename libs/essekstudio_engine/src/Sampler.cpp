@@ -1,4 +1,5 @@
 #include <essekstudio/engine/Sampler.h>
+#include <essekstudio/core/Swing.h>
 #include <essekstudio/core/Tempo.h>
 
 #include <limits>
@@ -18,7 +19,8 @@ void mixVoiceSpan(const PreparedBuffer& buffer,
                   std::int64_t count,
                   float* const* channels,
                   int destOffset,
-                  int channelCount) noexcept
+                  int channelCount,
+                  float gain) noexcept
 {
     if (count <= 0 || destOffset < 0)
         return;
@@ -36,8 +38,16 @@ void mixVoiceSpan(const PreparedBuffer& buffer,
 
         float* dest = channels[channel] + destOffset;
         const float* src = source + sourceOffset;
-        for (std::int64_t i = 0; i < count; ++i)
-            dest[i] += src[i];
+        if (gain == 1.0f)
+        {
+            for (std::int64_t i = 0; i < count; ++i)
+                dest[i] += src[i];
+        }
+        else
+        {
+            for (std::int64_t i = 0; i < count; ++i)
+                dest[i] += src[i] * gain;
+        }
     }
 }
 
@@ -112,7 +122,12 @@ void forEachPatternEventInRange(const EngineSnapshot& snapshot,
             if (!absoluteStepOrdinal(cycle, pattern.stepCount, event.stepIndex, ordinal))
                 continue;
 
-            const auto sample = core::sampleForPatternStep(ordinal, pattern.sampleRate, pattern.milliBpm);
+            const auto sample = core::sampleForPatternStep(ordinal,
+                                                           pattern.sampleRate,
+                                                           pattern.milliBpm,
+                                                           core::isValidMilliPercent(pattern.milliPercent)
+                                                               ? pattern.milliPercent
+                                                               : core::defaultMilliPercent);
             if (requireStartInRange)
             {
                 if (sample < rangeStart || sample >= rangeEnd)
@@ -201,7 +216,8 @@ int SamplerEngine::allocateVoice() noexcept
 void SamplerEngine::startVoice(const EngineSnapshot& snapshot,
                                int sourceIndex,
                                std::int64_t startSample,
-                               std::int64_t sourceFrame) noexcept
+                               std::int64_t sourceFrame,
+                               float gain) noexcept
 {
     if (sourceIndex < 0 || sourceFrame < 0)
         return;
@@ -217,6 +233,7 @@ void SamplerEngine::startVoice(const EngineSnapshot& snapshot,
     voice.bufferIndex = snapshot.samplerSources[static_cast<std::size_t>(sourceIndex)].bufferIndex;
     voice.sourceFrame = sourceFrame;
     voice.startSample = startSample;
+    voice.gain = gain;
     ++activeCount;
 }
 
@@ -252,7 +269,7 @@ void SamplerEngine::reconstructLateVoices(const EngineSnapshot& snapshot, std::i
         if (elapsed >= buffer->frameCount)
             continue;
 
-        startVoice(snapshot, trigger.sourceIndex, trigger.startSample, elapsed);
+        startVoice(snapshot, trigger.sourceIndex, trigger.startSample, elapsed, trigger.gain);
     }
 }
 
@@ -280,7 +297,7 @@ void SamplerEngine::reconstructLatePatternVoices(const EngineSnapshot& snapshot,
                                    const auto elapsed = blockStart - sample;
                                    if (elapsed <= 0 || elapsed >= buffer->frameCount)
                                        return;
-                                   startVoice(snapshot, event.sourceIndex, sample, elapsed);
+                                   startVoice(snapshot, event.sourceIndex, sample, elapsed, event.gain);
                                });
 }
 
@@ -295,7 +312,7 @@ void SamplerEngine::fireScheduledTriggers(const EngineSnapshot& snapshot,
         if (sourceBuffer(snapshot, trigger.sourceIndex) == nullptr)
             continue;
 
-        startVoice(snapshot, trigger.sourceIndex, trigger.startSample, 0);
+        startVoice(snapshot, trigger.sourceIndex, trigger.startSample, 0, trigger.gain);
     }
 }
 
@@ -306,7 +323,7 @@ void SamplerEngine::firePatternEvents(const EngineSnapshot& snapshot,
     forEachPatternEventInRange(snapshot, blockStart, blockEnd, true,
                                [&](const PreparedPatternEvent& event, std::int64_t sample) noexcept
                                {
-                                   startVoice(snapshot, event.sourceIndex, sample, 0);
+                                   startVoice(snapshot, event.sourceIndex, sample, 0, event.gain);
                                });
 }
 
@@ -348,7 +365,7 @@ void SamplerEngine::mixVoices(const EngineSnapshot& snapshot,
             continue;
         }
 
-        mixVoiceSpan(*buffer, voice.sourceFrame, count, channels, destOffset, channelCount);
+        mixVoiceSpan(*buffer, voice.sourceFrame, count, channels, destOffset, channelCount, voice.gain);
         voice.sourceFrame += count;
         if (voice.sourceFrame >= buffer->frameCount)
         {

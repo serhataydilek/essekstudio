@@ -33,6 +33,7 @@ struct PreparedSamplerTrigger
 {
     std::int64_t startSample {0};
     int sourceIndex {0};
+    float gain {1.0f};
 };
 
 // One cycle of pattern events. Repeats are derived at mix time from absolute
@@ -42,12 +43,14 @@ struct PreparedPatternEvent
     int stepIndex {0};
     int sourceIndex {0};
     int channelOrder {0};
+    float gain {1.0f};
 };
 
 struct PreparedPattern
 {
     int stepCount {0};
     std::int64_t milliBpm {0};
+    std::int64_t milliPercent {0};
     std::int64_t sampleRate {0};
     std::vector<PreparedPatternEvent> events;
 };
