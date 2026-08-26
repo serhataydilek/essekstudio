@@ -21,8 +21,9 @@ Runtime/prepared state (`essekstudio_engine`):
 - `EngineSnapshot` buffers and clip descriptors at the current render sample rate
 - snapshot mailbox publish/reclaim
 - device, transport, meters, test tone, CPU/xrun diagnostics
+- sampler compile input, `SamplerEngine` voice pool, and live sampler trigger queue
 
-JUCE audio-device objects and decoded buffers are not project state. The UI never mutates a snapshot the callback is rendering.
+JUCE audio-device objects and decoded buffers are not project state. The UI never mutates a snapshot the callback is rendering. Sampler triggers and live one-shots are session/runtime state and are not written to `project.json`.
 
 ## Timeline unit
 
@@ -58,13 +59,15 @@ Source/device rate mismatch is handled by pre-resampling the whole asset to the 
 
 The mixer walks contiguous source spans between loop wraps. Source index is `sourceStart + ((timelineSample - clipStart) % loopLength)` when looping; otherwise `sourceStart + timelineOffset`. That is drift-free. The callback does not convert dB, parse JSON, or interpret domain objects.
 
+Sampler sources are additional snapshot descriptors that point at the same `PreparedBuffer` PCM. Scheduled sampler triggers are absolute engine sample indices. `SamplerEngine` starts a one-shot voice at that sample, reads until the buffer ends, and sums overlapping voices. See `docs/SAMPLER.md`.
+
 `SnapshotMailbox` publishes `unique_ptr<EngineSnapshot>` by atomic pointer plus an epoch. The callback `loadForAudio()` seqlock-retries until the epoch and pointer loads agree, then records that epoch. `peekPublished()` is for the message thread and does not claim the epoch. Retired snapshots are deleted only on a non-RT thread after the audio thread has observed the matching epoch. The callback never destroys a snapshot and never uses `shared_ptr`. The retry loop loads atomics only; it does not allocate, lock, or free.
 
 Opening a project (`AudioEngine::openProject`) clears prepared assets, assigns the loaded document, publishes a fresh snapshot immediately so the previous project cannot keep sounding, then prepares existing WAV files on the worker. `setProject` remains the in-session edit path and keeps prepared assets whose IDs still match.
 
 ## Offline WAV export
 
-`OfflineRenderer` is a non-realtime boundary. Export copies `ProjectDocument` at start so later UI edits cannot mutate the job. It prepares source WAVs with `decodeWavFile`, compiles a private `EngineSnapshot` through `compileSnapshot`, and renders finite blocks with the same `mixPreparedClips` used by the device callback. It does not use `AudioDeviceManager`, the live `SnapshotMailbox`, wall-clock timing, or the diagnostic test tone.
+`OfflineRenderer` is a non-realtime boundary. Export copies `ProjectDocument` at start so later UI edits cannot mutate the job. It prepares source WAVs with `decodeWavFile`, compiles a private `EngineSnapshot` through `compileSnapshot`, and renders finite blocks with the same `mixPreparedClips` and `SamplerEngine::mix` used by the device callback. It does not use `AudioDeviceManager`, the live `SnapshotMailbox`, wall-clock timing, or the diagnostic test tone. Snapshot-scheduled sampler triggers participate; live UI sampler triggers and test tone do not.
 
 The render range is half-open `[startTicks, endTicks)`. Default UI export is `0` to `projectEndTicks`, where `projectEndTicks` is the checked maximum of `clip.timelineStartTicks + clip.durationTicks`. Empty or overflowing ranges fail instead of writing an ambiguous file. Output frame count is `ticksToSamples(endTicks) - ticksToSamples(startTicks)` at the explicit export sample rate (8 kHz–192 kHz, same band as prepared WAV assets). The first output frame is the sample at `startTicks`; rendering does not start at zero and discard prefix samples.
 
@@ -76,14 +79,14 @@ Progress is `renderedFrames / totalFrames` and does not affect samples. The app 
 
 ## Callback path
 
-JUCE callback → transport command drain → clip mix from the published snapshot (if playing and rates match) → transport advance → additive test-tone mix → atomic peak store.
+JUCE callback → transport command drain → clip mix from the published snapshot (if playing and rates match) → sampler mix from the same snapshot → transport advance → additive test-tone mix → atomic peak store.
 
-Clips render only while transport is playing. Test tone remains independently toggleable. Both may sound together by additive mix.
+Clips and scheduled sampler voices render only while transport is playing. Test tone remains independently toggleable. Live sampler triggers are consumed on the next playing mix block. All three may sound together by additive mix.
 
 ## UI
 
-The Phase 2D shell can import a WAV, save/open a `.essekstudio` project, export a 24-bit stereo WAV of the whole project, edit clip start/offset/duration, gain (dB), balance pan, and loop length, show one track lane with a prepared waveform envelope, transport playhead derived from the engine clock, and compile/prepare/export status. It is an engineering slice, not the final DAW UI.
+The Phase 3A shell can import a WAV, save/open a `.essekstudio` project, export a 24-bit stereo WAV of the whole project, edit clip start/offset/duration, gain (dB), balance pan, and loop length, show one track lane with a prepared waveform envelope, transport playhead derived from the engine clock, compile/prepare/export status, and a development **Trigger Sample** control that one-shots the first prepared asset. It is an engineering slice, not the final DAW UI.
 
-## Not in Phase 2D
+## Not in Phase 3A
 
-Autosave, crash recovery, asset relink UI, asset collection, mixer, MIDI, plugins, undo, drag trim, multi-lane editing, MP3/FLAC, stems, normalisation, or plugin-tail rendering.
+Channel rack, step sequencer, pattern editor, swing, playlist pattern clips, MIDI, autosave, crash recovery, asset relink UI, asset collection, mixer, plugins, undo, drag trim, multi-lane editing, MP3/FLAC, stems, normalisation, or plugin-tail rendering.

@@ -51,3 +51,7 @@ Newly saved projects write schemaVersion 2. Schema 1 loads in memory with `gainD
 ## ADR-013: Isolated offline renderer sharing clip mix semantics
 
 Offline export compiles a frozen `ProjectDocument` copy into a private `EngineSnapshot` and renders with `mixPreparedClips`. It does not hijack the live mailbox or require a device. Canonical output is 24-bit stereo PCM WAV. Internal sums stay unclipped; saturation happens only when converting to integer PCM. Missing/unprepared assets remain silent with a warning. Test tone is runtime diagnostics and is omitted from export. Schema stays at 2 because export settings are session state, not project data.
+
+## ADR-014: Bounded one-shot sampler on the shared snapshot graph
+
+Sampler playback is a compiled snapshot concern, not project schema. `SamplerCompileInput` lists source assets and sample-accurate triggers; compile reuses `PreparedBuffer` PCM already produced for clips. `SamplerEngine` is a 32-voice preallocated pool mixed after `mixPreparedClips` on both the device callback and `OfflineRenderer`. Overlapping voices sum. At capacity the oldest `startSample` is stolen, then the lowest voice index. Live “Trigger Sample” uses a 16-slot lock-free SPSC queue and starts at the next mixed block. Schema remains 2.
