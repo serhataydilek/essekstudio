@@ -1,4 +1,7 @@
 #include <essekstudio/engine/Sampler.h>
+#include <essekstudio/core/Tempo.h>
+
+#include <limits>
 
 namespace essekstudio::engine {
 namespace {
@@ -48,6 +51,81 @@ void mixVoiceSpan(const PreparedBuffer& buffer,
         return nullptr;
 
     return &snapshot.buffers[static_cast<std::size_t>(bufferIndex)];
+}
+
+[[nodiscard]] const PreparedBuffer* voiceBuffer(const EngineSnapshot& snapshot, int bufferIndex) noexcept
+{
+    if (bufferIndex < 0 || bufferIndex >= static_cast<int>(snapshot.buffers.size()))
+        return nullptr;
+    return &snapshot.buffers[static_cast<std::size_t>(bufferIndex)];
+}
+
+[[nodiscard]] bool absoluteStepOrdinal(std::int64_t cycle,
+                                       int stepCount,
+                                       int stepIndex,
+                                       std::int64_t& out) noexcept
+{
+    if (cycle < 0 || stepCount <= 0 || stepIndex < 0)
+        return false;
+    const auto count = static_cast<std::int64_t>(stepCount);
+    if (cycle > 0 && count > std::numeric_limits<std::int64_t>::max() / cycle)
+        return false;
+    const auto product = cycle * count;
+    const auto index = static_cast<std::int64_t>(stepIndex);
+    if (product > std::numeric_limits<std::int64_t>::max() - index)
+        return false;
+    out = product + index;
+    return true;
+}
+
+void forEachPatternEventInRange(const EngineSnapshot& snapshot,
+                                std::int64_t rangeStart,
+                                std::int64_t rangeEnd,
+                                bool requireStartInRange,
+                                const auto& visitor) noexcept
+{
+    const auto& pattern = snapshot.preparedPattern;
+    if (pattern.stepCount <= 0
+        || pattern.events.empty()
+        || pattern.sampleRate <= 0
+        || !core::isValidMilliBpm(pattern.milliBpm)
+        || rangeEnd <= rangeStart)
+        return;
+
+    const auto lookbackStart = rangeStart < 0 ? 0 : rangeStart;
+    const auto firstFloor = core::patternStepFloor(lookbackStart, pattern.sampleRate, pattern.milliBpm);
+    const auto lastSample = rangeEnd > 0 ? rangeEnd - 1 : 0;
+    const auto lastFloor = core::patternStepFloor(lastSample, pattern.sampleRate, pattern.milliBpm);
+
+    std::int64_t startCycle = firstFloor / pattern.stepCount;
+    if (startCycle > 0)
+        --startCycle;
+    std::int64_t endCycle = lastFloor / pattern.stepCount;
+    if (endCycle < std::numeric_limits<std::int64_t>::max() - 2)
+        endCycle += 2;
+
+    for (std::int64_t cycle = startCycle; cycle <= endCycle; ++cycle)
+    {
+        for (const auto& event : pattern.events)
+        {
+            std::int64_t ordinal = 0;
+            if (!absoluteStepOrdinal(cycle, pattern.stepCount, event.stepIndex, ordinal))
+                continue;
+
+            const auto sample = core::sampleForPatternStep(ordinal, pattern.sampleRate, pattern.milliBpm);
+            if (requireStartInRange)
+            {
+                if (sample < rangeStart || sample >= rangeEnd)
+                    continue;
+            }
+            else if (sample >= rangeEnd)
+            {
+                continue;
+            }
+
+            visitor(event, sample);
+        }
+    }
 }
 
 } // namespace
@@ -120,15 +198,23 @@ int SamplerEngine::allocateVoice() noexcept
     return steal;
 }
 
-void SamplerEngine::startVoice(int sourceIndex, std::int64_t startSample, std::int64_t sourceFrame) noexcept
+void SamplerEngine::startVoice(const EngineSnapshot& snapshot,
+                               int sourceIndex,
+                               std::int64_t startSample,
+                               std::int64_t sourceFrame) noexcept
 {
     if (sourceIndex < 0 || sourceFrame < 0)
+        return;
+
+    const auto* buffer = sourceBuffer(snapshot, sourceIndex);
+    if (buffer == nullptr || buffer->frameCount <= 0 || sourceFrame >= buffer->frameCount)
         return;
 
     const int index = allocateVoice();
     auto& voice = voices[index];
     voice.active = true;
     voice.sourceIndex = sourceIndex;
+    voice.bufferIndex = snapshot.samplerSources[static_cast<std::size_t>(sourceIndex)].bufferIndex;
     voice.sourceFrame = sourceFrame;
     voice.startSample = startSample;
     ++activeCount;
@@ -144,7 +230,7 @@ void SamplerEngine::drainLiveTriggers(const EngineSnapshot& snapshot, std::int64
         const auto raw = liveCommands[read & liveQueueMask].load(std::memory_order_relaxed);
         const auto sourceIndex = static_cast<int>(raw);
         if (sourceBuffer(snapshot, sourceIndex) != nullptr)
-            startVoice(sourceIndex, blockStart, 0);
+            startVoice(snapshot, sourceIndex, blockStart, 0);
         ++read;
     }
 
@@ -166,8 +252,36 @@ void SamplerEngine::reconstructLateVoices(const EngineSnapshot& snapshot, std::i
         if (elapsed >= buffer->frameCount)
             continue;
 
-        startVoice(trigger.sourceIndex, trigger.startSample, elapsed);
+        startVoice(snapshot, trigger.sourceIndex, trigger.startSample, elapsed);
     }
+}
+
+void SamplerEngine::reconstructLatePatternVoices(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept
+{
+    std::int64_t maxFrames = 0;
+    for (const auto& event : snapshot.preparedPattern.events)
+    {
+        const auto* buffer = sourceBuffer(snapshot, event.sourceIndex);
+        if (buffer != nullptr && buffer->frameCount > maxFrames)
+            maxFrames = buffer->frameCount;
+    }
+    if (maxFrames <= 0)
+        return;
+
+    const auto earliest = blockStart > maxFrames ? blockStart - maxFrames : 0;
+    forEachPatternEventInRange(snapshot, earliest, blockStart, false,
+                               [&](const PreparedPatternEvent& event, std::int64_t sample) noexcept
+                               {
+                                   if (sample >= blockStart)
+                                       return;
+                                   const auto* buffer = sourceBuffer(snapshot, event.sourceIndex);
+                                   if (buffer == nullptr || buffer->frameCount <= 0)
+                                       return;
+                                   const auto elapsed = blockStart - sample;
+                                   if (elapsed <= 0 || elapsed >= buffer->frameCount)
+                                       return;
+                                   startVoice(snapshot, event.sourceIndex, sample, elapsed);
+                               });
 }
 
 void SamplerEngine::fireScheduledTriggers(const EngineSnapshot& snapshot,
@@ -181,8 +295,19 @@ void SamplerEngine::fireScheduledTriggers(const EngineSnapshot& snapshot,
         if (sourceBuffer(snapshot, trigger.sourceIndex) == nullptr)
             continue;
 
-        startVoice(trigger.sourceIndex, trigger.startSample, 0);
+        startVoice(snapshot, trigger.sourceIndex, trigger.startSample, 0);
     }
+}
+
+void SamplerEngine::firePatternEvents(const EngineSnapshot& snapshot,
+                                      std::int64_t blockStart,
+                                      std::int64_t blockEnd) noexcept
+{
+    forEachPatternEventInRange(snapshot, blockStart, blockEnd, true,
+                               [&](const PreparedPatternEvent& event, std::int64_t sample) noexcept
+                               {
+                                   startVoice(snapshot, event.sourceIndex, sample, 0);
+                               });
 }
 
 void SamplerEngine::mixVoices(const EngineSnapshot& snapshot,
@@ -198,7 +323,7 @@ void SamplerEngine::mixVoices(const EngineSnapshot& snapshot,
         if (!voice.active)
             continue;
 
-        const auto* buffer = sourceBuffer(snapshot, voice.sourceIndex);
+        const auto* buffer = voiceBuffer(snapshot, voice.bufferIndex);
         if (buffer == nullptr || buffer->frameCount <= 0 || voice.sourceFrame >= buffer->frameCount)
         {
             voice.active = false;
@@ -242,24 +367,27 @@ void SamplerEngine::mix(const EngineSnapshot& snapshot,
     if (channels == nullptr || sampleCount <= 0 || channelCount <= 0 || blockStart < 0)
         return;
 
-    const bool seekOrNewSnapshot = !hasPosition
-                                   || nextSample != blockStart
-                                   || snapshotGeneration != snapshot.generation;
-    if (seekOrNewSnapshot)
+    // Reset only on a position discontinuity. A new snapshot generation (pattern/tempo
+    // republish) keeps already-started voices; future events use the new schedule.
+    const bool seek = !hasPosition || nextSample != blockStart;
+    if (seek)
     {
         for (auto& voice : voices)
             voice = Voice {};
         activeCount = 0;
         reconstructLateVoices(snapshot, blockStart);
-        snapshotGeneration = snapshot.generation;
+        reconstructLatePatternVoices(snapshot, blockStart);
         hasPosition = true;
     }
 
+    snapshotGeneration = snapshot.generation;
     drainLiveTriggers(snapshot, blockStart);
-    fireScheduledTriggers(snapshot, blockStart, blockStart + static_cast<std::int64_t>(sampleCount));
+    const auto blockEnd = blockStart + static_cast<std::int64_t>(sampleCount);
+    fireScheduledTriggers(snapshot, blockStart, blockEnd);
+    firePatternEvents(snapshot, blockStart, blockEnd);
     mixVoices(snapshot, blockStart, sampleCount, channels, channelCount);
 
-    nextSample = blockStart + static_cast<std::int64_t>(sampleCount);
+    nextSample = blockEnd;
     publishActiveCount();
 }
 

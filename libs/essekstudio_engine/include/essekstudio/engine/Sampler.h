@@ -42,16 +42,24 @@ private:
     {
         bool active {false};
         int sourceIndex {0};
+        int bufferIndex {0};
         std::int64_t sourceFrame {0};
         std::int64_t startSample {0};
     };
 
     void drainLiveTriggers(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept;
     void reconstructLateVoices(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept;
+    void reconstructLatePatternVoices(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept;
     void fireScheduledTriggers(const EngineSnapshot& snapshot,
                                std::int64_t blockStart,
                                std::int64_t blockEnd) noexcept;
-    void startVoice(int sourceIndex, std::int64_t startSample, std::int64_t sourceFrame) noexcept;
+    void firePatternEvents(const EngineSnapshot& snapshot,
+                           std::int64_t blockStart,
+                           std::int64_t blockEnd) noexcept;
+    void startVoice(const EngineSnapshot& snapshot,
+                    int sourceIndex,
+                    std::int64_t startSample,
+                    std::int64_t sourceFrame) noexcept;
     [[nodiscard]] int allocateVoice() noexcept;
     void mixVoices(const EngineSnapshot& snapshot,
                    std::int64_t blockStart,
