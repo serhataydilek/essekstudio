@@ -11,6 +11,7 @@ add_executable(essekstudio_tests
     OfflineExportTests.cpp
     SamplerTests.cpp
     PatternTests.cpp
+    PatternPlaybackTests.cpp
 )
 
 target_link_libraries(essekstudio_tests
