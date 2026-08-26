@@ -9,6 +9,20 @@ bool isValidPatternStepCount(int stepCount) noexcept
     return stepCount >= minPatternStepCount && stepCount <= maxPatternStepCount;
 }
 
+bool isValidStepVelocity(int velocity) noexcept
+{
+    return velocity >= minStepVelocity && velocity <= maxStepVelocity;
+}
+
+float stepVelocityToGain(int velocity) noexcept
+{
+    if (velocity == defaultStepVelocity)
+        return 1.0f;
+    if (!isValidStepVelocity(velocity))
+        return 0.0f;
+    return static_cast<float>(velocity) / static_cast<float>(defaultStepVelocity);
+}
+
 Pattern::Pattern()
     : patternId(makeEntityId())
 {
@@ -136,6 +150,31 @@ bool Pattern::isStepActive(const EntityId& channelId, int stepIndex) const noexc
     return channel->steps[static_cast<std::size_t>(stepIndex)].active;
 }
 
+bool Pattern::setStepVelocity(const EntityId& channelId, int stepIndex, int velocity)
+{
+    if (!isValidStepVelocity(velocity))
+        return false;
+
+    auto* channel = findChannel(channelId);
+    if (channel == nullptr || !isValidStepIndex(stepIndex))
+        return false;
+    if (static_cast<int>(channel->steps.size()) != stepCountValue)
+        return false;
+
+    channel->steps[static_cast<std::size_t>(stepIndex)].velocity = velocity;
+    return true;
+}
+
+int Pattern::stepVelocity(const EntityId& channelId, int stepIndex) const noexcept
+{
+    const auto* channel = findChannel(channelId);
+    if (channel == nullptr || !isValidStepIndex(stepIndex))
+        return 0;
+    if (static_cast<int>(channel->steps.size()) != stepCountValue)
+        return 0;
+    return channel->steps[static_cast<std::size_t>(stepIndex)].velocity;
+}
+
 bool Pattern::setStepCount(int stepCount)
 {
     if (!isValidPatternStepCount(stepCount))
@@ -167,6 +206,7 @@ std::vector<PatternActiveStep> enumerateActiveSteps(const Pattern& pattern)
             step.channelId = channel.id;
             step.assetId = channel.assetId;
             step.stepIndex = i;
+            step.velocity = channel.steps[static_cast<std::size_t>(i)].velocity;
             active.push_back(std::move(step));
         }
     }
@@ -203,9 +243,13 @@ std::vector<ChannelRackRowView> describeChannelRack(const Pattern& pattern, cons
         row.label = channelAssetLabel(channel, document);
         row.assetMissing = channelAssetMissing(channel, document);
         row.activeSteps.resize(static_cast<std::size_t>(pattern.stepCount()), false);
+        row.velocities.resize(static_cast<std::size_t>(pattern.stepCount()), defaultStepVelocity);
         const auto limit = std::min(pattern.stepCount(), static_cast<int>(channel.steps.size()));
         for (int i = 0; i < limit; ++i)
+        {
             row.activeSteps[static_cast<std::size_t>(i)] = channel.steps[static_cast<std::size_t>(i)].active;
+            row.velocities[static_cast<std::size_t>(i)] = channel.steps[static_cast<std::size_t>(i)].velocity;
+        }
         rows.push_back(std::move(row));
     }
     return rows;

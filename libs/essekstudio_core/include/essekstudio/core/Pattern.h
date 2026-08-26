@@ -11,12 +11,18 @@ namespace essekstudio::core {
 inline constexpr int defaultPatternStepCount = 16;
 inline constexpr int minPatternStepCount = 1;
 inline constexpr int maxPatternStepCount = 64;
+inline constexpr int minStepVelocity = 1;
+inline constexpr int maxStepVelocity = 127;
+inline constexpr int defaultStepVelocity = 127;
 
 [[nodiscard]] bool isValidPatternStepCount(int stepCount) noexcept;
+[[nodiscard]] bool isValidStepVelocity(int velocity) noexcept;
+[[nodiscard]] float stepVelocityToGain(int velocity) noexcept;
 
 struct PatternStep
 {
     bool active {false};
+    int velocity {defaultStepVelocity};
 };
 
 struct PatternChannel
@@ -31,6 +37,7 @@ struct PatternActiveStep
     EntityId channelId;
     EntityId assetId;
     int stepIndex {0};
+    int velocity {defaultStepVelocity};
 };
 
 struct ChannelRackRowView
@@ -40,6 +47,7 @@ struct ChannelRackRowView
     std::string label;
     bool assetMissing {false};
     std::vector<bool> activeSteps;
+    std::vector<int> velocities;
 };
 
 // Session-only pattern. Not project schema. Channel order is vector order.
@@ -64,6 +72,8 @@ public:
     bool setStep(const EntityId& channelId, int stepIndex, bool active);
     bool toggleStep(const EntityId& channelId, int stepIndex);
     [[nodiscard]] bool isStepActive(const EntityId& channelId, int stepIndex) const noexcept;
+    bool setStepVelocity(const EntityId& channelId, int stepIndex, int velocity);
+    [[nodiscard]] int stepVelocity(const EntityId& channelId, int stepIndex) const noexcept;
 
     // Rejects counts outside [minPatternStepCount, maxPatternStepCount].
     // Increase preserves existing steps and appends inactive steps.

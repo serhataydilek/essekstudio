@@ -58,7 +58,10 @@ TEST_CASE("add channel references an asset and creates inactive steps")
     REQUIRE(pattern.channels().front().assetId == assetId);
     REQUIRE(static_cast<int>(pattern.channels().front().steps.size()) == pattern.stepCount());
     for (const auto& step : pattern.channels().front().steps)
+    {
         REQUIRE_FALSE(step.active);
+        REQUIRE(step.velocity == 127);
+    }
     REQUIRE(pattern.findChannel(channelId) != nullptr);
     REQUIRE(pattern.indexOfChannel(channelId) == 0);
     REQUIRE(pattern.addChannel({}).empty());
@@ -291,6 +294,52 @@ TEST_CASE("moveChannel reorders without changing identities")
     REQUIRE_FALSE(pattern.moveChannel(first, -1));
     REQUIRE_FALSE(pattern.moveChannel(first, 3));
     REQUIRE(pattern.moveChannel(first, 1));
+}
+
+TEST_CASE("step velocity defaults to 127 and is independent of active state")
+{
+    Pattern pattern;
+    const auto channelId = pattern.addChannel(makeEntityId());
+    REQUIRE(pattern.stepVelocity(channelId, 0) == 127);
+    REQUIRE(pattern.setStepVelocity(channelId, 3, 64));
+    REQUIRE(pattern.stepVelocity(channelId, 3) == 64);
+    REQUIRE(pattern.stepVelocity(channelId, 2) == 127);
+    REQUIRE(pattern.stepVelocity(channelId, 4) == 127);
+
+    const auto other = pattern.addChannel(makeEntityId());
+    REQUIRE(pattern.stepVelocity(other, 3) == 127);
+    REQUIRE_FALSE(pattern.setStepVelocity(channelId, 3, 0));
+    REQUIRE_FALSE(pattern.setStepVelocity(channelId, 3, 128));
+    REQUIRE_FALSE(pattern.setStepVelocity(channelId, 3, 1000));
+    REQUIRE_FALSE(pattern.setStepVelocity(makeEntityId(), 3, 40));
+    REQUIRE_FALSE(pattern.setStepVelocity(channelId, -1, 40));
+    REQUIRE(pattern.stepVelocity(channelId, 3) == 64);
+
+    REQUIRE(pattern.setStep(channelId, 3, true));
+    REQUIRE(pattern.toggleStep(channelId, 3));
+    REQUIRE_FALSE(pattern.isStepActive(channelId, 3));
+    REQUIRE(pattern.toggleStep(channelId, 3));
+    REQUIRE(pattern.isStepActive(channelId, 3));
+    REQUIRE(pattern.stepVelocity(channelId, 3) == 64);
+}
+
+TEST_CASE("pattern resize preserves retained velocities and defaults new steps to 127")
+{
+    Pattern pattern;
+    const auto channelId = pattern.addChannel(makeEntityId());
+    REQUIRE(pattern.setStepVelocity(channelId, 0, 32));
+    REQUIRE(pattern.setStepVelocity(channelId, 15, 90));
+    REQUIRE(pattern.setStepCount(32));
+    REQUIRE(pattern.stepVelocity(channelId, 0) == 32);
+    REQUIRE(pattern.stepVelocity(channelId, 15) == 90);
+    REQUIRE(pattern.stepVelocity(channelId, 16) == 127);
+    REQUIRE(pattern.stepVelocity(channelId, 31) == 127);
+
+    REQUIRE(pattern.setStepVelocity(channelId, 7, 55));
+    REQUIRE(pattern.setStepCount(8));
+    REQUIRE(pattern.stepVelocity(channelId, 0) == 32);
+    REQUIRE(pattern.stepVelocity(channelId, 7) == 55);
+    REQUIRE(pattern.stepVelocity(channelId, 8) == 0);
 }
 
 TEST_CASE("active pattern steps do not compile into sampler triggers")
