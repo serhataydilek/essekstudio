@@ -2,6 +2,7 @@
 
 #include <essekstudio/core/Pattern.h>
 #include <essekstudio/core/ProjectDocument.h>
+#include <essekstudio/core/Swing.h>
 #include <essekstudio/core/Tempo.h>
 #include <essekstudio/engine/EngineSnapshot.h>
 #include <essekstudio/engine/PreparedAsset.h>
@@ -29,6 +30,7 @@ struct PatternCompileInput
 {
     const core::Pattern* pattern {nullptr};
     std::int64_t milliBpm {core::defaultMilliBpm};
+    std::int64_t milliPercent {core::defaultMilliPercent};
 };
 
 struct CompileResult

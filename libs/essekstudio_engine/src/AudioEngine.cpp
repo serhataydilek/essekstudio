@@ -235,6 +235,22 @@ bool AudioEngine::setBpm(double bpm)
     return true;
 }
 
+bool AudioEngine::setMilliPercent(std::int64_t milliPercent)
+{
+    if (!sessionSwing.setMilliPercent(milliPercent))
+        return false;
+    compileAndPublish();
+    return true;
+}
+
+bool AudioEngine::setSwingPercent(double percent)
+{
+    if (!sessionSwing.setPercent(percent))
+        return false;
+    compileAndPublish();
+    return true;
+}
+
 void AudioEngine::setProject(const core::ProjectDocument& document)
 {
     projectDocument = document;
@@ -314,6 +330,7 @@ void AudioEngine::compileAndPublish()
     PatternCompileInput patternInput;
     patternInput.pattern = &sessionPattern;
     patternInput.milliBpm = sessionTempo.milliBpm();
+    patternInput.milliPercent = sessionSwing.milliPercent();
 
     auto compiled = compileSnapshot(projectDocument, preparedAssets, rate, snapshotGeneration++, samplerInput, patternInput);
     if (!compiled.ok)

@@ -2,6 +2,7 @@
 
 #include <essekstudio/core/ProjectDocument.h>
 #include <essekstudio/core/Pattern.h>
+#include <essekstudio/core/Swing.h>
 #include <essekstudio/core/Tempo.h>
 #include <essekstudio/engine/AudioStatus.h>
 #include <essekstudio/engine/EngineSnapshot.h>
@@ -54,8 +55,11 @@ public:
     void setPattern(const core::Pattern& pattern);
     bool setBpm(double bpm);
     bool setMilliBpm(std::int64_t milliBpm);
+    bool setSwingPercent(double percent);
+    bool setMilliPercent(std::int64_t milliPercent);
     [[nodiscard]] const core::Pattern& pattern() const noexcept { return sessionPattern; }
     [[nodiscard]] const core::Tempo& tempo() const noexcept { return sessionTempo; }
+    [[nodiscard]] const core::Swing& swing() const noexcept { return sessionSwing; }
 
     void setProject(const core::ProjectDocument& document);
     void openProject(const core::ProjectDocument& document, const std::string& projectDirectory);
@@ -112,6 +116,7 @@ private:
     core::ProjectDocument projectDocument;
     core::Pattern sessionPattern;
     core::Tempo sessionTempo;
+    core::Swing sessionSwing;
     std::string openProjectDirectory;
     std::unordered_map<std::string, PreparedAsset> preparedAssets;
     AssetPreparedCallback assetPreparedCallback;

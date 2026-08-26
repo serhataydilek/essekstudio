@@ -52,6 +52,7 @@ private:
     void openProject();
     void exportWav();
     void applyTempo();
+    void applySwing();
     void setExportProgress(std::int64_t renderedFrames, std::int64_t totalFrames);
     void finishExport(const engine::OfflineRenderResult& result, const juce::String& destinationPath);
     void setPersistenceMessage(const juce::String& message);
@@ -85,6 +86,8 @@ private:
     juce::TextButton triggerSamplerButton { "Trigger Sample" };
     juce::Label bpmCaption;
     juce::TextEditor bpmEditor;
+    juce::Label swingCaption;
+    juce::TextEditor swingEditor;
     juce::ToggleButton toneButton { "Test Tone" };
     juce::TextButton restartButton { "Restart Audio" };
     juce::TextButton closeAudioButton { "Close Audio" };

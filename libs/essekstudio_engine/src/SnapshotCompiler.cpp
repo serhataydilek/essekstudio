@@ -354,6 +354,7 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
 
         compilePreparedPattern(*pattern.pattern,
                                pattern.milliBpm,
+                               pattern.milliPercent,
                                rate,
                                patternSources,
                                result.snapshot.preparedPattern,

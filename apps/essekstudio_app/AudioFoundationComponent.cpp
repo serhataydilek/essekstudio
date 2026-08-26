@@ -1,5 +1,6 @@
 #include "AudioFoundationComponent.h"
 
+#include <essekstudio/core/Swing.h>
 #include <essekstudio/core/Tempo.h>
 #include <essekstudio/core/TimelineTime.h>
 #include <essekstudio/engine/ProjectIo.h>
@@ -122,7 +123,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
                          &projectPathLabel,                          &persistenceLabel, &assetLabel, &samplerLabel, &meterCaption,
                          &startCaption, &offsetCaption, &durationCaption, &gainCaption,
                          &panCaption, &loopLengthCaption, &exportRateCaption, &exportStatusLabel,
-                         &bpmCaption })
+                         &bpmCaption, &swingCaption })
     {
         label->setColour(juce::Label::textColourId, juce::Colours::lightgrey);
         addAndMakeVisible(*label);
@@ -137,6 +138,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     loopLengthCaption.setText("Loop length (s)", juce::dontSendNotification);
     exportRateCaption.setText("Export Hz", juce::dontSendNotification);
     bpmCaption.setText("BPM", juce::dontSendNotification);
+    swingCaption.setText("Swing%", juce::dontSendNotification);
     errorLabel.setColour(juce::Label::textColourId, juce::Colour(0xffd08080));
     addAndMakeVisible(title);
     addAndMakeVisible(playButton);
@@ -144,6 +146,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     addAndMakeVisible(returnButton);
     addAndMakeVisible(triggerSamplerButton);
     addAndMakeVisible(bpmEditor);
+    addAndMakeVisible(swingEditor);
     addAndMakeVisible(toneButton);
     addAndMakeVisible(restartButton);
     addAndMakeVisible(closeAudioButton);
@@ -181,6 +184,9 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     bpmEditor.setInputRestrictions(12, "0123456789.");
     bpmEditor.setText("120", juce::dontSendNotification);
     bpmEditor.setJustification(juce::Justification::centred);
+    swingEditor.setInputRestrictions(12, "0123456789.");
+    swingEditor.setText("50", juce::dontSendNotification);
+    swingEditor.setJustification(juce::Justification::centred);
     panSlider.setRange(core::minClipPan, core::maxClipPan, 0.01);
     panSlider.setValue(0.0, juce::dontSendNotification);
     panSlider.setSliderStyle(juce::Slider::LinearHorizontal);
@@ -197,6 +203,8 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     triggerSamplerButton.onClick = [this] { engine.triggerSamplerNow(); };
     bpmEditor.onReturnKey = [this] { applyTempo(); };
     bpmEditor.onFocusLost = [this] { applyTempo(); };
+    swingEditor.onReturnKey = [this] { applySwing(); };
+    swingEditor.onFocusLost = [this] { applySwing(); };
     restartButton.onClick = [this] { engine.restartAudio(); };
     closeAudioButton.onClick = [this] { engine.closeAudioOutput(); };
     reopenButton.onClick = [this] { engine.reopenAudioOutput(); };
@@ -329,6 +337,9 @@ void AudioFoundationComponent::resized()
     transportRow.removeFromLeft(8);
     bpmCaption.setBounds(transportRow.removeFromLeft(36));
     bpmEditor.setBounds(transportRow.removeFromLeft(72));
+    transportRow.removeFromLeft(8);
+    swingCaption.setBounds(transportRow.removeFromLeft(56));
+    swingEditor.setBounds(transportRow.removeFromLeft(56));
     bounds.removeFromTop(8);
 
     auto deviceRow = bounds.removeFromTop(28);
@@ -387,7 +398,7 @@ void AudioFoundationComponent::resized()
     bounds.removeFromTop(10);
     timeline.setBounds(bounds.removeFromTop(120));
     bounds.removeFromTop(10);
-    channelRack.setBounds(bounds.removeFromTop(220));
+    channelRack.setBounds(bounds.removeFromTop(248));
     bounds.removeFromTop(12);
 
     if (settingsVisible)
@@ -471,6 +482,7 @@ void AudioFoundationComponent::exportWav()
             config.sampleRate = 48000.0;
         config.pattern = sessionPattern;
         config.milliBpm = engine.tempo().milliBpm();
+        config.milliPercent = engine.swing().milliPercent();
 
         if (exportThread.joinable())
             exportThread.join();
@@ -562,6 +574,19 @@ void AudioFoundationComponent::applyTempo()
     }
 
     bpmEditor.setText(juce::String(engine.tempo().bpm(), 3), juce::dontSendNotification);
+}
+
+void AudioFoundationComponent::applySwing()
+{
+    const auto requested = swingEditor.getText().getDoubleValue();
+    if (!engine.setSwingPercent(requested))
+    {
+        swingEditor.setText(juce::String(engine.swing().percent(), 3), juce::dontSendNotification);
+        setPersistenceMessage("Swing must be between 50 and 75 percent");
+        return;
+    }
+
+    swingEditor.setText(juce::String(engine.swing().percent(), 3), juce::dontSendNotification);
 }
 
 void AudioFoundationComponent::applyClipEdits()

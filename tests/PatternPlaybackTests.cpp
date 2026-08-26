@@ -421,7 +421,7 @@ TEST_CASE("long-run pattern timing matches the absolute formula rather than incr
     constexpr std::int64_t distant = 16 * 1000;
     const auto expected = sampleForPatternStep(distant, rate, defaultMilliBpm);
     REQUIRE(expected == preparedPatternEventSample(
-        essekstudio::engine::PreparedPattern {16, defaultMilliBpm, rate, {}}, 1000, 0));
+        essekstudio::engine::PreparedPattern {16, defaultMilliBpm, essekstudio::core::defaultMilliPercent, rate, {}}, 1000, 0));
 
     std::int64_t naive = 0;
     for (std::int64_t i = 0; i < distant; ++i)

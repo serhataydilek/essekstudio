@@ -8,12 +8,13 @@ const auto rackBorder = juce::Colour(0xff2a2a2a);
 const auto stepOff = juce::Colour(0xff2a2a2a);
 const auto stepOn = juce::Colour(0xff3d9a6a);
 const auto stepBeat = juce::Colour(0xff3a3a3a);
+const auto stepSelected = juce::Colour(0xffc4a35a);
 
 } // namespace
 
 ChannelRackComponent::ChannelRowComponent::ChannelRowComponent(core::Pattern& ownedPattern,
                                                                const core::ChannelRackRowView& row,
-                                                               std::function<void()> edited,
+                                                               std::function<void(int)> edited,
                                                                std::function<void()> removed)
     : pattern(ownedPattern),
       channelId(row.channelId),
@@ -43,11 +44,17 @@ ChannelRackComponent::ChannelRowComponent::ChannelRowComponent(core::Pattern& ow
             pattern.toggleStep(channelId, i);
             syncStepColours();
             if (onEdited)
-                onEdited();
+                onEdited(i);
         };
         addAndMakeVisible(*button);
         stepButtons.push_back(std::move(button));
     }
+    syncStepColours();
+}
+
+void ChannelRackComponent::ChannelRowComponent::setSelectedStep(int stepIndex)
+{
+    selectedStep = stepIndex;
     syncStepColours();
 }
 
@@ -57,9 +64,16 @@ void ChannelRackComponent::ChannelRowComponent::syncStepColours()
     {
         const bool active = pattern.isStepActive(channelId, i);
         const bool beat = (i % 4) == 0;
+        const bool selected = i == selectedStep;
+        const int velocity = pattern.stepVelocity(channelId, i);
+        const float intensity = active
+            ? 0.45f + 0.55f * static_cast<float>(juce::jlimit(1, 127, velocity)) / 127.0f
+            : 1.0f;
         auto* button = stepButtons[static_cast<std::size_t>(i)].get();
-        button->setColour(juce::TextButton::buttonColourId, active ? stepOn : (beat ? stepBeat : stepOff));
-        button->setColour(juce::TextButton::textColourOffId, active ? juce::Colours::white : juce::Colours::grey);
+        const auto base = active ? stepOn.withMultipliedBrightness(intensity) : (beat ? stepBeat : stepOff);
+        button->setColour(juce::TextButton::buttonColourId, selected ? stepSelected : base);
+        button->setColour(juce::TextButton::textColourOffId,
+                          active || selected ? juce::Colours::white : juce::Colours::grey);
     }
 }
 
@@ -84,15 +98,25 @@ ChannelRackComponent::ChannelRackComponent(core::Pattern& ownedPattern, const co
 {
     headerLabel.setColour(juce::Label::textColourId, juce::Colours::white);
     stepCountCaption.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    velocityCaption.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
     stepCountCaption.setText("Steps", juce::dontSendNotification);
+    velocityCaption.setText("Vel", juce::dontSendNotification);
     addAndMakeVisible(headerLabel);
     addAndMakeVisible(stepCountCaption);
     addAndMakeVisible(stepCountBox);
     addAndMakeVisible(assetBox);
     addAndMakeVisible(addChannelButton);
+    addAndMakeVisible(velocityCaption);
+    addAndMakeVisible(velocityEditor);
     addAndMakeVisible(rowViewport);
     rowViewport.setViewedComponent(&rowList, false);
     rowViewport.setScrollBarsShown(true, false);
+
+    velocityEditor.setInputRestrictions(3, "0123456789");
+    velocityEditor.setText("127", juce::dontSendNotification);
+    velocityEditor.setJustification(juce::Justification::centred);
+    velocityEditor.onReturnKey = [this] { applyVelocity(); };
+    velocityEditor.onFocusLost = [this] { applyVelocity(); };
 
     stepCountBox.addItem("16", 16);
     stepCountBox.addItem("32", 32);
@@ -105,7 +129,10 @@ ChannelRackComponent::ChannelRackComponent(core::Pattern& ownedPattern, const co
         if (selected <= 0)
             return;
         pattern.setStepCount(selected);
+        if (selectedStepIndex >= pattern.stepCount())
+            selectedStepIndex = -1;
         rebuildRows();
+        syncVelocityEditor();
         if (onPatternEdited)
             onPatternEdited();
     };
@@ -134,6 +161,10 @@ void ChannelRackComponent::resized()
     addChannelButton.setBounds(header.removeFromRight(110));
     header.removeFromRight(8);
     assetBox.setBounds(header);
+    bounds.removeFromTop(4);
+    auto velocityRow = bounds.removeFromTop(24);
+    velocityCaption.setBounds(velocityRow.removeFromLeft(36));
+    velocityEditor.setBounds(velocityRow.removeFromLeft(56));
     bounds.removeFromTop(6);
     rowViewport.setBounds(bounds);
     rowList.setBounds(0, 0, rowViewport.getMaximumVisibleWidth(),
@@ -156,6 +187,7 @@ void ChannelRackComponent::refreshFromModel()
     {
         stepCountBox.setSelectedId(pattern.stepCount(), juce::dontSendNotification);
     }
+    syncVelocityEditor();
 }
 
 void ChannelRackComponent::rebuildAssetChoices()
@@ -189,16 +221,26 @@ void ChannelRackComponent::rebuildRows()
     const auto view = core::describeChannelRack(pattern, document);
     for (const auto& row : view)
     {
+        const auto channelId = row.channelId;
         auto component = std::make_unique<ChannelRowComponent>(
             pattern,
             row,
-            [this]
+            [this, channelId](int stepIndex)
             {
+                selectedChannelId = channelId;
+                selectedStepIndex = stepIndex;
+                updateRowSelection();
+                syncVelocityEditor();
                 if (onPatternEdited)
                     onPatternEdited();
             },
-            [this]
+            [this, channelId]
             {
+                if (selectedChannelId == channelId)
+                {
+                    selectedChannelId = {};
+                    selectedStepIndex = -1;
+                }
                 refreshFromModel();
                 if (onPatternEdited)
                     onPatternEdited();
@@ -206,7 +248,47 @@ void ChannelRackComponent::rebuildRows()
         rowList.addAndMakeVisible(*component);
         rows.push_back(std::move(component));
     }
+    updateRowSelection();
     resized();
+}
+
+void ChannelRackComponent::updateRowSelection()
+{
+    for (auto& row : rows)
+        row->setSelectedStep(row->channel() == selectedChannelId ? selectedStepIndex : -1);
+}
+
+void ChannelRackComponent::syncVelocityEditor()
+{
+    if (selectedChannelId.empty() || selectedStepIndex < 0)
+    {
+        velocityEditor.setText("127", juce::dontSendNotification);
+        return;
+    }
+
+    const auto velocity = pattern.stepVelocity(selectedChannelId, selectedStepIndex);
+    velocityEditor.setText(juce::String(velocity > 0 ? velocity : core::defaultStepVelocity),
+                           juce::dontSendNotification);
+}
+
+void ChannelRackComponent::applyVelocity()
+{
+    if (selectedChannelId.empty() || selectedStepIndex < 0)
+    {
+        syncVelocityEditor();
+        return;
+    }
+
+    const auto velocity = velocityEditor.getText().getIntValue();
+    if (!pattern.setStepVelocity(selectedChannelId, selectedStepIndex, velocity))
+    {
+        syncVelocityEditor();
+        return;
+    }
+
+    updateRowSelection();
+    if (onPatternEdited)
+        onPatternEdited();
 }
 
 void ChannelRackComponent::addSelectedAsset()

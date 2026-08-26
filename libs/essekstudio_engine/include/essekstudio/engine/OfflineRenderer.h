@@ -2,6 +2,7 @@
 
 #include <essekstudio/core/Pattern.h>
 #include <essekstudio/core/ProjectDocument.h>
+#include <essekstudio/core/Swing.h>
 #include <essekstudio/core/Tempo.h>
 #include <essekstudio/engine/EngineSnapshot.h>
 #include <essekstudio/engine/PreparedAsset.h>
@@ -38,6 +39,7 @@ struct OfflineRenderConfig
     int blockSize {defaultOfflineBlockSize};
     std::optional<core::Pattern> pattern;
     std::int64_t milliBpm {core::defaultMilliBpm};
+    std::int64_t milliPercent {core::defaultMilliPercent};
 };
 
 struct OfflineRenderBuffers

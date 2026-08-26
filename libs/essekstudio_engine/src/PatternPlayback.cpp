@@ -20,6 +20,7 @@ namespace {
 
 void compilePreparedPattern(const core::Pattern& pattern,
                             std::int64_t milliBpm,
+                            std::int64_t milliPercent,
                             std::int64_t sampleRate,
                             const std::unordered_map<std::string, int>& samplerIndexByAsset,
                             PreparedPattern& out,
@@ -28,12 +29,17 @@ void compilePreparedPattern(const core::Pattern& pattern,
     out = PreparedPattern {};
     out.stepCount = pattern.stepCount();
     out.milliBpm = milliBpm;
+    out.milliPercent = milliPercent;
     out.sampleRate = sampleRate;
 
-    if (!core::isValidMilliBpm(milliBpm) || sampleRate <= 0 || out.stepCount <= 0)
+    if (!core::isValidMilliBpm(milliBpm)
+        || !core::isValidMilliPercent(milliPercent)
+        || sampleRate <= 0
+        || out.stepCount <= 0)
     {
         out.stepCount = 0;
         out.milliBpm = 0;
+        out.milliPercent = 0;
         out.sampleRate = 0;
         return;
     }
@@ -55,6 +61,7 @@ void compilePreparedPattern(const core::Pattern& pattern,
         event.stepIndex = step.stepIndex;
         event.sourceIndex = sourceIt->second;
         event.channelOrder = channelOrder;
+        event.gain = core::stepVelocityToGain(step.velocity);
         out.events.push_back(event);
     }
 
@@ -82,9 +89,13 @@ std::int64_t preparedPatternEventSample(const PreparedPattern& pattern,
     if (product > std::numeric_limits<std::int64_t>::max() - static_cast<std::int64_t>(stepIndex))
         return 0;
 
+    const auto milliPercent = core::isValidMilliPercent(pattern.milliPercent)
+                                  ? pattern.milliPercent
+                                  : core::defaultMilliPercent;
     return core::sampleForPatternStep(product + static_cast<std::int64_t>(stepIndex),
                                       pattern.sampleRate,
-                                      pattern.milliBpm);
+                                      pattern.milliBpm,
+                                      milliPercent);
 }
 
 } // namespace essekstudio::engine

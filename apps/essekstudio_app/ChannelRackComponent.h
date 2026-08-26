@@ -29,34 +29,44 @@ private:
     public:
         ChannelRowComponent(core::Pattern& pattern,
                             const core::ChannelRackRowView& row,
-                            std::function<void()> onEdited,
+                            std::function<void(int)> onEdited,
                             std::function<void()> onRemoved);
 
         void resized() override;
+        void setSelectedStep(int stepIndex);
+        [[nodiscard]] const core::EntityId& channel() const noexcept { return channelId; }
 
     private:
         void syncStepColours();
 
         core::Pattern& pattern;
         core::EntityId channelId;
+        int selectedStep {-1};
         juce::Label nameLabel;
         juce::TextButton removeButton { "Remove" };
         std::vector<std::unique_ptr<juce::TextButton>> stepButtons;
-        std::function<void()> onEdited;
+        std::function<void(int)> onEdited;
         std::function<void()> onRemoved;
     };
 
     void rebuildRows();
     void rebuildAssetChoices();
     void addSelectedAsset();
+    void applyVelocity();
+    void syncVelocityEditor();
+    void updateRowSelection();
 
     core::Pattern& pattern;
     const core::ProjectDocument& document;
+    core::EntityId selectedChannelId;
+    int selectedStepIndex {-1};
     juce::Label headerLabel;
     juce::Label stepCountCaption;
     juce::ComboBox stepCountBox;
     juce::ComboBox assetBox;
     juce::TextButton addChannelButton { "Add Channel" };
+    juce::Label velocityCaption;
+    juce::TextEditor velocityEditor;
     juce::Viewport rowViewport;
     juce::Component rowList;
     std::vector<std::unique_ptr<ChannelRowComponent>> rows;

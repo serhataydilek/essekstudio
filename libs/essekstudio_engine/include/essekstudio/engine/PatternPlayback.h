@@ -1,6 +1,7 @@
 #pragma once
 
 #include <essekstudio/core/Pattern.h>
+#include <essekstudio/core/Swing.h>
 #include <essekstudio/core/Tempo.h>
 #include <essekstudio/engine/EngineSnapshot.h>
 
@@ -13,6 +14,7 @@ namespace essekstudio::engine {
 // omitted with a warning; the Pattern object is never mutated or rebound.
 void compilePreparedPattern(const core::Pattern& pattern,
                             std::int64_t milliBpm,
+                            std::int64_t milliPercent,
                             std::int64_t sampleRate,
                             const std::unordered_map<std::string, int>& samplerIndexByAsset,
                             PreparedPattern& out,
