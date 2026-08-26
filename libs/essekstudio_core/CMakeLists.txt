@@ -3,6 +3,7 @@ add_library(essekstudio_core STATIC
     src/EntityId.cpp
     src/TimelineTime.cpp
     src/ProjectDocument.cpp
+    src/Pattern.cpp
 )
 
 target_include_directories(essekstudio_core
