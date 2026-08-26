@@ -12,6 +12,12 @@ Persistent/editor state (`essekstudio_core::ProjectDocument`):
 - audio assets (stable IDs, source path, original filename, source metadata, missing flag)
 - audio tracks and clips (stable IDs, asset ID, timeline start, source offset, duration, gain dB, balance pan, loop enable, loop length)
 
+Session-only editor state (`essekstudio_core::Pattern`, not serialized):
+
+- pattern identity and name
+- ordered sampler channels (`assetId` + binary steps)
+- bounded step count (default 16, max 64)
+
 That document round-trips through `essekstudio_engine::ProjectIo` as schema 2 `project.json` inside a `.essekstudio` directory. Schema 1 files load by in-memory migration (unity gain, centre pan, looping off) and are not rewritten until the user saves. JSON parsing uses already-pinned `juce::JSON` at the engine boundary; `ProjectDocument` stays JUCE-free. `missing` is runtime-only and is recomputed from the filesystem on load. Linear gain multipliers and sample loop coordinates are compile-time only.
 
 Runtime/prepared state (`essekstudio_engine`):
@@ -23,7 +29,7 @@ Runtime/prepared state (`essekstudio_engine`):
 - device, transport, meters, test tone, CPU/xrun diagnostics
 - sampler compile input, `SamplerEngine` voice pool, and live sampler trigger queue
 
-JUCE audio-device objects and decoded buffers are not project state. The UI never mutates a snapshot the callback is rendering. Sampler triggers and live one-shots are session/runtime state and are not written to `project.json`.
+JUCE audio-device objects and decoded buffers are not project state. The UI never mutates a snapshot the callback is rendering. Sampler triggers, live one-shots, and the session `Pattern` / channel rack are runtime state and are not written to `project.json`.
 
 ## Timeline unit
 
@@ -85,8 +91,8 @@ Clips and scheduled sampler voices render only while transport is playing. Test 
 
 ## UI
 
-The Phase 3A shell can import a WAV, save/open a `.essekstudio` project, export a 24-bit stereo WAV of the whole project, edit clip start/offset/duration, gain (dB), balance pan, and loop length, show one track lane with a prepared waveform envelope, transport playhead derived from the engine clock, compile/prepare/export status, and a development **Trigger Sample** control that one-shots the first prepared asset. It is an engineering slice, not the final DAW UI.
+The Phase 3B shell can import a WAV, save/open a `.essekstudio` project, export a 24-bit stereo WAV of the whole project, edit clip start/offset/duration, gain (dB), balance pan, and loop length, show one track lane with a prepared waveform envelope, transport playhead derived from the engine clock, compile/prepare/export status, a development **Trigger Sample** control, and a session channel rack for binary steps. The rack does not play. It is an engineering slice, not the final DAW UI.
 
-## Not in Phase 3A
+## Not in Phase 3B
 
-Channel rack, step sequencer, pattern editor, swing, playlist pattern clips, MIDI, autosave, crash recovery, asset relink UI, asset collection, mixer, plugins, undo, drag trim, multi-lane editing, MP3/FLAC, stems, normalisation, or plugin-tail rendering.
+Pattern playback, step-to-sample scheduling, swing, playlist pattern clips, MIDI, autosave, crash recovery, asset relink UI, asset collection, mixer, plugins, undo, drag trim, multi-lane editing, MP3/FLAC, stems, normalisation, or plugin-tail rendering.

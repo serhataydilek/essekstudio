@@ -42,6 +42,10 @@ Offline export uses the same clip mixer and sampler mixer with a private snapsho
 
 Sampler schedule state is **not** project data. Schema remains **2**.
 
-## Phase 3B
+## Phase 3B / 3C
 
-A channel rack / pattern layer can compile steps into `SamplerTriggerSpec` values (tick → sample via the existing timeline conversion), optionally with per-step velocity as a future voice gain. Swing is a sample offset on those triggers. Playlist pattern clips shift the trigger timeline. None of that is implemented here.
+Phase 3B stores session patterns and binary steps. It does not compile those steps into sampler triggers.
+
+Phase 3C should map `enumerateActiveSteps` plus musical timing onto snapshot `SamplerTriggerSpec`s (tick → sample). Velocity can later become voice gain. Swing is a sample offset. Playlist pattern clips shift the trigger timeline.
+
+The Phase 3A live `requestLiveTrigger` queue is **not** the sequencer path. It remains a development one-shot at the next mixed block start.

@@ -6,7 +6,9 @@ UI-to-engine changes use bounded lock-free command queues and atomics for small 
 
 Every future audio change must document its callback allocations, locking behavior, worst-case work, and device-change behavior. A code review fails if a callback reaches filesystem/UI/project parsing paths or introduces a blocking primitive.
 
-The Phase 3A callback path is:
+The Phase 3A callback path is unchanged in Phase 3B:
+
+JUCE device callback → `AudioEngine::audioDeviceIOCallbackWithContext` → `TransportClock::applyPendingCommands` → `SnapshotMailbox::loadForAudio` → `mixPreparedClips` → `SamplerEngine::mix` → `TransportClock::advance` → `TestToneRenderer::mix` → atomic peak store.
 
 JUCE device callback → `AudioEngine::audioDeviceIOCallbackWithContext` → `TransportClock::applyPendingCommands` → `SnapshotMailbox::loadForAudio` → `mixPreparedClips` → `SamplerEngine::mix` → `TransportClock::advance` → `TestToneRenderer::mix` → atomic peak store.
 
@@ -17,3 +19,5 @@ It performs no UI, file, settings, string, XML, JSON, WAV decode, waveform gener
 `TransportClock::setSampleRate` runs from `audioDeviceAboutToStart`, not from the IO callback. Device-rate changes `triggerAsyncUpdate()` so recompile/resample happens on the message thread. Device preference I/O, project JSON save/load, WAV decode, snapshot compile, mailbox reclaim, and offline WAV export stay off the audio thread. `OfflineRenderer` may allocate and write files because it is explicitly non-realtime and uses its own snapshot.
 
 Message-thread status reads use `peekPublished()` so they cannot claim the audio epoch and accidentally allow reclamation of a snapshot the callback still holds.
+
+Pattern / channel-rack edits run only on the message thread. Phase 3B does not read `Pattern` from the audio callback, does not add locks for rack state, and does not enqueue step events on the live sampler queue.

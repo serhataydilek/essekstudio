@@ -2,20 +2,20 @@
 
 `essekstudio` is a Windows 11 x64 desktop DAW written in C++20 with JUCE, CMake, and MSVC.
 
-This repository currently contains **Phase 3A: one-shot sampler foundation**. It can import a short PCM WAV, place clips on an absolute tick timeline, apply static gain and stereo balance, loop a source region sample-accurately, save/reopen a schema 2 `.essekstudio` project, export a frozen project to a 24-bit stereo PCM WAV, and trigger deterministic one-shot sampler playback from prepared assets. Schema 1 projects load with unity/centre/no-loop defaults. It does not host plugins, a mixer, or a channel rack.
+This repository currently contains **Phase 3B: channel rack and step model**. It can import a short PCM WAV, place clips on an absolute tick timeline, apply static gain and stereo balance, loop a source region sample-accurately, save/reopen a schema 2 `.essekstudio` project, export a frozen project to a 24-bit stereo PCM WAV, trigger one-shot sampler playback from prepared assets, and edit a session-only channel-rack pattern. Pattern steps do not play yet. Schema 1 projects load with unity/centre/no-loop defaults. It does not host plugins or a mixer.
 
 ## Current status
 
-Phase 3A (one-shot sampler) on top of Phase 2D/2C/2B/2A/1:
+Phase 3B (channel rack / step model) on top of Phase 3A/2D/2C/2B/2A/1:
 
-- `essekstudio_core` — JUCE-free `ProjectDocument`, tick timeline math, clip `gainDb`/`pan`/`loopEnabled`/`loopLengthTicks`, schema 2 validation, and whole-project end ticks
+- `essekstudio_core` — JUCE-free `ProjectDocument`, session `Pattern` / channel / binary steps, tick timeline math, clip `gainDb`/`pan`/`loopEnabled`/`loopLengthTicks`, schema 2 validation, and whole-project end ticks
 - `essekstudio_engine` — `SamplerEngine` one-shot pool mixed on the shared snapshot graph, `OfflineRenderer` reusing `compileSnapshot` / `mixPreparedClips` / sampler mix, schema 1→2 migration, precomputed clip gains, drift-free loop mixing, WAV prepare, immutable snapshots, seqlock mailbox, and Phase 1 device/transport/tone
-- `essekstudio_app` — engineering shell with Import WAV, Save/Open, Export WAV, gain/pan/loop controls, one track lane, waveform, transport, test tone, Trigger Sample, and device diagnostics
-- `essekstudio_tests` — Catch2/CTest coverage including sampler timing/polyphony, realtime/offline mix equivalence, block-size invariance, save/reopen/export, and missing-asset export
+- `essekstudio_app` — engineering shell with Import WAV, Save/Open, Export WAV, gain/pan/loop controls, one track lane, waveform, transport, test tone, Trigger Sample, a session channel rack, and device diagnostics
+- `essekstudio_tests` — Catch2/CTest coverage including pattern/channel/step editing, sampler timing/polyphony, realtime/offline mix equivalence, block-size invariance, save/reopen/export, and missing-asset export
 
 Device preferences remain per-machine at the JUCE user-application-data path, typically `C:\Users\<user>\AppData\Roaming\essekstudio\audio-device.xml`. That file is not a project document. Projects are `.essekstudio` directories containing `project.json`.
 
-Transport still owns the playhead. Clips and scheduled sampler voices render only while playing. Test tone is independent and mixes additively; it is excluded from project WAV export. ASIO is not enabled. Channel rack, patterns, MIDI, mixer, plugins, autosave, and asset collection belong to later phases.
+Transport still owns the playhead. Clips and scheduled sampler voices render only while playing. Pattern editing does not schedule sampler events. Test tone is independent and mixes additively; it is excluded from project WAV export. ASIO is not enabled. Pattern playback, MIDI, mixer, plugins, autosave, and asset collection belong to later phases.
 
 ## Prerequisites
 

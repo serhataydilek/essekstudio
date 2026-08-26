@@ -55,3 +55,7 @@ Offline export compiles a frozen `ProjectDocument` copy into a private `EngineSn
 ## ADR-014: Bounded one-shot sampler on the shared snapshot graph
 
 Sampler playback is a compiled snapshot concern, not project schema. `SamplerCompileInput` lists source assets and sample-accurate triggers; compile reuses `PreparedBuffer` PCM already produced for clips. `SamplerEngine` is a 32-voice preallocated pool mixed after `mixPreparedClips` on both the device callback and `OfflineRenderer`. Overlapping voices sum. At capacity the oldest `startSample` is stolen, then the lowest voice index. Live “Trigger Sample” uses a 16-slot lock-free SPSC queue and starts at the next mixed block. Schema remains 2.
+
+## ADR-015: Session pattern and channel rack without playback
+
+A JUCE-free `Pattern` in `essekstudio_core` owns channel order, `EntityId` identity, and binary steps (default 16, max 64). Channels store a project `assetId` only. The editor UI mutates that object on the message thread. Patterns are not serialized; schema stays 2. Phase 3B does not schedule sampler events. Phase 3C must compile `enumerateActiveSteps` into snapshot `SamplerTriggerSpec`s. The Phase 3A live Trigger Sample queue is not the sequencer path.
