@@ -12,6 +12,7 @@ add_executable(essekstudio_tests
     SamplerTests.cpp
     PatternTests.cpp
     PatternPlaybackTests.cpp
+    VelocitySwingTests.cpp
 )
 
 target_link_libraries(essekstudio_tests
