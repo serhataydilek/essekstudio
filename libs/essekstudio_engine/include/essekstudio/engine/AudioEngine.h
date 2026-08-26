@@ -1,6 +1,8 @@
 #pragma once
 
 #include <essekstudio/core/ProjectDocument.h>
+#include <essekstudio/core/Pattern.h>
+#include <essekstudio/core/Tempo.h>
 #include <essekstudio/engine/AudioStatus.h>
 #include <essekstudio/engine/EngineSnapshot.h>
 #include <essekstudio/engine/PreparedAsset.h>
@@ -48,6 +50,12 @@ public:
     void stop() noexcept;
     void returnToStart() noexcept;
     void triggerSamplerNow() noexcept;
+
+    void setPattern(const core::Pattern& pattern);
+    bool setBpm(double bpm);
+    bool setMilliBpm(std::int64_t milliBpm);
+    [[nodiscard]] const core::Pattern& pattern() const noexcept { return sessionPattern; }
+    [[nodiscard]] const core::Tempo& tempo() const noexcept { return sessionTempo; }
 
     void setProject(const core::ProjectDocument& document);
     void openProject(const core::ProjectDocument& document, const std::string& projectDirectory);
@@ -102,6 +110,8 @@ private:
     SamplerEngine sampler;
     SnapshotMailbox mailbox;
     core::ProjectDocument projectDocument;
+    core::Pattern sessionPattern;
+    core::Tempo sessionTempo;
     std::string openProjectDirectory;
     std::unordered_map<std::string, PreparedAsset> preparedAssets;
     AssetPreparedCallback assetPreparedCallback;

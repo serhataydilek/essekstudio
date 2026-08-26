@@ -1,12 +1,15 @@
 #pragma once
 
+#include <essekstudio/core/Pattern.h>
 #include <essekstudio/core/ProjectDocument.h>
+#include <essekstudio/core/Tempo.h>
 #include <essekstudio/engine/EngineSnapshot.h>
 #include <essekstudio/engine/PreparedAsset.h>
 
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -33,6 +36,8 @@ struct OfflineRenderConfig
     std::int64_t endTicks {0};
     double sampleRate {48000.0};
     int blockSize {defaultOfflineBlockSize};
+    std::optional<core::Pattern> pattern;
+    std::int64_t milliBpm {core::defaultMilliBpm};
 };
 
 struct OfflineRenderBuffers

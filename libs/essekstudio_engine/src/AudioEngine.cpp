@@ -213,6 +213,28 @@ void AudioEngine::triggerSamplerNow() noexcept
     sampler.requestLiveTrigger(0);
 }
 
+void AudioEngine::setPattern(const core::Pattern& pattern)
+{
+    sessionPattern = pattern;
+    compileAndPublish();
+}
+
+bool AudioEngine::setMilliBpm(std::int64_t milliBpm)
+{
+    if (!sessionTempo.setMilliBpm(milliBpm))
+        return false;
+    compileAndPublish();
+    return true;
+}
+
+bool AudioEngine::setBpm(double bpm)
+{
+    if (!sessionTempo.setBpm(bpm))
+        return false;
+    compileAndPublish();
+    return true;
+}
+
 void AudioEngine::setProject(const core::ProjectDocument& document)
 {
     projectDocument = document;
@@ -289,7 +311,11 @@ void AudioEngine::compileAndPublish()
         }
     }
 
-    auto compiled = compileSnapshot(projectDocument, preparedAssets, rate, snapshotGeneration++, samplerInput);
+    PatternCompileInput patternInput;
+    patternInput.pattern = &sessionPattern;
+    patternInput.milliBpm = sessionTempo.milliBpm();
+
+    auto compiled = compileSnapshot(projectDocument, preparedAssets, rate, snapshotGeneration++, samplerInput, patternInput);
     if (!compiled.ok)
     {
         compileError = compiled.error;

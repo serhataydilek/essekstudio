@@ -330,7 +330,11 @@ OfflineRenderResult renderProjectOffline(const core::ProjectDocument& document,
         return result;
     }
 
-    auto compiled = compileSnapshot(document, preparedAssets, config.sampleRate, 1);
+    auto compiled = compileSnapshot(document, preparedAssets, config.sampleRate, 1, {},
+                                    PatternCompileInput {
+                                        config.pattern.has_value() ? &*config.pattern : nullptr,
+                                        config.milliBpm
+                                    });
     if (!compiled.ok)
     {
         failResult(result, compiled.error.empty() ? "Snapshot compilation failed." : compiled.error.c_str());
@@ -407,7 +411,11 @@ OfflineRenderResult exportOfflineWav(const core::ProjectDocument& document,
     std::string warning;
     prepareFrozenAssets(frozen, projectDirectory, prepared, warning);
 
-    auto compiled = compileSnapshot(frozen, prepared, config.sampleRate, 1);
+    auto compiled = compileSnapshot(frozen, prepared, config.sampleRate, 1, {},
+                                    PatternCompileInput {
+                                        config.pattern.has_value() ? &*config.pattern : nullptr,
+                                        config.milliBpm
+                                    });
     if (!compiled.ok)
     {
         failResult(result, compiled.error.empty() ? "Snapshot compilation failed." : compiled.error.c_str());
