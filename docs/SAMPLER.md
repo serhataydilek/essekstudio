@@ -16,9 +16,9 @@ Live UI triggers (`SamplerEngine::requestLiveTrigger`) use the same 16-slot lock
 
 ## Voices
 
-`SamplerEngine` holds a fixed pool of **32** voices. A voice is a one-shot: it reads the source from the chosen frame (usually 0) until the prepared buffer ends, then becomes inactive and reusable. There is no loop, pitch, speed, or time-stretch.
+`SamplerEngine` holds a fixed pool of **32** voices. A voice is a one-shot: it reads the source from the chosen frame (usually 0) until the prepared buffer ends, then becomes inactive and reusable. There is no loop, pitch, speed, or time-stretch. Each voice stores a scalar **gain** captured at `startVoice`. Pattern velocity compiles to that gain (`velocity / 127`, with 127 as exactly `1.0f`). Scheduled `PreparedSamplerTrigger`s and live Trigger Sample default to unity gain.
 
-Overlapping triggers of the same source occupy distinct voices and **sum**. There is no normalisation by voice count.
+Overlapping triggers of the same source occupy distinct voices and **sum**, each at its captured gain. There is no normalisation by voice count. Changing Pattern velocity after a voice has started does not change that voice.
 
 When a render block is not contiguous with the previous block, the pool resets. Triggers and pattern events whose one-shots still overlap the new block are reconstructed at the matching source frame so a nonzero offline start stays sample-accurate. A new snapshot generation (pattern/tempo republish) does **not** reset voices: already-started one-shots continue and future events use the new prepared schedule.
 
@@ -42,8 +42,8 @@ Offline export uses the same clip mixer and sampler mixer with a private snapsho
 
 Sampler schedule state is **not** project data. Schema remains **2**.
 
-## Phase 3B / 3C
+## Phase 3B / 3C / 3D
 
-Phase 3B stores session patterns and binary steps. Phase 3C compiles `enumerateActiveSteps` plus session tempo into a one-cycle `PreparedPattern` on the snapshot. `SamplerEngine` schedules repeating cycles from transport sample 0 using `sampleForPatternStep`. Velocity can later become voice gain. Swing is a sample offset. Playlist pattern clips shift the trigger timeline.
+Phase 3B stores session patterns and steps. Phase 3C compiles `enumerateActiveSteps` plus session tempo into a one-cycle `PreparedPattern` on the snapshot. Phase 3D adds compiled per-event gain from step velocity and session milli-percent swing. `SamplerEngine` schedules repeating cycles from transport sample 0 using the four-argument `sampleForPatternStep` and starts one-shots with the event’s captured gain. Playlist pattern clips are not implemented.
 
-The Phase 3A live `requestLiveTrigger` queue is **not** the sequencer path. It remains a development one-shot at the next mixed block start.
+The Phase 3A live `requestLiveTrigger` queue is **not** the sequencer path. It remains a development one-shot at the next mixed block start, always at unity gain.

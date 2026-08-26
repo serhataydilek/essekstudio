@@ -58,7 +58,7 @@ Sampler playback is a compiled snapshot concern, not project schema. `SamplerCom
 
 ## ADR-015: Session pattern and channel rack without playback
 
-A JUCE-free `Pattern` in `essekstudio_core` owns channel order, `EntityId` identity, and binary steps (default 16, max 64). Channels store a project `assetId` only. The editor UI mutates that object on the message thread. Patterns are not serialized; schema stays 2. Phase 3B did not schedule sampler events. Phase 3C compiles `enumerateActiveSteps` into a one-cycle `PreparedPattern` (see ADR-016). The Phase 3A live Trigger Sample queue is not the sequencer path.
+A JUCE-free `Pattern` in `essekstudio_core` owns channel order, `EntityId` identity, and steps (default 16, max 64). Channels store a project `assetId` only. The editor UI mutates that object on the message thread. Patterns are not serialized; schema stays 2. Phase 3B did not schedule sampler events. Phase 3C compiles `enumerateActiveSteps` into a one-cycle `PreparedPattern` (see ADR-016). Phase 3D adds per-step velocity and session swing (see ADR-017). The Phase 3A live Trigger Sample queue is not the sequencer path.
 
 ## ADR-016: Absolute-ordinal pattern playback with session milli-BPM
 
@@ -67,3 +67,9 @@ Phase 3C maps sixteenth-note pattern steps to engine samples with integer milli-
 `sampleForPatternStep(n) = (n * sampleRate * 15000 + milliBpm / 2) / milliBpm`
 
 so timing is computed from an absolute musical ordinal rather than accumulated rounded step lengths. One pattern cycle is compiled into `PreparedPattern`; repeating cycles are derived at mix time. The Phase 3A 1024-trigger compile cap is not a pattern duration horizon. Pattern events enter `SamplerEngine` directly; the live Trigger Sample SPSC queue is not used. Tempo, Pattern, channels, and steps remain session-only; schema stays 2. Live pattern/tempo edits publish a new snapshot at a block boundary and do not reset already-started voices.
+
+## ADR-017: Per-step velocity and absolute-grid session swing
+
+Phase 3D stores integer velocity `1..127` (default 127) on each `PatternStep` independently of `active`. Compiled event gain is `velocity / 127` with 127 as exactly `1.0f`. `SamplerEngine::Voice` captures that gain at start so a later snapshot cannot change an already-running one-shot. Manual Trigger Sample and Phase 3A scheduled triggers remain unity.
+
+Session swing is integer milli-percent `50000..75000` (default `50000`). The four-argument `sampleForPatternStep` overlays swing on the Phase 3C formula: even absolute ordinals stay on the straight grid; odd ordinal `2k+1` is quantized from `2k + 2S` sixteenths. Parity uses `cycleIndex * stepCount + stepIndex`, so odd Pattern lengths do not reset swing each cycle. `50000` is bit-identical to the three-argument function. Swing, velocity, Pattern, and Tempo remain session-only; schema stays 2.

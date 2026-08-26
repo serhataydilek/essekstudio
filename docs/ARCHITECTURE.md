@@ -12,12 +12,14 @@ Persistent/editor state (`essekstudio_core::ProjectDocument`):
 - audio assets (stable IDs, source path, original filename, source metadata, missing flag)
 - audio tracks and clips (stable IDs, asset ID, timeline start, source offset, duration, gain dB, balance pan, loop enable, loop length)
 
-Session-only editor state (`essekstudio_core::Pattern` and `essekstudio_core::Tempo`, not serialized):
+Session-only editor state (`essekstudio_core::Pattern`, `Tempo`, and `Swing`, not serialized):
 
 - pattern identity and name
-- ordered sampler channels (`assetId` + binary steps)
+- ordered sampler channels (`assetId` + `PatternStep { active, velocity }`)
 - bounded step count (default 16, max 64)
+- per-step velocity 1..127 (default 127)
 - session milli-BPM tempo (default 120)
+- session milli-percent swing (default 50%)
 
 That document round-trips through `essekstudio_engine::ProjectIo` as schema 2 `project.json` inside a `.essekstudio` directory. Schema 1 files load by in-memory migration (unity gain, centre pan, looping off) and are not rewritten until the user saves. JSON parsing uses already-pinned `juce::JSON` at the engine boundary; `ProjectDocument` stays JUCE-free. `missing` is runtime-only and is recomputed from the filesystem on load. Linear gain multipliers and sample loop coordinates are compile-time only.
 
@@ -28,9 +30,9 @@ Runtime/prepared state (`essekstudio_engine`):
 - `EngineSnapshot` buffers and clip descriptors at the current render sample rate
 - snapshot mailbox publish/reclaim
 - device, transport, meters, test tone, CPU/xrun diagnostics
-- sampler compile input, `SamplerEngine` voice pool, live sampler trigger queue, session `Tempo`, and compiled `PreparedPattern` (one cycle)
+- sampler compile input, `SamplerEngine` voice pool (per-voice gain), live sampler trigger queue, session `Tempo` / `Swing`, and compiled `PreparedPattern` (one cycle, including event gain and milli-percent)
 
-JUCE audio-device objects and decoded buffers are not project state. The UI never mutates a snapshot the callback is rendering. Sampler triggers, live one-shots, session tempo, and the session `Pattern` / channel rack are runtime state and are not written to `project.json`.
+JUCE audio-device objects and decoded buffers are not project state. The UI never mutates a snapshot the callback is rendering. Sampler triggers, live one-shots, session tempo, session swing, and the session `Pattern` / channel rack are runtime state and are not written to `project.json`.
 
 ## Timeline unit
 
@@ -66,7 +68,7 @@ Source/device rate mismatch is handled by pre-resampling the whole asset to the 
 
 The mixer walks contiguous source spans between loop wraps. Source index is `sourceStart + ((timelineSample - clipStart) % loopLength)` when looping; otherwise `sourceStart + timelineOffset`. That is drift-free. The callback does not convert dB, parse JSON, or interpret domain objects.
 
-Sampler sources are additional snapshot descriptors that point at the same `PreparedBuffer` PCM. Scheduled sampler triggers are absolute engine sample indices. Repeating pattern playback is a one-cycle `PreparedPattern` on the same snapshot; `SamplerEngine` maps absolute step ordinals to engine samples with `sampleForPatternStep` and starts one-shots on the shared 32-voice pool. See `docs/SAMPLER.md` and `docs/PATTERN.md`.
+Sampler sources are additional snapshot descriptors that point at the same `PreparedBuffer` PCM. Scheduled sampler triggers are absolute engine sample indices (unity gain unless a future path sets `PreparedSamplerTrigger::gain`). Repeating pattern playback is a one-cycle `PreparedPattern` on the same snapshot; `SamplerEngine` maps absolute step ordinals to engine samples with `sampleForPatternStep(..., milliPercent)` and starts one-shots on the shared 32-voice pool at compiled event gain. See `docs/SAMPLER.md` and `docs/PATTERN.md`.
 
 `SnapshotMailbox` publishes `unique_ptr<EngineSnapshot>` by atomic pointer plus an epoch. The callback `loadForAudio()` seqlock-retries until the epoch and pointer loads agree, then records that epoch. `peekPublished()` is for the message thread and does not claim the epoch. Retired snapshots are deleted only on a non-RT thread after the audio thread has observed the matching epoch. The callback never destroys a snapshot and never uses `shared_ptr`. The retry loop loads atomics only; it does not allocate, lock, or free.
 
@@ -88,12 +90,12 @@ Progress is `renderedFrames / totalFrames` and does not affect samples. The app 
 
 JUCE callback → transport command drain → clip mix from the published snapshot (if playing and rates match) → sampler mix (scheduled triggers, prepared pattern events, live Trigger Sample queue) from the same snapshot → transport advance → additive test-tone mix → atomic peak store.
 
-Clips, scheduled sampler voices, and pattern events render only while transport is playing. Test tone remains independently toggleable. Live sampler triggers are consumed on the next playing mix block. All of these may sound together by additive mix. Pattern scheduling uses transport sample position and `sampleForPatternStep`; it does not read `Pattern` or JUCE widgets from the callback.
+Clips, scheduled sampler voices, and pattern events render only while transport is playing. Test tone remains independently toggleable. Live sampler triggers are consumed on the next playing mix block. All of these may sound together by additive mix. Pattern scheduling uses transport sample position and `sampleForPatternStep` (including swing); it does not read `Pattern` or JUCE widgets from the callback.
 
 ## UI
 
-The Phase 3C shell can import a WAV, save/open a `.essekstudio` project, export a 24-bit stereo WAV of the whole project (and repeating session pattern), edit clip start/offset/duration, gain (dB), balance pan, and loop length, show one track lane with a prepared waveform envelope, transport playhead derived from the engine clock, compile/prepare/export status, a development **Trigger Sample** control, a session BPM field, and a session channel rack whose active steps play through the existing transport. It is an engineering slice, not the final DAW UI.
+The Phase 3D shell can import a WAV, save/open a `.essekstudio` project, export a 24-bit stereo WAV of the whole project (and repeating session pattern), edit clip start/offset/duration, gain (dB), balance pan, and loop length, show one track lane with a prepared waveform envelope, transport playhead derived from the engine clock, compile/prepare/export status, a development **Trigger Sample** control, session BPM and Swing% fields, and a session channel rack whose selected-step velocity and active steps play through the existing transport. It is an engineering slice, not the final DAW UI.
 
-## Not in Phase 3C
+## Not in Phase 3D
 
-Velocity, swing, probability, microtiming, pattern persistence, pattern duplication, playlist pattern clips, multiple arranged patterns, MIDI, automation, tempo automation, time-signature editing, a moving step playhead, mixer, plugins, undo, drag trim, multi-lane editing, MP3/FLAC, stems, or normalisation.
+Probability, microtiming, ratchets, per-step pitch/pan, pattern persistence, pattern duplication, playlist pattern clips, multiple arranged patterns, MIDI, automation, tempo or swing automation, time-signature editing, a moving step playhead, mixer, plugins, undo, drag trim, multi-lane editing, MP3/FLAC, stems, or normalisation.
