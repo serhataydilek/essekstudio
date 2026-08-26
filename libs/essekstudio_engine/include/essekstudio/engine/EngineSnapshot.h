@@ -24,12 +24,25 @@ struct PreparedClip
     float rightGain {1.0f};
 };
 
+struct PreparedSamplerSource
+{
+    int bufferIndex {0};
+};
+
+struct PreparedSamplerTrigger
+{
+    std::int64_t startSample {0};
+    int sourceIndex {0};
+};
+
 struct EngineSnapshot
 {
     std::uint64_t generation {0};
     double renderSampleRate {0.0};
     std::vector<PreparedBuffer> buffers;
     std::vector<PreparedClip> clips;
+    std::vector<PreparedSamplerSource> samplerSources;
+    std::vector<PreparedSamplerTrigger> samplerTriggers;
 };
 
 [[nodiscard]] inline const float* snapshotChannel(const PreparedBuffer& buffer, int channel) noexcept

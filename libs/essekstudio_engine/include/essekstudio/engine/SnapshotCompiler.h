@@ -4,10 +4,24 @@
 #include <essekstudio/engine/EngineSnapshot.h>
 #include <essekstudio/engine/PreparedAsset.h>
 
+#include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace essekstudio::engine {
+
+struct SamplerTriggerSpec
+{
+    core::EntityId assetId;
+    std::int64_t startSample {0};
+};
+
+struct SamplerCompileInput
+{
+    std::vector<core::EntityId> sourceAssetIds;
+    std::vector<SamplerTriggerSpec> triggers;
+};
 
 struct CompileResult
 {
@@ -20,6 +34,7 @@ struct CompileResult
 [[nodiscard]] CompileResult compileSnapshot(const core::ProjectDocument& document,
                                             const std::unordered_map<std::string, PreparedAsset>& preparedAssets,
                                             double renderSampleRate,
-                                            std::uint64_t generation);
+                                            std::uint64_t generation,
+                                            const SamplerCompileInput& sampler = {});
 
 }

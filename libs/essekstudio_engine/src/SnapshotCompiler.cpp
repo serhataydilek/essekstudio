@@ -1,6 +1,7 @@
 #include <essekstudio/engine/SnapshotCompiler.h>
 #include <essekstudio/core/TimelineTime.h>
 #include <essekstudio/core/ProjectDocument.h>
+#include <essekstudio/engine/Sampler.h>
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
@@ -82,7 +83,8 @@ void resampleToStereo(const PreparedAsset& asset, double renderSampleRate, Prepa
 CompileResult compileSnapshot(const core::ProjectDocument& document,
                               const std::unordered_map<std::string, PreparedAsset>& preparedAssets,
                               double renderSampleRate,
-                              std::uint64_t generation)
+                              std::uint64_t generation,
+                              const SamplerCompileInput& sampler)
 {
     CompileResult result;
     result.snapshot.generation = generation;
@@ -98,6 +100,22 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
     std::unordered_map<std::string, int> bufferIndexByAsset;
     std::vector<PreparedClip> clips;
     std::string warning;
+
+    auto ensureBuffer = [&](const PreparedAsset& prepared) -> int
+    {
+        auto indexIt = bufferIndexByAsset.find(prepared.assetId.value);
+        if (indexIt == bufferIndexByAsset.end())
+        {
+            PreparedBuffer buffer;
+            resampleToStereo(prepared, renderSampleRate, buffer);
+            result.snapshot.buffers.push_back(std::move(buffer));
+            indexIt = bufferIndexByAsset.emplace(
+                          prepared.assetId.value,
+                          static_cast<int>(result.snapshot.buffers.size() - 1))
+                          .first;
+        }
+        return indexIt->second;
+    };
 
     for (const auto& track : document.tracks())
     {
@@ -124,21 +142,10 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
             }
 
             const auto& prepared = preparedIt->second;
-            auto indexIt = bufferIndexByAsset.find(prepared.assetId.value);
-            if (indexIt == bufferIndexByAsset.end())
-            {
-                PreparedBuffer buffer;
-                resampleToStereo(prepared, renderSampleRate, buffer);
-                result.snapshot.buffers.push_back(std::move(buffer));
-                indexIt = bufferIndexByAsset.emplace(
-                              prepared.assetId.value,
-                              static_cast<int>(result.snapshot.buffers.size() - 1))
-                              .first;
-            }
-
-            const auto& buffer = result.snapshot.buffers[static_cast<std::size_t>(indexIt->second)];
+            const auto bufferIndex = ensureBuffer(prepared);
+            const auto& buffer = result.snapshot.buffers[static_cast<std::size_t>(bufferIndex)];
             PreparedClip preparedClip;
-            preparedClip.bufferIndex = indexIt->second;
+            preparedClip.bufferIndex = bufferIndex;
             preparedClip.startSample = core::ticksToSamples(clip.timelineStartTicks, rate);
             preparedClip.sourceStartSample = core::ticksToSamples(clip.sourceOffsetTicks, rate);
             preparedClip.lengthSamples = core::ticksToSamples(clip.durationTicks, rate);
@@ -220,6 +227,101 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
     });
 
     result.snapshot.clips = std::move(clips);
+
+    std::vector<core::EntityId> samplerAssetIds = sampler.sourceAssetIds;
+    for (const auto& trigger : sampler.triggers)
+    {
+        bool listed = false;
+        for (const auto& id : samplerAssetIds)
+        {
+            if (id.value == trigger.assetId.value)
+            {
+                listed = true;
+                break;
+            }
+        }
+        if (!listed)
+            samplerAssetIds.push_back(trigger.assetId);
+    }
+
+    std::unordered_map<std::string, int> samplerIndexByAsset;
+    std::vector<PreparedSamplerSource> samplerSources;
+    for (const auto& assetId : samplerAssetIds)
+    {
+        if (assetId.empty())
+        {
+            result.error = "Sampler source is missing an asset id.";
+            return result;
+        }
+
+        const auto* asset = document.findAsset(assetId);
+        if (asset == nullptr)
+        {
+            result.error = "Sampler source references an unknown asset id.";
+            return result;
+        }
+
+        const auto preparedIt = preparedAssets.find(assetId.value);
+        if (asset->missing || preparedIt == preparedAssets.end() || !preparedIt->second.available)
+        {
+            warning = "One or more sampler sources are silent because their assets are unavailable.";
+            continue;
+        }
+
+        if (samplerIndexByAsset.find(assetId.value) != samplerIndexByAsset.end())
+            continue;
+
+        PreparedSamplerSource source;
+        source.bufferIndex = ensureBuffer(preparedIt->second);
+        samplerIndexByAsset.emplace(assetId.value, static_cast<int>(samplerSources.size()));
+        samplerSources.push_back(source);
+    }
+
+    std::vector<PreparedSamplerTrigger> samplerTriggers;
+    for (const auto& trigger : sampler.triggers)
+    {
+        if (trigger.startSample < 0)
+        {
+            result.error = "Sampler trigger sample position is negative.";
+            return result;
+        }
+
+        const auto* asset = document.findAsset(trigger.assetId);
+        if (asset == nullptr)
+        {
+            result.error = "Sampler trigger references an unknown asset id.";
+            return result;
+        }
+
+        const auto sourceIt = samplerIndexByAsset.find(trigger.assetId.value);
+        if (sourceIt == samplerIndexByAsset.end())
+        {
+            warning = "One or more sampler sources are silent because their assets are unavailable.";
+            continue;
+        }
+
+        PreparedSamplerTrigger preparedTrigger;
+        preparedTrigger.startSample = trigger.startSample;
+        preparedTrigger.sourceIndex = sourceIt->second;
+        samplerTriggers.push_back(preparedTrigger);
+    }
+
+    std::sort(samplerTriggers.begin(), samplerTriggers.end(),
+              [](const PreparedSamplerTrigger& left, const PreparedSamplerTrigger& right)
+              {
+                  if (left.startSample != right.startSample)
+                      return left.startSample < right.startSample;
+                  return left.sourceIndex < right.sourceIndex;
+              });
+
+    if (samplerTriggers.size() > static_cast<std::size_t>(maxSamplerTriggers))
+    {
+        samplerTriggers.resize(static_cast<std::size_t>(maxSamplerTriggers));
+        warning = "Sampler trigger list exceeded the compile-time bound.";
+    }
+
+    result.snapshot.samplerSources = std::move(samplerSources);
+    result.snapshot.samplerTriggers = std::move(samplerTriggers);
     result.warning = std::move(warning);
     result.ok = true;
     return result;
