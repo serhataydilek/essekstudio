@@ -1,0 +1,47 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+namespace essekstudio::core {
+
+// Phase 4 musical time. Distinct from TimelineTime wall-clock ticks
+// (28,224,000 per second). These are PPQ musical ticks only.
+using MusicalTick = std::int64_t;
+
+inline constexpr MusicalTick ticksPerQuarter = 960;
+inline constexpr MusicalTick ticksPerEighth = 480;
+inline constexpr MusicalTick ticksPerSixteenth = 240;
+inline constexpr MusicalTick ticksPerThirtySecond = 120;
+inline constexpr MusicalTick ticksPerSixtyFourth = 60;
+inline constexpr MusicalTick ticksPerBarFourFour = ticksPerQuarter * 4;
+
+// 100000 bars of 4/4. Generous for long projects; rejects pathological JSON-scale values.
+inline constexpr MusicalTick maxMusicalTick = ticksPerBarFourFour * 100000;
+inline constexpr MusicalTick maxNoteEndTick = maxMusicalTick;
+
+inline constexpr int minNotePitch = 0;
+inline constexpr int maxNotePitch = 127;
+inline constexpr int minNoteVelocity = 1;
+inline constexpr int maxNoteVelocity = 127;
+inline constexpr int defaultNoteVelocity = 127;
+inline constexpr MusicalTick defaultNoteLengthTicks = ticksPerSixteenth;
+
+[[nodiscard]] bool isValidNotePitch(int pitch) noexcept;
+[[nodiscard]] bool isValidNoteVelocity(int velocity) noexcept;
+[[nodiscard]] bool isValidNoteSpan(MusicalTick startTick, MusicalTick lengthTicks) noexcept;
+
+// song step n -> n * 240. Fails on negative or overflow/bound violation.
+[[nodiscard]] bool tickForSongStep(std::int64_t songStep, MusicalTick& out) noexcept;
+
+[[nodiscard]] MusicalTick snapMusicalTick(MusicalTick value, MusicalTick snap) noexcept;
+[[nodiscard]] MusicalTick snapDivisionTicks(int denominator) noexcept;
+
+// Piano-roll rows: row 0 is pitch 127 at the top.
+[[nodiscard]] int pitchFromGridRow(int row) noexcept;
+[[nodiscard]] int gridRowFromPitch(int pitch) noexcept;
+
+// MIDI pitch 60 is C4. Derived display only.
+[[nodiscard]] std::string midiPitchName(int pitch);
+
+}
