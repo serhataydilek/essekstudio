@@ -8,7 +8,8 @@ namespace essekstudio::engine {
 enum class PlaybackMode
 {
     Pattern,
-    Song
+    Song,
+    PianoRoll
 };
 
 struct PreparedBuffer
@@ -80,6 +81,25 @@ struct PreparedArrangement
     std::vector<PreparedArrangementClip> clips;
 };
 
+// Finite session Piano Roll. Notes play once from transport origin; no loop.
+struct PreparedPianoRollNote
+{
+    std::int64_t noteOnSample {0};
+    std::int64_t noteOffSample {0};
+    int sourceIndex {0};
+    std::uint64_t orderIndex {0};
+    std::uint64_t phaseIncrementQ32 {0};
+    float gain {1.0f};
+};
+
+struct PreparedPianoRoll
+{
+    std::int64_t milliBpm {0};
+    std::int64_t sampleRate {0};
+    int rootPitch {60};
+    std::vector<PreparedPianoRollNote> notes;
+};
+
 struct EngineSnapshot
 {
     std::uint64_t generation {0};
@@ -90,6 +110,7 @@ struct EngineSnapshot
     std::vector<PreparedSamplerTrigger> samplerTriggers;
     PreparedPattern preparedPattern;
     PreparedArrangement arrangement;
+    PreparedPianoRoll pianoRoll;
 };
 
 [[nodiscard]] inline const float* snapshotChannel(const PreparedBuffer& buffer, int channel) noexcept

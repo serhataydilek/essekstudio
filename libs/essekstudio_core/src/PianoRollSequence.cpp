@@ -70,6 +70,28 @@ void PianoRollSequence::setAssetId(EntityId assetId)
     sourceAssetId = std::move(assetId);
 }
 
+bool PianoRollSequence::setRootPitch(int pitch)
+{
+    if (!isValidNotePitch(pitch))
+        return false;
+    root = pitch;
+    return true;
+}
+
+MusicalTick PianoRollSequence::endTick() const noexcept
+{
+    MusicalTick end = 0;
+    for (const auto& note : noteList)
+    {
+        if (!isValidNoteSpan(note.startTick, note.lengthTicks))
+            continue;
+        const auto noteEnd = note.startTick + note.lengthTicks;
+        if (noteEnd > end)
+            end = noteEnd;
+    }
+    return end;
+}
+
 EntityId PianoRollSequence::addNote(MusicalTick startTick, MusicalTick lengthTicks, int pitch, int velocity)
 {
     if (static_cast<int>(noteList.size()) >= maxNotesPerSequence)
@@ -227,6 +249,11 @@ bool PianoRollEditor::removeSelected()
 void PianoRollEditor::setAssetId(EntityId assetId)
 {
     sequence.setAssetId(std::move(assetId));
+}
+
+bool PianoRollEditor::setRootPitch(int pitch)
+{
+    return sequence.setRootPitch(pitch);
 }
 
 }

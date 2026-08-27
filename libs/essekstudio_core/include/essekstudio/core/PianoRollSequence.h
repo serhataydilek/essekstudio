@@ -9,7 +9,7 @@
 
 namespace essekstudio::core {
 
-inline constexpr int maxNotesPerSequence = 16384;
+inline constexpr int maxNotesPerSequence = 65536;
 inline constexpr int maxSequenceNameBytes = 64;
 
 struct PianoRollNote
@@ -31,6 +31,8 @@ public:
     [[nodiscard]] const EntityId& id() const noexcept { return sequenceId; }
     [[nodiscard]] const std::string& name() const noexcept { return sequenceName; }
     [[nodiscard]] const EntityId& assetId() const noexcept { return sourceAssetId; }
+    [[nodiscard]] int rootPitch() const noexcept { return root; }
+    [[nodiscard]] MusicalTick endTick() const noexcept;
     [[nodiscard]] const std::vector<PianoRollNote>& notes() const noexcept { return noteList; }
     [[nodiscard]] const PianoRollNote* findNote(const EntityId& noteId) const noexcept;
     [[nodiscard]] PianoRollNote* findNote(const EntityId& noteId) noexcept;
@@ -38,6 +40,7 @@ public:
 
     bool setName(std::string name);
     void setAssetId(EntityId assetId);
+    bool setRootPitch(int pitch);
 
     EntityId addNote(MusicalTick startTick, MusicalTick lengthTicks, int pitch, int velocity);
     bool removeNote(const EntityId& noteId);
@@ -54,6 +57,7 @@ private:
     EntityId sequenceId;
     std::string sequenceName {"Piano Roll"};
     EntityId sourceAssetId;
+    int root {defaultRootPitch};
     std::vector<PianoRollNote> noteList;
     std::uint64_t nextInsertion {0};
 };
@@ -80,6 +84,7 @@ public:
     bool editSelected(MusicalTick newStartTick, MusicalTick newLengthTicks, int newPitch, int newVelocity);
     bool removeSelected();
     void setAssetId(EntityId assetId);
+    bool setRootPitch(int pitch);
 
 private:
     EntityId selectedId;

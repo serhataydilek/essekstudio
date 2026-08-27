@@ -25,7 +25,9 @@ inline constexpr int maxNotePitch = 127;
 inline constexpr int minNoteVelocity = 1;
 inline constexpr int maxNoteVelocity = 127;
 inline constexpr int defaultNoteVelocity = 127;
+inline constexpr int defaultRootPitch = 60;
 inline constexpr MusicalTick defaultNoteLengthTicks = ticksPerSixteenth;
+inline constexpr std::int64_t musicalTickSampleNumerator = 60000;
 
 [[nodiscard]] bool isValidNotePitch(int pitch) noexcept;
 [[nodiscard]] bool isValidNoteVelocity(int velocity) noexcept;
@@ -33,6 +35,16 @@ inline constexpr MusicalTick defaultNoteLengthTicks = ticksPerSixteenth;
 
 // song step n -> n * 240. Fails on negative or overflow/bound violation.
 [[nodiscard]] bool tickForSongStep(std::int64_t songStep, MusicalTick& out) noexcept;
+
+// Absolute 960-PPQ tick to engine sample. Pattern Swing is not applied.
+// sample = round_half_up(tick * sampleRate * 60000 / (960 * milliBpm))
+// Returns 0 on invalid/overflow inputs. Never a running sum of rounded durations.
+[[nodiscard]] std::int64_t sampleForMusicalTick(MusicalTick tick,
+                                                std::int64_t sampleRate,
+                                                std::int64_t milliBpm) noexcept;
+
+// Wall-clock TimelineTime ticks for a musical end, via 48000 Hz then samplesToTicks.
+[[nodiscard]] std::int64_t musicalTickToTimelineTicks(MusicalTick tick, std::int64_t milliBpm) noexcept;
 
 [[nodiscard]] MusicalTick snapMusicalTick(MusicalTick value, MusicalTick snap) noexcept;
 [[nodiscard]] MusicalTick snapDivisionTicks(int denominator) noexcept;

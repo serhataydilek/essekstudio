@@ -1,4 +1,6 @@
 #include <essekstudio/core/MusicalTime.h>
+#include <essekstudio/core/Tempo.h>
+#include <essekstudio/core/TimelineTime.h>
 
 #include <limits>
 
@@ -50,6 +52,36 @@ bool tickForSongStep(std::int64_t songStep, MusicalTick& out) noexcept
         return false;
     out = ticks;
     return true;
+}
+
+std::int64_t sampleForMusicalTick(MusicalTick tick, std::int64_t sampleRate, std::int64_t milliBpm) noexcept
+{
+    if (tick < 0 || sampleRate <= 0 || !isValidMilliBpm(milliBpm))
+        return 0;
+    if (tick == 0)
+        return 0;
+
+    std::int64_t tickRate = 0;
+    if (!multiplyChecked(tick, sampleRate, tickRate))
+        return 0;
+    std::int64_t numerator = 0;
+    if (!multiplyChecked(tickRate, musicalTickSampleNumerator, numerator))
+        return 0;
+    std::int64_t denom = 0;
+    if (!multiplyChecked(ticksPerQuarter, milliBpm, denom) || denom <= 0)
+        return 0;
+    if (numerator > std::numeric_limits<std::int64_t>::max() - (denom / 2))
+        return 0;
+    return (numerator + denom / 2) / denom;
+}
+
+std::int64_t musicalTickToTimelineTicks(MusicalTick tick, std::int64_t milliBpm) noexcept
+{
+    constexpr std::int64_t canonicalRate = 48000;
+    const auto samples = sampleForMusicalTick(tick, canonicalRate, milliBpm);
+    if (tick > 0 && samples <= 0)
+        return 0;
+    return samplesToTicks(samples, canonicalRate);
 }
 
 MusicalTick snapMusicalTick(MusicalTick value, MusicalTick snap) noexcept
