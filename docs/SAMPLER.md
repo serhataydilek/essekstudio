@@ -40,10 +40,10 @@ clear → `mixPreparedClips` → `SamplerEngine::mix` → transport advance → 
 
 Offline export uses the same clip mixer and sampler mixer with a private snapshot and a `SamplerEngine` that lives for the job. Test tone stays live-only. Realtime-style block rendering and `renderOfflineToBuffers` match for identical snapshots.
 
-Sampler schedule state is **not** project data. Schema remains **2**.
+Sampler schedule state is **not** project data. Musical sequencer state (Patterns, Tempo, Swing, selectedPatternId) is schema **3**. Prepared event sample positions are never persisted.
 
-## Phase 3B / 3C / 3D
+## Phase 3B / 3C / 3D / 3E
 
-Phase 3B stores session patterns and steps. Phase 3C compiles `enumerateActiveSteps` plus session tempo into a one-cycle `PreparedPattern` on the snapshot. Phase 3D adds compiled per-event gain from step velocity and session milli-percent swing. `SamplerEngine` schedules repeating cycles from transport sample 0 using the four-argument `sampleForPatternStep` and starts one-shots with the event’s captured gain. Playlist pattern clips are not implemented.
+Phase 3B stores Patterns and steps. Phase 3C compiles `enumerateActiveSteps` plus Tempo into a one-cycle `PreparedPattern` on the snapshot. Phase 3D adds compiled per-event gain from step velocity and milli-percent swing. Phase 3E persists the Pattern collection in the project and compiles **only the selected Pattern**. `SamplerEngine` schedules repeating cycles from transport sample 0 using the four-argument `sampleForPatternStep` and starts one-shots with the event’s captured gain. Playlist Pattern clips are not implemented.
 
 The Phase 3A live `requestLiveTrigger` queue is **not** the sequencer path. It remains a development one-shot at the next mixed block start, always at unity gain.

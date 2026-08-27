@@ -1,8 +1,8 @@
 # Channel rack, step pattern, and sample-accurate playback
 
-Phase 3B added a **session-only** pattern / channel-rack domain model and a minimal editor. Phase 3C turns that runtime `Pattern` into deterministic, sample-accurate repeating sampler playback. Phase 3D adds per-step velocity and global session swing on that same timing architecture.
+Phase 3B added a pattern / channel-rack domain model and a minimal editor. Phase 3C turns that `Pattern` into deterministic, sample-accurate repeating sampler playback. Phase 3D adds per-step velocity and global swing. Phase 3E persists the sequencer in **schema 3** and supports multiple Patterns; only the selected Pattern plays.
 
-Schema stays **2**. Pattern, channels, steps, velocity, tempo, and swing are not written to `project.json`.
+Schema is **3**. Schema 1 and 2 still load. Opening a legacy file does not rewrite it; an explicit save writes schema 3.
 
 ## Pattern (Phase 3B)
 
@@ -70,7 +70,7 @@ There is no probability, pitch, ratchet, per-step pan, or micro-timing.
 - range: `20000..300000` (20..300 BPM)
 - invalid `setBpm` / `setMilliBpm` returns false and leaves state unchanged
 
-Tempo is session-only. It is not serialized.
+Tempo is project state (schema 3). It is stored as integer milli-BPM.
 
 ## Step-to-sample formula
 
@@ -130,7 +130,7 @@ denom  = 100000 * milliBpm
 
 Nearest-sample, half-up, checked integer arithmetic. Not `previousRoundedPosition + roundedSwungDuration`.
 
-Swing is session-only. It is not serialized.
+Swing is project state (schema 3). It is stored as integer milli-percent.
 
 ## Prepared playback
 
@@ -221,10 +221,36 @@ There is one timing function: `sampleForPatternStep` (three- and four-argument f
 
 UI export of a pattern with active steps uses `max(projectEndTicks, 4 pattern cycles)` so a pattern-only session can still export.
 
+## Project sequencer (Phase 3E)
+
+`ProjectDocument` owns the Pattern collection, Tempo, Swing, and `selectedPatternId`. A project always has at least one Pattern. New projects start with Pattern 1, 16 steps, no channels, 120000 milli-BPM, 50000 milli-percent.
+
+Collection limits: 128 Patterns, 64 channels per Pattern. ChannelIds are unique within the project. PatternIds are unique within the project. Identity is EntityId, not the display name. Duplicate names are allowed.
+
+- `createPattern` appends a new empty 16-step Pattern named with the smallest unused `Pattern N`, and selects it
+- `renamePattern` trims whitespace; empty names and names longer than 64 UTF-8 bytes are rejected
+- `duplicatePattern` copies stepCount, channels, active flags, velocities, and assetIds; it assigns a new PatternId and new ChannelIds; name is `Name Copy`, then `Name Copy 2`, …
+- `removePattern` refuses to delete the last Pattern. Deleting a non-selected Pattern leaves selection unchanged. Deleting the selected Pattern selects the Pattern now at the deleted index, or else the previous last Pattern
+- `selectPattern` changes `selectedPatternId`; invalid ids fail without changing selection
+
+Schema 2 (and 1 after existing clip migration) loads by creating default sequencer state in memory. The file is not rewritten until an explicit save.
+
+Malformed schema-3 sequencer JSON is rejected. Missing asset files are not malformed: the channel keeps the same assetId and stays unresolved.
+
+Prepared playback still stores musical domain state only. Sample positions are never written to `project.json`.
+
+There is no separate dirty/unsaved flag. Pattern, Tempo, Swing, and selection edits are part of `ProjectDocument` and persist only when the user saves, matching existing clip edit behaviour.
+
+## Selected Pattern playback
+
+Only the selected Pattern is compiled into `PreparedPattern`. The callback never walks the Pattern collection or `selectedPatternId`. Selection and edits rebuild an immutable snapshot on the control thread. Already-started voices continue. The newly selected Pattern is authoritative for occurrences at or after the first mix block that observes the new snapshot. Past events from the new Pattern are not reconstructed (that path is only for transport seeks). The live Trigger Sample queue is unused.
+
 ## UI
 
-A BPM text field sits on the transport row (default 120, range 20–300). A Swing% field sits beside it (default 50, range 50–75). Invalid input is rejected and the displayed value reverts. Clicking a rack step toggles active/inactive and selects that step. A compact Vel editor (1–127) edits the selected step through `Pattern::setStepVelocity`. The model remains authoritative; widgets are not storage. Channel-rack, tempo, and swing edits call `AudioEngine::setPattern` / `setBpm` / `setSwingPercent`, which republish the prepared snapshot.
+A BPM text field sits on the transport row (default 120, range 20–300). A Swing% field sits beside it (default 50, range 50–75). The Channel Rack has a Pattern selector plus New / Duplicate / Rename / Delete. Delete is disabled when only one Pattern exists. Clicking a rack step toggles active/inactive and selects that step. A compact Vel editor (1–127) edits the selected step through `Pattern::setStepVelocity`. Widgets remain projections of `ProjectDocument`. Edits call `AudioEngine::setProject`, which compiles the selected Pattern.
 
-## Phase 3E boundaries
+## Phase 3F boundaries
 
-Not in Phase 3D: probability, microtiming / arbitrary per-step offset, ratchets, per-step pitch or pan, per-step sample start/end, accent lanes, pattern persistence, pattern duplication, multiple-pattern management, playlist pattern clips, arrangement, MIDI, automation, tempo or swing automation, or time-signature editing.
+Not in Phase 3E: playlist Pattern clips, arrangement, simultaneous/arranged Patterns, Pattern scenes, song mode, Pattern chaining, probability, microtiming, ratchets, MIDI, automation, tempo or swing automation, per-Pattern tempo/swing, or time-signature editing.
+
+Phase 3F is intended to place persistent Patterns onto the timeline as Pattern clips so arranged song playback can follow.

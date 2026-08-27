@@ -2,16 +2,16 @@
 
 `essekstudio` is a Windows 11 x64 desktop DAW written in C++20 with JUCE, CMake, and MSVC.
 
-This repository currently contains **Phase 3D: velocity + swing**. It can import a short PCM WAV, place clips on an absolute tick timeline, apply static gain and stereo balance, loop a source region sample-accurately, save/reopen a schema 2 `.essekstudio` project, export a frozen project to a 24-bit stereo PCM WAV, trigger one-shot sampler playback from prepared assets, edit a session-only channel-rack pattern with per-step velocity, and play that pattern from the existing transport at a session BPM with optional session swing. Schema 1 projects load with unity/centre/no-loop defaults. It does not host plugins or a mixer.
+This repository currently contains **Phase 3E: persistent Patterns + multiple Pattern management**. It can import a short PCM WAV, place clips on an absolute tick timeline, apply static gain and stereo balance, loop a source region sample-accurately, save/reopen a schema 3 `.essekstudio` project with an ordered Pattern collection, export a frozen project to a 24-bit stereo PCM WAV, trigger one-shot sampler playback from prepared assets, manage multiple Patterns (create, select, rename, duplicate, delete), and play the selected Pattern from the existing transport at project Tempo and Swing. Schema 1 and 2 projects load with default sequencer state and are not rewritten until an explicit save. It does not host plugins or a mixer.
 
 ## Current status
 
-Phase 3D (velocity + swing) on top of Phase 3C/3B/3A/2D/2C/2B/2A/1:
+Phase 3E (persistent Patterns) on top of Phase 3D/3C/3B/3A/2D/2C/2B/2A/1:
 
-- `essekstudio_core` — JUCE-free `ProjectDocument`, session `Pattern` / channel / per-step velocity, session milli-BPM `Tempo`, session milli-percent `Swing`, absolute `sampleForPatternStep` timing (straight and swung), tick timeline math, clip `gainDb`/`pan`/`loopEnabled`/`loopLengthTicks`, schema 2 validation, and whole-project end ticks
-- `essekstudio_engine` — `PreparedPattern` one-cycle compile with event gain, `SamplerEngine` repeating pattern scheduling on the shared 32-voice pool with captured voice gain, `OfflineRenderer` reusing `compileSnapshot` / `mixPreparedClips` / sampler mix, schema 1→2 migration, precomputed clip gains, drift-free loop mixing, WAV prepare, immutable snapshots, seqlock mailbox, and Phase 1 device/transport/tone
-- `essekstudio_app` — engineering shell with Import WAV, Save/Open, Export WAV, gain/pan/loop controls, one track lane, waveform, transport, BPM, Swing%, test tone, Trigger Sample, a session channel rack with selected-step velocity, and device diagnostics
-- `essekstudio_tests` — Catch2/CTest coverage including velocity domain/audio, swing timing/drift, odd-length absolute parity, pattern playback timing, sampler timing/polyphony, realtime/offline mix equivalence, block-size invariance, save/reopen/export, and missing-asset export
+- `essekstudio_core` — JUCE-free `ProjectDocument` owning Tempo, Swing, `selectedPatternId`, and ordered Patterns; `Pattern` / channel / per-step velocity; milli-BPM `Tempo`; milli-percent `Swing`; absolute `sampleForPatternStep` timing; tick timeline math; clip `gainDb`/`pan`/`loopEnabled`/`loopLengthTicks`; schema 3 validation
+- `essekstudio_engine` — `PreparedPattern` one-cycle compile of the selected Pattern, `SamplerEngine` repeating pattern scheduling on the shared 32-voice pool, `OfflineRenderer` reusing `compileSnapshot` / `mixPreparedClips` / sampler mix, schema 1→2 clip migration plus schema 2→3 sequencer defaults, precomputed clip gains, drift-free loop mixing, WAV prepare, immutable snapshots, seqlock mailbox, and Phase 1 device/transport/tone
+- `essekstudio_app` — engineering shell with Import WAV, Save/Open, Export WAV, gain/pan/loop controls, one track lane, waveform, transport, BPM, Swing%, test tone, Trigger Sample, a channel rack with Pattern selector / New / Duplicate / Rename / Delete, and device diagnostics
+- `essekstudio_tests` — Catch2/CTest coverage including schema-3 round-trip, schema-2 migration without rewrite, Pattern management, selected-Pattern playback, velocity/swing, odd-length absolute parity, sampler timing/polyphony, realtime/offline mix equivalence, block-size invariance, save/reopen/export, and missing-asset export
 
 Device preferences remain per-machine at the JUCE user-application-data path, typically `C:\Users\<user>\AppData\Roaming\essekstudio\audio-device.xml`. That file is not a project document. Projects are `.essekstudio` directories containing `project.json`.
 
