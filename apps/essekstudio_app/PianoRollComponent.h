@@ -1,0 +1,109 @@
+#pragma once
+
+#include <essekstudio/core/PianoRollSequence.h>
+#include <essekstudio/core/ProjectDocument.h>
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+namespace essekstudio::app {
+
+class PianoRollComponent final : public juce::Component
+{
+public:
+    PianoRollComponent(core::PianoRollEditor& editor, core::ProjectDocument& document);
+    ~PianoRollComponent() override = default;
+
+    void resized() override;
+    void paint(juce::Graphics& graphics) override;
+    void refreshFromModel();
+    void refreshAssets();
+
+private:
+    class KeyboardStrip final : public juce::Component
+    {
+    public:
+        explicit KeyboardStrip(PianoRollComponent& owner);
+        void paint(juce::Graphics& graphics) override;
+        PianoRollComponent& owner;
+    };
+
+    class NoteGrid final : public juce::Component
+    {
+    public:
+        explicit NoteGrid(PianoRollComponent& owner);
+        void paint(juce::Graphics& graphics) override;
+        void mouseDown(const juce::MouseEvent& event) override;
+        void mouseDoubleClick(const juce::MouseEvent& event) override;
+        void mouseDrag(const juce::MouseEvent& event) override;
+        void mouseUp(const juce::MouseEvent& event) override;
+        bool keyPressed(const juce::KeyPress& key) override;
+        PianoRollComponent& owner;
+
+    private:
+        enum class DragKind { none, move, resize };
+        DragKind dragKind {DragKind::none};
+        core::EntityId dragNoteId;
+        core::MusicalTick dragStartTick {0};
+        core::MusicalTick dragLength {0};
+        int dragPitch {60};
+        int dragGrabOffsetTicks {0};
+    };
+
+    class RulerStrip final : public juce::Component
+    {
+    public:
+        explicit RulerStrip(PianoRollComponent& owner);
+        void paint(juce::Graphics& graphics) override;
+        PianoRollComponent& owner;
+    };
+
+    class SyncedViewport final : public juce::Viewport
+    {
+    public:
+        explicit SyncedViewport(PianoRollComponent& owner);
+        void visibleAreaChanged(const juce::Rectangle<int>& newVisibleArea) override;
+        PianoRollComponent& owner;
+        bool syncing {false};
+    };
+
+    void rebuildAssetChoices();
+    void applyInspector();
+    void syncInspector();
+    void deleteSelected();
+    void applySnapFromBox();
+    void applyAssetFromBox();
+    void scrollToDefaultPitch();
+    [[nodiscard]] juce::Rectangle<int> noteBounds(const core::PianoRollNote& note) const;
+    [[nodiscard]] core::MusicalTick tickAtX(int x) const noexcept;
+    [[nodiscard]] int pitchAtY(int y) const noexcept;
+    [[nodiscard]] const core::PianoRollNote* noteAt(juce::Point<int> position) const;
+    [[nodiscard]] bool nearResizeEdge(const core::PianoRollNote& note, int x) const noexcept;
+
+    core::PianoRollEditor& editor;
+    core::ProjectDocument& document;
+    KeyboardStrip keyboard {*this};
+    NoteGrid grid {*this};
+    RulerStrip ruler {*this};
+    SyncedViewport keyViewport {*this};
+    SyncedViewport gridViewport {*this};
+    juce::Label snapCaption;
+    juce::ComboBox snapBox;
+    juce::Label sourceCaption;
+    juce::ComboBox sourceBox;
+    juce::TextButton deleteButton { "Delete" };
+    juce::Label pitchCaption;
+    juce::TextEditor pitchEditor;
+    juce::Label startCaption;
+    juce::TextEditor startEditor;
+    juce::Label lengthCaption;
+    juce::TextEditor lengthEditor;
+    juce::Label velocityCaption;
+    juce::TextEditor velocityEditor;
+    std::vector<core::EntityId> selectableAssetIds;
+    bool rebuildingAssets {false};
+    bool scrolledToDefault {false};
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PianoRollComponent)
+};
+
+}

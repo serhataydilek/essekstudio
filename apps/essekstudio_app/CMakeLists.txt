@@ -18,6 +18,8 @@ target_sources(essekstudio_app
         ChannelRackComponent.h
         PlaylistComponent.cpp
         PlaylistComponent.h
+        PianoRollComponent.cpp
+        PianoRollComponent.h
 )
 
 target_compile_definitions(essekstudio_app

@@ -1,12 +1,14 @@
 #pragma once
 
 #include <essekstudio/core/Pattern.h>
+#include <essekstudio/core/PianoRollSequence.h>
 #include <essekstudio/core/ProjectDocument.h>
 #include <essekstudio/engine/AudioEngine.h>
 #include <essekstudio/engine/OfflineRenderer.h>
 
 #include "ChannelRackComponent.h"
 #include "PlaylistComponent.h"
+#include "PianoRollComponent.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -58,9 +60,11 @@ private:
     void setExportProgress(std::int64_t renderedFrames, std::int64_t totalFrames);
     void finishExport(const engine::OfflineRenderResult& result, const juce::String& destinationPath);
     void setPersistenceMessage(const juce::String& message);
+    void showWorkspace(int page);
 
     engine::AudioEngine& engine;
     core::ProjectDocument document;
+    core::PianoRollEditor pianoRollEditor;
     juce::Label title;
     juce::Label deviceLabel;
     juce::Label typeLabel;
@@ -121,6 +125,9 @@ private:
     TimelineLaneComponent timeline;
     PlaylistComponent playlist;
     ChannelRackComponent channelRack;
+    PianoRollComponent pianoRoll;
+    juce::TextButton arrangementTab { "Arrangement" };
+    juce::TextButton pianoRollTab { "Piano Roll" };
     juce::AudioDeviceSelectorComponent deviceSelector;
     std::unique_ptr<juce::FileChooser> fileChooser;
     juce::File lastProjectDirectory;

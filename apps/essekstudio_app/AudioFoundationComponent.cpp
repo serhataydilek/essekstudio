@@ -111,6 +111,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
       timeline(audioEngine, document),
       playlist(audioEngine, document),
       channelRack(document),
+      pianoRoll(pianoRollEditor, document),
       deviceSelector(audioEngine.deviceManager(), 0, 0, 1, 2, false, false, true, false)
 {
     title.setText("essekstudio audio foundation", juce::dontSendNotification);
@@ -172,6 +173,9 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     addAndMakeVisible(timeline);
     addAndMakeVisible(playlist);
     addAndMakeVisible(channelRack);
+    addAndMakeVisible(pianoRoll);
+    addAndMakeVisible(arrangementTab);
+    addAndMakeVisible(pianoRollTab);
     addChildComponent(deviceSelector);
 
     toneButton.setColour(juce::ToggleButton::textColourId, juce::Colours::white);
@@ -282,11 +286,14 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
         publishDocument();
         channelRack.refreshFromModel();
     };
+    arrangementTab.onClick = [this] { showWorkspace(0); };
+    pianoRollTab.onClick = [this] { showWorkspace(1); };
     projectPathLabel.setText(makeLine("Project file", "-"), juce::dontSendNotification);
     setPersistenceMessage("No project file");
     refreshStatus();
     startTimerHz(15);
-    setSize(1100, 1520);
+    setSize(1280, 1520);
+    showWorkspace(0);
 }
 
 AudioFoundationComponent::~AudioFoundationComponent()
@@ -419,16 +426,28 @@ void AudioFoundationComponent::resized()
     exportRateBox.setBounds(projectRow.removeFromLeft(90));
     bounds.removeFromTop(8);
     exportStatusLabel.setBounds(bounds.removeFromTop(22));
-    bounds.removeFromTop(10);
-    timeline.setBounds(bounds.removeFromTop(120));
-    bounds.removeFromTop(10);
-    playlist.setBounds(bounds.removeFromTop(120));
-    bounds.removeFromTop(10);
-    channelRack.setBounds(bounds.removeFromTop(280));
-    bounds.removeFromTop(12);
+    bounds.removeFromTop(8);
+    auto workspaceTabs = bounds.removeFromTop(26);
+    arrangementTab.setBounds(workspaceTabs.removeFromLeft(110));
+    workspaceTabs.removeFromLeft(4);
+    pianoRollTab.setBounds(workspaceTabs.removeFromLeft(110));
+    bounds.removeFromTop(8);
 
-    if (settingsVisible)
-        deviceSelector.setBounds(bounds);
+    if (pianoRoll.isVisible())
+    {
+        pianoRoll.setBounds(bounds);
+    }
+    else
+    {
+        timeline.setBounds(bounds.removeFromTop(120));
+        bounds.removeFromTop(10);
+        playlist.setBounds(bounds.removeFromTop(120));
+        bounds.removeFromTop(10);
+        channelRack.setBounds(bounds.removeFromTop(280));
+        bounds.removeFromTop(12);
+        if (settingsVisible)
+            deviceSelector.setBounds(bounds);
+    }
 }
 
 void AudioFoundationComponent::timerCallback()
@@ -460,6 +479,7 @@ void AudioFoundationComponent::importWav()
         timeline.repaint();
         channelRack.refreshFromModel();
         playlist.refreshFromModel();
+        pianoRoll.refreshAssets();
     });
 }
 
@@ -600,6 +620,22 @@ void AudioFoundationComponent::finishExport(const engine::OfflineRenderResult& r
 void AudioFoundationComponent::publishDocument()
 {
     engine.setProject(document);
+}
+
+void AudioFoundationComponent::showWorkspace(int page)
+{
+    const bool arrangement = page == 0;
+    timeline.setVisible(arrangement);
+    playlist.setVisible(arrangement);
+    channelRack.setVisible(arrangement);
+    if (settingsVisible)
+        deviceSelector.setVisible(arrangement);
+    pianoRoll.setVisible(!arrangement);
+    const auto active = juce::Colour(0xff2a4a3a);
+    const auto idle = juce::Colour(0xff2a2a2a);
+    arrangementTab.setColour(juce::TextButton::buttonColourId, arrangement ? active : idle);
+    pianoRollTab.setColour(juce::TextButton::buttonColourId, arrangement ? idle : active);
+    resized();
 }
 
 void AudioFoundationComponent::applyTempo()
@@ -768,10 +804,12 @@ void AudioFoundationComponent::openProject()
         projectPathLabel.setText(makeLine("Project file", directory.getFullPathName()), juce::dontSendNotification);
         setPersistenceMessage("Opened");
         modeBox.setSelectedId(1, juce::dontSendNotification);
+        pianoRollEditor.resetSession();
         syncEditorsFromDocument();
         timeline.repaint();
         channelRack.refreshFromModel();
         playlist.refreshFromModel();
+        pianoRoll.refreshFromModel();
     });
 }
 
