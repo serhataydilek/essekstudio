@@ -1,6 +1,7 @@
 #pragma once
 
 #include <essekstudio/core/Pattern.h>
+#include <essekstudio/core/PianoRollSequence.h>
 #include <essekstudio/core/ProjectDocument.h>
 #include <essekstudio/core/Swing.h>
 #include <essekstudio/core/Tempo.h>
@@ -32,6 +33,7 @@ struct PatternCompileInput
     std::int64_t milliBpm {core::defaultMilliBpm};
     std::int64_t milliPercent {core::defaultMilliPercent};
     PlaybackMode mode {PlaybackMode::Pattern};
+    const core::PianoRollSequence* pianoRoll {nullptr};
 };
 
 struct CompileResult

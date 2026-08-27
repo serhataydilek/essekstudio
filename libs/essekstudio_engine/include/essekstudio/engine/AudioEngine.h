@@ -2,6 +2,7 @@
 
 #include <essekstudio/core/ProjectDocument.h>
 #include <essekstudio/core/Pattern.h>
+#include <essekstudio/core/PianoRollSequence.h>
 #include <essekstudio/core/Swing.h>
 #include <essekstudio/core/Tempo.h>
 #include <essekstudio/engine/AudioStatus.h>
@@ -64,6 +65,8 @@ public:
 
     void setPlaybackMode(PlaybackMode mode);
     [[nodiscard]] PlaybackMode playbackMode() const noexcept { return transportMode; }
+    void setPianoRollSequence(const core::PianoRollSequence& sequence);
+    [[nodiscard]] const core::PianoRollSequence& pianoRollSequence() const noexcept { return pianoRoll; }
 
     void setProject(const core::ProjectDocument& document);
     void openProject(const core::ProjectDocument& document, const std::string& projectDirectory);
@@ -137,6 +140,7 @@ private:
     std::string prepareStatus;
     std::uint64_t snapshotGeneration {1};
     PlaybackMode transportMode {PlaybackMode::Pattern};
+    core::PianoRollSequence pianoRoll;
     bool callbackRegistered {false};
 
     std::mutex prepareMutex;

@@ -266,6 +266,12 @@ void AudioEngine::setPlaybackMode(PlaybackMode mode)
     compileAndPublish();
 }
 
+void AudioEngine::setPianoRollSequence(const core::PianoRollSequence& sequence)
+{
+    pianoRoll = sequence;
+    compileAndPublish();
+}
+
 void AudioEngine::setProject(const core::ProjectDocument& document)
 {
     projectDocument = document;
@@ -278,6 +284,7 @@ void AudioEngine::openProject(const core::ProjectDocument& document, const std::
     openProjectDirectory = projectDirectory;
     projectDocument = document;
     transportMode = PlaybackMode::Pattern;
+    pianoRoll = core::PianoRollSequence {};
 
     for (const auto& asset : projectDocument.assets())
     {
@@ -348,6 +355,7 @@ void AudioEngine::compileAndPublish()
     patternInput.milliBpm = projectDocument.tempo().milliBpm();
     patternInput.milliPercent = projectDocument.swing().milliPercent();
     patternInput.mode = transportMode;
+    patternInput.pianoRoll = &pianoRoll;
 
     auto compiled = compileSnapshot(projectDocument, preparedAssets, rate, snapshotGeneration++, samplerInput, patternInput);
     if (!compiled.ok)

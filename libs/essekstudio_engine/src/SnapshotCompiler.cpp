@@ -2,6 +2,7 @@
 #include <essekstudio/core/TimelineTime.h>
 #include <essekstudio/core/ProjectDocument.h>
 #include <essekstudio/engine/PatternPlayback.h>
+#include <essekstudio/engine/PianoRollPlayback.h>
 #include <essekstudio/engine/Sampler.h>
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -394,6 +395,43 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
             preparedClip.startStep = clip.startStep;
             preparedClip.lengthSteps = clip.lengthSteps;
             arrangement.clips.push_back(preparedClip);
+        }
+    }
+    else if (pattern.mode == PlaybackMode::PianoRoll)
+    {
+        if (pattern.pianoRoll != nullptr && !pattern.pianoRoll->assetId().empty())
+        {
+            const auto& assetId = pattern.pianoRoll->assetId();
+            if (samplerIndexByAsset.find(assetId.value) == samplerIndexByAsset.end())
+            {
+                const auto* asset = document.findAsset(assetId);
+                const auto preparedIt = preparedAssets.find(assetId.value);
+                if (asset == nullptr
+                    || asset->missing
+                    || preparedIt == preparedAssets.end()
+                    || !preparedIt->second.available)
+                {
+                    warning = "Piano Roll source is silent because the asset is unavailable.";
+                }
+                else
+                {
+                    PreparedSamplerSource source;
+                    source.bufferIndex = ensureBuffer(preparedIt->second);
+                    samplerIndexByAsset.emplace(assetId.value,
+                                                static_cast<int>(result.snapshot.samplerSources.size()));
+                    result.snapshot.samplerSources.push_back(source);
+                }
+            }
+        }
+
+        if (pattern.pianoRoll != nullptr)
+        {
+            compilePreparedPianoRoll(*pattern.pianoRoll,
+                                     pattern.milliBpm,
+                                     rate,
+                                     samplerIndexByAsset,
+                                     result.snapshot.pianoRoll,
+                                     warning);
         }
     }
     else if (pattern.pattern != nullptr)

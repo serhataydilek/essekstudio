@@ -332,14 +332,16 @@ OfflineRenderResult renderProjectOffline(const core::ProjectDocument& document,
 
     auto compiled = compileSnapshot(document, preparedAssets, config.sampleRate, 1, {},
                                     PatternCompileInput {
-                                        config.mode == PlaybackMode::Song
+                                        (config.mode == PlaybackMode::Song
+                                         || config.mode == PlaybackMode::PianoRoll)
                                             ? nullptr
                                             : (config.pattern.has_value()
                                                    ? &*config.pattern
                                                    : document.selectedPattern()),
                                         config.milliBpm,
                                         config.milliPercent,
-                                        config.mode
+                                        config.mode,
+                                        config.pianoRoll.has_value() ? &*config.pianoRoll : nullptr
                                     });
     if (!compiled.ok)
     {
@@ -419,14 +421,16 @@ OfflineRenderResult exportOfflineWav(const core::ProjectDocument& document,
 
     auto compiled = compileSnapshot(frozen, prepared, config.sampleRate, 1, {},
                                     PatternCompileInput {
-                                        config.mode == PlaybackMode::Song
+                                        (config.mode == PlaybackMode::Song
+                                         || config.mode == PlaybackMode::PianoRoll)
                                             ? nullptr
                                             : (config.pattern.has_value()
                                                    ? &*config.pattern
                                                    : frozen.selectedPattern()),
                                         config.milliBpm,
                                         config.milliPercent,
-                                        config.mode
+                                        config.mode,
+                                        config.pianoRoll.has_value() ? &*config.pianoRoll : nullptr
                                     });
     if (!compiled.ok)
     {
