@@ -13,6 +13,7 @@ add_executable(essekstudio_tests
     PatternTests.cpp
     PatternPlaybackTests.cpp
     PatternPersistenceTests.cpp
+    ArrangementTests.cpp
     VelocitySwingTests.cpp
 )
 
