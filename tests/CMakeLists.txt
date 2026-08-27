@@ -15,6 +15,7 @@ add_executable(essekstudio_tests
     PatternPersistenceTests.cpp
     ArrangementTests.cpp
     VelocitySwingTests.cpp
+    PianoRollTests.cpp
 )
 
 target_link_libraries(essekstudio_tests
