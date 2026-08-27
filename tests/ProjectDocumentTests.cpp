@@ -34,6 +34,13 @@ TEST_CASE("project document owns assets clips and a default track")
 {
     essekstudio::core::ProjectDocument document;
     REQUIRE(document.tracks().size() == 1);
+    REQUIRE(document.patterns().size() == 1);
+    REQUIRE(document.patterns().front().name() == "Pattern 1");
+    REQUIRE(document.patterns().front().stepCount() == 16);
+    REQUIRE(document.patterns().front().channels().empty());
+    REQUIRE(document.selectedPatternId() == document.patterns().front().id());
+    REQUIRE(document.tempo().milliBpm() == essekstudio::core::defaultMilliBpm);
+    REQUIRE(document.swing().milliPercent() == essekstudio::core::defaultMilliPercent);
 
     essekstudio::core::AudioAsset asset;
     asset.originalFileName = "click.wav";

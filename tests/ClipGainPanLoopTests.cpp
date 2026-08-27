@@ -408,7 +408,7 @@ TEST_CASE("disabled looping ignores loop length and missing looped assets stay s
     REQUIRE(renderChannel(silent.snapshot, 0, 4, 0)[0] == Catch::Approx(0.0f));
 }
 
-TEST_CASE("schema 1 migrates to unity centre and no loop then saves as schema 2")
+TEST_CASE("schema 1 migrates to unity centre and no loop then saves as schema 3")
 {
     constexpr std::int64_t rate = 48000;
     const auto file = essekstudio::tests::writeTempWav("essek-schema1-clip", 48000.0, 1, 8,
@@ -446,14 +446,14 @@ TEST_CASE("schema 1 migrates to unity centre and no loop then saves as schema 2"
     REQUIRE(renderChannel(compiled.snapshot, 0, 1, 0)[0] == Catch::Approx(0.01f).margin(0.0005f));
 
     const auto saved = serializeProjectJson(loaded.document);
-    REQUIRE(saved.find("\"schemaVersion\": 2") != std::string::npos);
+    REQUIRE(saved.find("\"schemaVersion\": 3") != std::string::npos);
     REQUIRE(saved.find("\"gainDb\"") != std::string::npos);
 
     auto directory = juce::File::getSpecialLocation(juce::File::tempDirectory)
                          .getNonexistentChildFile("essek-schema1-migrate", ".essekstudio");
     directory.createDirectory();
     REQUIRE(saveProject(directory.getFullPathName().toStdString(), loaded.document).ok);
-    REQUIRE(directory.getChildFile("project.json").loadFileAsString().contains("\"schemaVersion\": 2"));
+    REQUIRE(directory.getChildFile("project.json").loadFileAsString().contains("\"schemaVersion\": 3"));
     directory.deleteRecursively();
     file.deleteFile();
 }
@@ -523,7 +523,7 @@ TEST_CASE("schema 2 gain pan and loop round-trip and invalid values fail transac
     REQUIRE_FALSE(parseProjectJson(
         "{ \"schemaVersion\": 2, \"id\": \"abc\", \"assets\": [], \"tracks\": [] }", {}).ok);
     REQUIRE_FALSE(parseProjectJson(
-        "{ \"schemaVersion\": 3, \"id\": \"abc\", \"assets\": [], \"tracks\": [] }", {}).ok);
+        "{ \"schemaVersion\": 4, \"id\": \"abc\", \"assets\": [], \"tracks\": [] }", {}).ok);
 
     directory.deleteRecursively();
     file.deleteFile();

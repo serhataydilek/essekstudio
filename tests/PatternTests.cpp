@@ -47,6 +47,19 @@ TEST_CASE("default pattern has a stable id, name, 16 steps, and no channels")
     REQUIRE(pattern.id() != other.id());
 }
 
+TEST_CASE("pattern names trim and reject empty or overlong values")
+{
+    Pattern pattern;
+    REQUIRE(pattern.setName("  Kick  "));
+    REQUIRE(pattern.name() == "Kick");
+    REQUIRE_FALSE(pattern.setName("   "));
+    REQUIRE(pattern.name() == "Kick");
+    REQUIRE_FALSE(pattern.setName(""));
+    REQUIRE_FALSE(pattern.setName(std::string(65, 'a')));
+    REQUIRE(pattern.setName(std::string(64, 'b')));
+    REQUIRE(pattern.name().size() == 64);
+}
+
 TEST_CASE("add channel references an asset and creates inactive steps")
 {
     const auto assetId = makeEntityId();
