@@ -65,8 +65,6 @@ public:
 
     void setPlaybackMode(PlaybackMode mode);
     [[nodiscard]] PlaybackMode playbackMode() const noexcept { return transportMode; }
-    void setPianoRollSequence(const core::PianoRollSequence& sequence);
-    [[nodiscard]] const core::PianoRollSequence& pianoRollSequence() const noexcept { return pianoRoll; }
 
     void setProject(const core::ProjectDocument& document);
     void openProject(const core::ProjectDocument& document, const std::string& projectDirectory);
@@ -140,7 +138,6 @@ private:
     std::string prepareStatus;
     std::uint64_t snapshotGeneration {1};
     PlaybackMode transportMode {PlaybackMode::Pattern};
-    core::PianoRollSequence pianoRoll;
     bool callbackRegistered {false};
 
     std::mutex prepareMutex;

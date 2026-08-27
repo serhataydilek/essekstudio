@@ -399,9 +399,12 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
     }
     else if (pattern.mode == PlaybackMode::PianoRoll)
     {
-        if (pattern.pianoRoll != nullptr && !pattern.pianoRoll->assetId().empty())
+        const auto* pianoRoll = pattern.pianoRoll != nullptr
+                                    ? pattern.pianoRoll
+                                    : document.selectedPianoRollSequence();
+        if (pianoRoll != nullptr && !pianoRoll->assetId().empty())
         {
-            const auto& assetId = pattern.pianoRoll->assetId();
+            const auto& assetId = pianoRoll->assetId();
             if (samplerIndexByAsset.find(assetId.value) == samplerIndexByAsset.end())
             {
                 const auto* asset = document.findAsset(assetId);
@@ -424,9 +427,9 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
             }
         }
 
-        if (pattern.pianoRoll != nullptr)
+        if (pianoRoll != nullptr)
         {
-            compilePreparedPianoRoll(*pattern.pianoRoll,
+            compilePreparedPianoRoll(*pianoRoll,
                                      pattern.milliBpm,
                                      rate,
                                      samplerIndexByAsset,
