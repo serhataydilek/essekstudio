@@ -115,6 +115,46 @@ bool readTicks(const juce::var& value, const char* field, std::int64_t& out, std
     return false;
 }
 
+bool readRequiredInt64(const juce::var& value, const char* field, std::int64_t& out, std::string& error)
+{
+    if (value.isVoid())
+    {
+        error = std::string("missing ") + field;
+        return false;
+    }
+    if (value.isBool() || value.isArray() || value.isObject())
+    {
+        error = std::string(field) + " must be an integer";
+        return false;
+    }
+    if (value.isString())
+    {
+        if (!parseInt64Text(toUtf8(value.toString()), out))
+        {
+            error = std::string(field) + " must be an integer";
+            return false;
+        }
+        return true;
+    }
+    if (value.isInt() || value.isInt64())
+    {
+        out = static_cast<std::int64_t>(static_cast<juce::int64>(value));
+        return true;
+    }
+    if (value.isDouble())
+    {
+        if (!exactInt64FromDouble(static_cast<double>(value), out))
+        {
+            error = std::string(field) + " must be an integer";
+            return false;
+        }
+        return true;
+    }
+
+    error = std::string(field) + " must be an integer";
+    return false;
+}
+
 bool readRequiredString(const juce::DynamicObject& object, const char* field, std::string& out, std::string& error)
 {
     if (!object.hasProperty(field))
@@ -460,6 +500,161 @@ bool parseTrack(const juce::var& value, core::AudioTrack& track, int schemaVersi
     return true;
 }
 
+bool parseStep(const juce::var& value, core::PatternStep& step, std::string& error)
+{
+    auto* object = value.getDynamicObject();
+    if (object == nullptr)
+    {
+        error = "step must be an object";
+        return false;
+    }
+
+    if (!readRequiredBool(object->getProperty("active"), "active", step.active, error))
+        return false;
+
+    int velocity = 0;
+    if (!readNonNegativeInt(object->getProperty("velocity"), "velocity", velocity, error))
+        return false;
+    if (!core::isValidStepVelocity(velocity))
+    {
+        error = "invalid velocity";
+        return false;
+    }
+    step.velocity = velocity;
+    return true;
+}
+
+bool parsePatternChannel(const juce::var& value, core::PatternChannel& channel, std::string& error)
+{
+    auto* object = value.getDynamicObject();
+    if (object == nullptr)
+    {
+        error = "channel must be an object";
+        return false;
+    }
+
+    std::string id;
+    std::string assetId;
+    if (!readRequiredString(*object, "id", id, error)
+        || !readRequiredString(*object, "assetId", assetId, error))
+    {
+        return false;
+    }
+    channel.id.value = std::move(id);
+    channel.assetId.value = std::move(assetId);
+
+    juce::var steps;
+    if (!requireArray(*object, "steps", steps, error))
+        return false;
+    if (steps.size() > core::maxPatternStepCount)
+    {
+        error = "too many steps";
+        return false;
+    }
+
+    channel.steps.clear();
+    channel.steps.reserve(static_cast<std::size_t>(steps.size()));
+    for (int i = 0; i < steps.size(); ++i)
+    {
+        core::PatternStep step;
+        if (!parseStep(steps[i], step, error))
+            return false;
+        channel.steps.push_back(step);
+    }
+    return true;
+}
+
+bool parsePattern(const juce::var& value, core::Pattern& pattern, std::string& error)
+{
+    auto* object = value.getDynamicObject();
+    if (object == nullptr)
+    {
+        error = "pattern must be an object";
+        return false;
+    }
+
+    std::string id;
+    std::string name;
+    int stepCount = 0;
+    if (!readRequiredString(*object, "id", id, error)
+        || !readRequiredString(*object, "name", name, error)
+        || !readNonNegativeInt(object->getProperty("stepCount"), "stepCount", stepCount, error))
+    {
+        return false;
+    }
+
+    juce::var channels;
+    if (!requireArray(*object, "channels", channels, error))
+        return false;
+    if (channels.size() > core::maxChannelsPerPattern)
+    {
+        error = "too many pattern channels";
+        return false;
+    }
+
+    std::vector<core::PatternChannel> parsedChannels;
+    parsedChannels.reserve(static_cast<std::size_t>(channels.size()));
+    for (int i = 0; i < channels.size(); ++i)
+    {
+        core::PatternChannel channel;
+        if (!parsePatternChannel(channels[i], channel, error))
+            return false;
+        parsedChannels.push_back(std::move(channel));
+    }
+
+    core::EntityId patternId;
+    patternId.value = std::move(id);
+    return pattern.adoptPersisted(std::move(patternId), std::move(name), stepCount, std::move(parsedChannels), error);
+}
+
+bool parseSequencer(const juce::DynamicObject& root, core::SequencerContents& sequencer, std::string& error)
+{
+    if (!root.hasProperty("sequencer"))
+    {
+        error = "missing sequencer";
+        return false;
+    }
+
+    auto* object = root.getProperty("sequencer").getDynamicObject();
+    if (object == nullptr)
+    {
+        error = "sequencer must be an object";
+        return false;
+    }
+
+    if (!readRequiredInt64(object->getProperty("tempoMilliBpm"), "tempoMilliBpm", sequencer.milliBpm, error)
+        || !readRequiredInt64(object->getProperty("swingMilliPercent"), "swingMilliPercent",
+                              sequencer.milliPercent, error))
+    {
+        return false;
+    }
+
+    std::string selected;
+    if (!readRequiredString(*object, "selectedPatternId", selected, error))
+        return false;
+    sequencer.selectedPatternId.value = std::move(selected);
+
+    juce::var patterns;
+    if (!requireArray(*object, "patterns", patterns, error))
+        return false;
+    if (patterns.size() > core::maxProjectPatterns)
+    {
+        error = "too many patterns";
+        return false;
+    }
+
+    sequencer.patterns.clear();
+    sequencer.patterns.reserve(static_cast<std::size_t>(patterns.size()));
+    for (int i = 0; i < patterns.size(); ++i)
+    {
+        core::Pattern pattern;
+        if (!parsePattern(patterns[i], pattern, error))
+            return false;
+        sequencer.patterns.push_back(std::move(pattern));
+    }
+    return true;
+}
+
 void applyMissingFlags(core::ProjectDocument& document, const std::string& projectDirectory)
 {
     for (const auto& asset : document.assets())
@@ -610,6 +805,43 @@ std::string serializeProjectJson(const core::ProjectDocument& document, const st
     }
     root->setProperty("tracks", tracks);
 
+    auto* sequencer = new juce::DynamicObject();
+    sequencer->setProperty("tempoMilliBpm", static_cast<juce::int64>(document.tempo().milliBpm()));
+    sequencer->setProperty("swingMilliPercent", static_cast<juce::int64>(document.swing().milliPercent()));
+    sequencer->setProperty("selectedPatternId", utf8(document.selectedPatternId().value));
+
+    juce::Array<juce::var> patterns;
+    for (const auto& pattern : document.patterns())
+    {
+        auto* patternObject = new juce::DynamicObject();
+        patternObject->setProperty("id", utf8(pattern.id().value));
+        patternObject->setProperty("name", utf8(pattern.name()));
+        patternObject->setProperty("stepCount", pattern.stepCount());
+
+        juce::Array<juce::var> channels;
+        for (const auto& channel : pattern.channels())
+        {
+            auto* channelObject = new juce::DynamicObject();
+            channelObject->setProperty("id", utf8(channel.id.value));
+            channelObject->setProperty("assetId", utf8(channel.assetId.value));
+
+            juce::Array<juce::var> steps;
+            for (const auto& step : channel.steps)
+            {
+                auto* stepObject = new juce::DynamicObject();
+                stepObject->setProperty("active", step.active);
+                stepObject->setProperty("velocity", step.velocity);
+                steps.add(juce::var(stepObject));
+            }
+            channelObject->setProperty("steps", steps);
+            channels.add(juce::var(channelObject));
+        }
+        patternObject->setProperty("channels", channels);
+        patterns.add(juce::var(patternObject));
+    }
+    sequencer->setProperty("patterns", patterns);
+    root->setProperty("sequencer", juce::var(sequencer));
+
     return toUtf8(juce::JSON::toString(juce::var(root), false));
 }
 
@@ -667,6 +899,11 @@ ProjectIoResult parseProjectJson(const std::string& jsonText, const std::string&
             return result;
         contents.tracks.push_back(std::move(track));
     }
+
+    if (schemaVersion < 3)
+        contents.sequencer = core::makeDefaultSequencerContents();
+    else if (!parseSequencer(*root, contents.sequencer, result.error))
+        return result;
 
     if (!result.document.replaceValidated(std::move(contents), result.error))
         return result;

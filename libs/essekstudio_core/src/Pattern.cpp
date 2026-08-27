@@ -1,6 +1,9 @@
 #include <essekstudio/core/Pattern.h>
+#include <essekstudio/core/ProjectDocument.h>
 
 #include <algorithm>
+#include <cctype>
+#include <utility>
 
 namespace essekstudio::core {
 
@@ -23,14 +26,104 @@ float stepVelocityToGain(int velocity) noexcept
     return static_cast<float>(velocity) / static_cast<float>(defaultStepVelocity);
 }
 
+std::string trimPatternName(std::string name)
+{
+    auto isSpace = [](unsigned char ch) { return std::isspace(ch) != 0; };
+    while (!name.empty() && isSpace(static_cast<unsigned char>(name.front())))
+        name.erase(name.begin());
+    while (!name.empty() && isSpace(static_cast<unsigned char>(name.back())))
+        name.pop_back();
+    return name;
+}
+
+bool isValidPatternName(std::string_view name) noexcept
+{
+    return !name.empty() && name.size() <= static_cast<std::size_t>(maxPatternNameBytes);
+}
+
 Pattern::Pattern()
     : patternId(makeEntityId())
 {
 }
 
-void Pattern::setName(std::string name)
+bool Pattern::setName(std::string name)
 {
+    name = trimPatternName(std::move(name));
+    if (!isValidPatternName(name))
+        return false;
     patternName = std::move(name);
+    return true;
+}
+
+bool Pattern::adoptPersisted(EntityId id,
+                             std::string name,
+                             int stepCount,
+                             std::vector<PatternChannel> channels,
+                             std::string& error)
+{
+    if (id.empty())
+    {
+        error = "empty pattern id";
+        return false;
+    }
+
+    name = trimPatternName(std::move(name));
+    if (!isValidPatternName(name))
+    {
+        error = "invalid pattern name";
+        return false;
+    }
+    if (!isValidPatternStepCount(stepCount))
+    {
+        error = "invalid stepCount";
+        return false;
+    }
+    if (static_cast<int>(channels.size()) > maxChannelsPerPattern)
+    {
+        error = "too many pattern channels";
+        return false;
+    }
+
+    for (const auto& channel : channels)
+    {
+        if (channel.id.empty())
+        {
+            error = "empty channel id";
+            return false;
+        }
+        if (channel.assetId.empty())
+        {
+            error = "empty channel assetId";
+            return false;
+        }
+        if (static_cast<int>(channel.steps.size()) != stepCount)
+        {
+            error = "channel step count mismatch";
+            return false;
+        }
+        for (const auto& step : channel.steps)
+        {
+            if (!isValidStepVelocity(step.velocity))
+            {
+                error = "invalid velocity";
+                return false;
+            }
+        }
+    }
+
+    patternId = std::move(id);
+    patternName = std::move(name);
+    stepCountValue = stepCount;
+    channelList = std::move(channels);
+    error.clear();
+    return true;
+}
+
+void Pattern::assignFreshIdentities()
+{
+    patternId = makeEntityId();
+    for (auto& channel : channelList)
+        channel.id = makeEntityId();
 }
 
 bool Pattern::isValidStepIndex(int stepIndex) const noexcept
@@ -72,6 +165,8 @@ int Pattern::indexOfChannel(const EntityId& channelId) const noexcept
 EntityId Pattern::addChannel(const EntityId& assetId)
 {
     if (assetId.empty())
+        return {};
+    if (static_cast<int>(channelList.size()) >= maxChannelsPerPattern)
         return {};
 
     PatternChannel channel;

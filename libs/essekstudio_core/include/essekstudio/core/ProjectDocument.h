@@ -1,6 +1,9 @@
 #pragma once
 
 #include <essekstudio/core/EntityId.h>
+#include <essekstudio/core/Pattern.h>
+#include <essekstudio/core/Swing.h>
+#include <essekstudio/core/Tempo.h>
 #include <essekstudio/core/TimelineTime.h>
 
 #include <cstdint>
@@ -10,7 +13,7 @@
 namespace essekstudio::core {
 
 inline constexpr int minimumProjectSchemaVersion = 1;
-inline constexpr int currentProjectSchemaVersion = 2;
+inline constexpr int currentProjectSchemaVersion = 3;
 inline constexpr const char* projectFileName = "project.json";
 inline constexpr const char* projectDirectoryExtension = ".essekstudio";
 inline constexpr const char* projectTempFileName = "project.json.tmp";
@@ -52,18 +55,28 @@ struct AudioTrack
     std::vector<AudioClip> clips;
 };
 
+struct SequencerContents
+{
+    std::int64_t milliBpm {defaultMilliBpm};
+    std::int64_t milliPercent {defaultMilliPercent};
+    EntityId selectedPatternId;
+    std::vector<Pattern> patterns;
+};
+
 struct ProjectContents
 {
     EntityId id;
     std::string name;
     std::vector<AudioAsset> assets;
     std::vector<AudioTrack> tracks;
+    SequencerContents sequencer;
 };
 
 [[nodiscard]] bool isValidClipGainDb(double gainDb) noexcept;
 [[nodiscard]] bool isValidClipPan(double pan) noexcept;
 [[nodiscard]] float clipGainDbToLinear(double gainDb) noexcept;
 void clipBalanceMultipliers(float linearGain, float pan, float& left, float& right) noexcept;
+[[nodiscard]] SequencerContents makeDefaultSequencerContents();
 [[nodiscard]] std::string validateProjectContents(const ProjectContents& contents);
 
 class ProjectDocument
@@ -78,6 +91,27 @@ public:
     [[nodiscard]] AudioTrack& primaryTrack();
     [[nodiscard]] const AudioTrack& primaryTrack() const;
     [[nodiscard]] ProjectContents contents() const;
+
+    [[nodiscard]] const Tempo& tempo() const noexcept { return tempoValue; }
+    [[nodiscard]] const Swing& swing() const noexcept { return swingValue; }
+    [[nodiscard]] const EntityId& selectedPatternId() const noexcept { return selectedId; }
+    [[nodiscard]] const std::vector<Pattern>& patterns() const noexcept { return patternList; }
+    [[nodiscard]] Pattern* selectedPattern() noexcept;
+    [[nodiscard]] const Pattern* selectedPattern() const noexcept;
+    [[nodiscard]] Pattern* findPattern(const EntityId& patternId) noexcept;
+    [[nodiscard]] const Pattern* findPattern(const EntityId& patternId) const noexcept;
+    [[nodiscard]] int indexOfPattern(const EntityId& patternId) const noexcept;
+
+    bool setMilliBpm(std::int64_t milliBpm) noexcept;
+    bool setBpm(double bpm) noexcept;
+    bool setMilliPercent(std::int64_t milliPercent) noexcept;
+    bool setSwingPercent(double percent) noexcept;
+
+    EntityId createPattern();
+    bool selectPattern(const EntityId& patternId);
+    bool renamePattern(const EntityId& patternId, std::string name);
+    EntityId duplicatePattern(const EntityId& patternId);
+    bool removePattern(const EntityId& patternId);
 
     AudioAsset& addAsset(AudioAsset asset);
     AudioClip& addClip(AudioClip clip);
@@ -102,10 +136,19 @@ public:
     bool replaceValidated(ProjectContents nextContents, std::string& error);
 
 private:
+    [[nodiscard]] std::string unusedPatternName() const;
+    [[nodiscard]] std::string unusedDuplicateName(const std::string& sourceName) const;
+    [[nodiscard]] bool nameInUse(const std::string& name) const;
+    void applySequencer(SequencerContents sequencer);
+
     EntityId projectId;
     std::string projectName {"Untitled"};
     std::vector<AudioAsset> assetList;
     std::vector<AudioTrack> trackList;
+    Tempo tempoValue;
+    Swing swingValue;
+    EntityId selectedId;
+    std::vector<Pattern> patternList;
 };
 
 struct ProjectExtentResult

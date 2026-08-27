@@ -73,6 +73,17 @@ void clipBalanceMultipliers(float linearGain, float pan, float& left, float& rig
     right = linearGain * (1.0f + pan);
 }
 
+SequencerContents makeDefaultSequencerContents()
+{
+    SequencerContents sequencer;
+    Pattern pattern;
+    sequencer.selectedPatternId = pattern.id();
+    sequencer.patterns.push_back(std::move(pattern));
+    sequencer.milliBpm = defaultMilliBpm;
+    sequencer.milliPercent = defaultMilliPercent;
+    return sequencer;
+}
+
 std::string validateProjectContents(const ProjectContents& contents)
 {
     if (contents.id.empty())
@@ -143,6 +154,53 @@ std::string validateProjectContents(const ProjectContents& contents)
         }
     }
 
+    if (contents.sequencer.patterns.empty())
+        return "project must contain at least one pattern";
+    if (static_cast<int>(contents.sequencer.patterns.size()) > maxProjectPatterns)
+        return "too many patterns";
+    if (!isValidMilliBpm(contents.sequencer.milliBpm))
+        return "invalid tempo";
+    if (!isValidMilliPercent(contents.sequencer.milliPercent))
+        return "invalid swing";
+    if (contents.sequencer.selectedPatternId.empty())
+        return "missing selectedPatternId";
+
+    std::unordered_set<std::string> patternIds;
+    std::unordered_set<std::string> channelIds;
+    bool selectedFound = false;
+    for (const auto& pattern : contents.sequencer.patterns)
+    {
+        std::string error;
+        if (!insertUniqueId(patternIds, pattern.id(), "pattern", error))
+            return error;
+        if (!isValidPatternName(pattern.name()))
+            return "invalid pattern name";
+        if (!isValidPatternStepCount(pattern.stepCount()))
+            return "invalid stepCount";
+        if (static_cast<int>(pattern.channels().size()) > maxChannelsPerPattern)
+            return "too many pattern channels";
+        if (pattern.id() == contents.sequencer.selectedPatternId)
+            selectedFound = true;
+
+        for (const auto& channel : pattern.channels())
+        {
+            if (!insertUniqueId(channelIds, channel.id, "channel", error))
+                return error;
+            if (channel.assetId.empty())
+                return "empty channel assetId";
+            if (static_cast<int>(channel.steps.size()) != pattern.stepCount())
+                return "channel step count mismatch";
+            for (const auto& step : channel.steps)
+            {
+                if (!isValidStepVelocity(step.velocity))
+                    return "invalid velocity";
+            }
+        }
+    }
+
+    if (!selectedFound)
+        return "selectedPatternId does not refer to a pattern";
+
     return {};
 }
 
@@ -153,6 +211,7 @@ ProjectDocument::ProjectDocument()
     track.id = makeEntityId();
     track.name = "Audio 1";
     trackList.push_back(std::move(track));
+    applySequencer(makeDefaultSequencerContents());
 }
 
 AudioTrack& ProjectDocument::primaryTrack()
@@ -167,7 +226,12 @@ const AudioTrack& ProjectDocument::primaryTrack() const
 
 ProjectContents ProjectDocument::contents() const
 {
-    return ProjectContents {projectId, projectName, assetList, trackList};
+    SequencerContents sequencer;
+    sequencer.milliBpm = tempoValue.milliBpm();
+    sequencer.milliPercent = swingValue.milliPercent();
+    sequencer.selectedPatternId = selectedId;
+    sequencer.patterns = patternList;
+    return ProjectContents {projectId, projectName, assetList, trackList, std::move(sequencer)};
 }
 
 AudioAsset& ProjectDocument::addAsset(AudioAsset asset)
@@ -376,6 +440,188 @@ bool ProjectDocument::replaceValidated(ProjectContents nextContents, std::string
     projectName = std::move(nextContents.name);
     assetList = std::move(nextContents.assets);
     trackList = std::move(nextContents.tracks);
+    applySequencer(std::move(nextContents.sequencer));
+    return true;
+}
+
+void ProjectDocument::applySequencer(SequencerContents sequencer)
+{
+    tempoValue.setMilliBpm(sequencer.milliBpm);
+    swingValue.setMilliPercent(sequencer.milliPercent);
+    selectedId = std::move(sequencer.selectedPatternId);
+    patternList = std::move(sequencer.patterns);
+}
+
+Pattern* ProjectDocument::findPattern(const EntityId& patternId) noexcept
+{
+    if (patternId.empty())
+        return nullptr;
+    for (auto& pattern : patternList)
+    {
+        if (pattern.id() == patternId)
+            return &pattern;
+    }
+    return nullptr;
+}
+
+const Pattern* ProjectDocument::findPattern(const EntityId& patternId) const noexcept
+{
+    return const_cast<ProjectDocument*>(this)->findPattern(patternId);
+}
+
+int ProjectDocument::indexOfPattern(const EntityId& patternId) const noexcept
+{
+    if (patternId.empty())
+        return -1;
+    for (int i = 0; i < static_cast<int>(patternList.size()); ++i)
+    {
+        if (patternList[static_cast<std::size_t>(i)].id() == patternId)
+            return i;
+    }
+    return -1;
+}
+
+Pattern* ProjectDocument::selectedPattern() noexcept
+{
+    auto* selected = findPattern(selectedId);
+    if (selected != nullptr)
+        return selected;
+    return patternList.empty() ? nullptr : &patternList.front();
+}
+
+const Pattern* ProjectDocument::selectedPattern() const noexcept
+{
+    return const_cast<ProjectDocument*>(this)->selectedPattern();
+}
+
+bool ProjectDocument::setMilliBpm(std::int64_t milliBpm) noexcept
+{
+    return tempoValue.setMilliBpm(milliBpm);
+}
+
+bool ProjectDocument::setBpm(double bpm) noexcept
+{
+    return tempoValue.setBpm(bpm);
+}
+
+bool ProjectDocument::setMilliPercent(std::int64_t milliPercent) noexcept
+{
+    return swingValue.setMilliPercent(milliPercent);
+}
+
+bool ProjectDocument::setSwingPercent(double percent) noexcept
+{
+    return swingValue.setPercent(percent);
+}
+
+bool ProjectDocument::nameInUse(const std::string& name) const
+{
+    for (const auto& pattern : patternList)
+    {
+        if (pattern.name() == name)
+            return true;
+    }
+    return false;
+}
+
+std::string ProjectDocument::unusedPatternName() const
+{
+    for (int n = 1; n < 100000; ++n)
+    {
+        auto name = std::string("Pattern ") + std::to_string(n);
+        if (name.size() > static_cast<std::size_t>(maxPatternNameBytes))
+            break;
+        if (!nameInUse(name))
+            return name;
+    }
+    return {};
+}
+
+std::string ProjectDocument::unusedDuplicateName(const std::string& sourceName) const
+{
+    const auto base = sourceName + " Copy";
+    if (base.size() <= static_cast<std::size_t>(maxPatternNameBytes) && !nameInUse(base))
+        return base;
+
+    for (int n = 2; n < 100000; ++n)
+    {
+        auto name = base + " " + std::to_string(n);
+        if (name.size() > static_cast<std::size_t>(maxPatternNameBytes))
+            break;
+        if (!nameInUse(name))
+            return name;
+    }
+
+    return unusedPatternName();
+}
+
+EntityId ProjectDocument::createPattern()
+{
+    if (static_cast<int>(patternList.size()) >= maxProjectPatterns)
+        return {};
+
+    const auto name = unusedPatternName();
+    if (name.empty())
+        return {};
+
+    Pattern pattern;
+    if (!pattern.setName(name))
+        return {};
+    selectedId = pattern.id();
+    patternList.push_back(std::move(pattern));
+    return selectedId;
+}
+
+bool ProjectDocument::selectPattern(const EntityId& patternId)
+{
+    if (findPattern(patternId) == nullptr)
+        return false;
+    selectedId = patternId;
+    return true;
+}
+
+bool ProjectDocument::renamePattern(const EntityId& patternId, std::string name)
+{
+    auto* pattern = findPattern(patternId);
+    if (pattern == nullptr)
+        return false;
+    return pattern->setName(std::move(name));
+}
+
+EntityId ProjectDocument::duplicatePattern(const EntityId& patternId)
+{
+    const auto* source = findPattern(patternId);
+    if (source == nullptr || static_cast<int>(patternList.size()) >= maxProjectPatterns)
+        return {};
+
+    const auto name = unusedDuplicateName(source->name());
+    if (name.empty())
+        return {};
+
+    Pattern copy = *source;
+    copy.assignFreshIdentities();
+    if (!copy.setName(name))
+        return {};
+    selectedId = copy.id();
+    patternList.push_back(std::move(copy));
+    return selectedId;
+}
+
+bool ProjectDocument::removePattern(const EntityId& patternId)
+{
+    const auto index = indexOfPattern(patternId);
+    if (index < 0 || patternList.size() <= 1)
+        return false;
+
+    const bool wasSelected = patternId == selectedId;
+    patternList.erase(patternList.begin() + index);
+    if (!wasSelected)
+        return true;
+
+    if (index < static_cast<int>(patternList.size()))
+        selectedId = patternList[static_cast<std::size_t>(index)].id();
+    else
+        selectedId = patternList.back().id();
     return true;
 }
 

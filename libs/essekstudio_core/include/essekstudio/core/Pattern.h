@@ -1,12 +1,14 @@
 #pragma once
 
 #include <essekstudio/core/EntityId.h>
-#include <essekstudio/core/ProjectDocument.h>
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace essekstudio::core {
+
+class ProjectDocument;
 
 inline constexpr int defaultPatternStepCount = 16;
 inline constexpr int minPatternStepCount = 1;
@@ -14,10 +16,15 @@ inline constexpr int maxPatternStepCount = 64;
 inline constexpr int minStepVelocity = 1;
 inline constexpr int maxStepVelocity = 127;
 inline constexpr int defaultStepVelocity = 127;
+inline constexpr int maxPatternNameBytes = 64;
+inline constexpr int maxProjectPatterns = 128;
+inline constexpr int maxChannelsPerPattern = 64;
 
 [[nodiscard]] bool isValidPatternStepCount(int stepCount) noexcept;
 [[nodiscard]] bool isValidStepVelocity(int velocity) noexcept;
 [[nodiscard]] float stepVelocityToGain(int velocity) noexcept;
+[[nodiscard]] std::string trimPatternName(std::string name);
+[[nodiscard]] bool isValidPatternName(std::string_view name) noexcept;
 
 struct PatternStep
 {
@@ -50,8 +57,8 @@ struct ChannelRackRowView
     std::vector<int> velocities;
 };
 
-// Session-only pattern. Not project schema. Channel order is vector order.
-// Step indexes are [0, stepCount). Identity is EntityId, not the vector index.
+// Project Pattern. Identity is EntityId, not the display name or vector index.
+// Channel order is vector order. Step indexes are [0, stepCount).
 class Pattern
 {
 public:
@@ -62,7 +69,8 @@ public:
     [[nodiscard]] int stepCount() const noexcept { return stepCountValue; }
     [[nodiscard]] const std::vector<PatternChannel>& channels() const noexcept { return channelList; }
 
-    void setName(std::string name);
+    // Trims whitespace. Empty or over-long names are rejected; state is unchanged.
+    bool setName(std::string name);
 
     // Empty assetId is rejected. Duplicate assets are allowed as distinct channels.
     EntityId addChannel(const EntityId& assetId);
@@ -83,6 +91,14 @@ public:
     [[nodiscard]] PatternChannel* findChannel(const EntityId& channelId) noexcept;
     [[nodiscard]] const PatternChannel* findChannel(const EntityId& channelId) const noexcept;
     [[nodiscard]] int indexOfChannel(const EntityId& channelId) const noexcept;
+
+    // Load/duplicate helpers. Reject malformed persisted channel/step state.
+    bool adoptPersisted(EntityId id,
+                        std::string name,
+                        int stepCount,
+                        std::vector<PatternChannel> channels,
+                        std::string& error);
+    void assignFreshIdentities();
 
 private:
     [[nodiscard]] bool isValidStepIndex(int stepIndex) const noexcept;
