@@ -325,14 +325,13 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
     result.snapshot.samplerSources = std::move(samplerSources);
     result.snapshot.samplerTriggers = std::move(samplerTriggers);
 
-    if (pattern.pattern != nullptr)
+    auto addPatternChannelSources = [&](const core::Pattern& compiledPattern)
     {
-        std::unordered_map<std::string, int> patternSources = samplerIndexByAsset;
-        for (const auto& channel : pattern.pattern->channels())
+        for (const auto& channel : compiledPattern.channels())
         {
             if (channel.assetId.empty())
                 continue;
-            if (patternSources.find(channel.assetId.value) != patternSources.end())
+            if (samplerIndexByAsset.find(channel.assetId.value) != samplerIndexByAsset.end())
                 continue;
 
             const auto* asset = document.findAsset(channel.assetId);
@@ -348,15 +347,63 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
 
             PreparedSamplerSource source;
             source.bufferIndex = ensureBuffer(preparedIt->second);
-            patternSources.emplace(channel.assetId.value, static_cast<int>(result.snapshot.samplerSources.size()));
+            samplerIndexByAsset.emplace(channel.assetId.value,
+                                        static_cast<int>(result.snapshot.samplerSources.size()));
             result.snapshot.samplerSources.push_back(source);
         }
+    };
 
+    if (pattern.mode == PlaybackMode::Song)
+    {
+        auto& arrangement = result.snapshot.arrangement;
+        arrangement.milliBpm = pattern.milliBpm;
+        arrangement.milliPercent = pattern.milliPercent;
+        arrangement.sampleRate = rate;
+
+        // Keep every Pattern channel source so a live clip remove/move cannot
+        // drop PCM that already-started voices still need.
+        for (const auto& projectPattern : document.patterns())
+            addPatternChannelSources(projectPattern);
+
+        std::unordered_map<std::string, int> patternIndexById;
+        for (const auto& clip : document.patternClips())
+        {
+            const auto* referenced = document.findPattern(clip.patternId);
+            if (referenced == nullptr)
+                continue;
+
+            auto indexIt = patternIndexById.find(clip.patternId.value);
+            if (indexIt == patternIndexById.end())
+            {
+                PreparedPattern prepared;
+                compilePreparedPattern(*referenced,
+                                       pattern.milliBpm,
+                                       pattern.milliPercent,
+                                       rate,
+                                       samplerIndexByAsset,
+                                       prepared,
+                                       warning);
+                const auto index = static_cast<int>(arrangement.patterns.size());
+                arrangement.patterns.push_back(std::move(prepared));
+                indexIt = patternIndexById.emplace(clip.patternId.value, index).first;
+            }
+
+            PreparedArrangementClip preparedClip;
+            preparedClip.orderIndex = static_cast<int>(arrangement.clips.size());
+            preparedClip.patternIndex = indexIt->second;
+            preparedClip.startStep = clip.startStep;
+            preparedClip.lengthSteps = clip.lengthSteps;
+            arrangement.clips.push_back(preparedClip);
+        }
+    }
+    else if (pattern.pattern != nullptr)
+    {
+        addPatternChannelSources(*pattern.pattern);
         compilePreparedPattern(*pattern.pattern,
                                pattern.milliBpm,
                                pattern.milliPercent,
                                rate,
-                               patternSources,
+                               samplerIndexByAsset,
                                result.snapshot.preparedPattern,
                                warning);
     }

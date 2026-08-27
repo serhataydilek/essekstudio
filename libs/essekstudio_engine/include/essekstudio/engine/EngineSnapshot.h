@@ -5,6 +5,12 @@
 
 namespace essekstudio::engine {
 
+enum class PlaybackMode
+{
+    Pattern,
+    Song
+};
+
 struct PreparedBuffer
 {
     int channelCount {0};
@@ -55,6 +61,25 @@ struct PreparedPattern
     std::vector<PreparedPatternEvent> events;
 };
 
+// One playlist Pattern clip. Repetitions are derived at mix time; this is not
+// expanded into per-cycle events.
+struct PreparedArrangementClip
+{
+    int orderIndex {0};
+    int patternIndex {0};
+    std::int64_t startStep {0};
+    std::int64_t lengthSteps {0};
+};
+
+struct PreparedArrangement
+{
+    std::int64_t milliBpm {0};
+    std::int64_t milliPercent {0};
+    std::int64_t sampleRate {0};
+    std::vector<PreparedPattern> patterns;
+    std::vector<PreparedArrangementClip> clips;
+};
+
 struct EngineSnapshot
 {
     std::uint64_t generation {0};
@@ -64,6 +89,7 @@ struct EngineSnapshot
     std::vector<PreparedSamplerSource> samplerSources;
     std::vector<PreparedSamplerTrigger> samplerTriggers;
     PreparedPattern preparedPattern;
+    PreparedArrangement arrangement;
 };
 
 [[nodiscard]] inline const float* snapshotChannel(const PreparedBuffer& buffer, int channel) noexcept

@@ -260,6 +260,12 @@ bool AudioEngine::setSwingPercent(double percent)
     return true;
 }
 
+void AudioEngine::setPlaybackMode(PlaybackMode mode)
+{
+    transportMode = mode;
+    compileAndPublish();
+}
+
 void AudioEngine::setProject(const core::ProjectDocument& document)
 {
     projectDocument = document;
@@ -271,6 +277,7 @@ void AudioEngine::openProject(const core::ProjectDocument& document, const std::
     preparedAssets.clear();
     openProjectDirectory = projectDirectory;
     projectDocument = document;
+    transportMode = PlaybackMode::Pattern;
 
     for (const auto& asset : projectDocument.assets())
     {
@@ -340,6 +347,7 @@ void AudioEngine::compileAndPublish()
     patternInput.pattern = projectDocument.selectedPattern();
     patternInput.milliBpm = projectDocument.tempo().milliBpm();
     patternInput.milliPercent = projectDocument.swing().milliPercent();
+    patternInput.mode = transportMode;
 
     auto compiled = compileSnapshot(projectDocument, preparedAssets, rate, snapshotGeneration++, samplerInput, patternInput);
     if (!compiled.ok)

@@ -332,11 +332,14 @@ OfflineRenderResult renderProjectOffline(const core::ProjectDocument& document,
 
     auto compiled = compileSnapshot(document, preparedAssets, config.sampleRate, 1, {},
                                     PatternCompileInput {
-                                        config.pattern.has_value()
-                                            ? &*config.pattern
-                                            : document.selectedPattern(),
+                                        config.mode == PlaybackMode::Song
+                                            ? nullptr
+                                            : (config.pattern.has_value()
+                                                   ? &*config.pattern
+                                                   : document.selectedPattern()),
                                         config.milliBpm,
-                                        config.milliPercent
+                                        config.milliPercent,
+                                        config.mode
                                     });
     if (!compiled.ok)
     {
@@ -416,11 +419,14 @@ OfflineRenderResult exportOfflineWav(const core::ProjectDocument& document,
 
     auto compiled = compileSnapshot(frozen, prepared, config.sampleRate, 1, {},
                                     PatternCompileInput {
-                                        config.pattern.has_value()
-                                            ? &*config.pattern
-                                            : frozen.selectedPattern(),
+                                        config.mode == PlaybackMode::Song
+                                            ? nullptr
+                                            : (config.pattern.has_value()
+                                                   ? &*config.pattern
+                                                   : frozen.selectedPattern()),
                                         config.milliBpm,
-                                        config.milliPercent
+                                        config.milliPercent,
+                                        config.mode
                                     });
     if (!compiled.ok)
     {

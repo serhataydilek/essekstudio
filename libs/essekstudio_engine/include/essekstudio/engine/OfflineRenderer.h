@@ -40,6 +40,7 @@ struct OfflineRenderConfig
     std::optional<core::Pattern> pattern;
     std::int64_t milliBpm {core::defaultMilliBpm};
     std::int64_t milliPercent {core::defaultMilliPercent};
+    PlaybackMode mode {PlaybackMode::Pattern};
 };
 
 struct OfflineRenderBuffers

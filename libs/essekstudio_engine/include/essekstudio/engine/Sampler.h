@@ -51,12 +51,16 @@ private:
     void drainLiveTriggers(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept;
     void reconstructLateVoices(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept;
     void reconstructLatePatternVoices(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept;
+    void reconstructLateArrangementVoices(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept;
     void fireScheduledTriggers(const EngineSnapshot& snapshot,
                                std::int64_t blockStart,
                                std::int64_t blockEnd) noexcept;
     void firePatternEvents(const EngineSnapshot& snapshot,
                            std::int64_t blockStart,
                            std::int64_t blockEnd) noexcept;
+    void fireArrangementEvents(const EngineSnapshot& snapshot,
+                               std::int64_t blockStart,
+                               std::int64_t blockEnd) noexcept;
     void startVoice(const EngineSnapshot& snapshot,
                     int sourceIndex,
                     std::int64_t startSample,

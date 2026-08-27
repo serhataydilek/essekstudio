@@ -143,6 +143,75 @@ void forEachPatternEventInRange(const EngineSnapshot& snapshot,
     }
 }
 
+void forEachArrangementEventInRange(const EngineSnapshot& snapshot,
+                                    std::int64_t rangeStart,
+                                    std::int64_t rangeEnd,
+                                    bool requireStartInRange,
+                                    const auto& visitor) noexcept
+{
+    const auto& arrangement = snapshot.arrangement;
+    if (arrangement.clips.empty()
+        || arrangement.sampleRate <= 0
+        || !core::isValidMilliBpm(arrangement.milliBpm)
+        || rangeEnd <= rangeStart)
+        return;
+
+    const auto milliPercent = core::isValidMilliPercent(arrangement.milliPercent)
+                                  ? arrangement.milliPercent
+                                  : core::defaultMilliPercent;
+    const auto lookbackStart = rangeStart < 0 ? 0 : rangeStart;
+    const auto firstFloor = core::patternStepFloor(lookbackStart, arrangement.sampleRate, arrangement.milliBpm);
+    const auto lastSample = rangeEnd > 0 ? rangeEnd - 1 : 0;
+    const auto lastFloor = core::patternStepFloor(lastSample, arrangement.sampleRate, arrangement.milliBpm);
+
+    std::int64_t startG = firstFloor > 0 ? firstFloor - 1 : 0;
+    std::int64_t endG = lastFloor;
+    if (endG < std::numeric_limits<std::int64_t>::max() - 2)
+        endG += 2;
+
+    for (std::int64_t songStep = startG; songStep <= endG; ++songStep)
+    {
+        const auto sample = core::sampleForPatternStep(songStep,
+                                                       arrangement.sampleRate,
+                                                       arrangement.milliBpm,
+                                                       milliPercent);
+        if (requireStartInRange)
+        {
+            if (sample < rangeStart || sample >= rangeEnd)
+                continue;
+        }
+        else if (sample >= rangeEnd)
+        {
+            continue;
+        }
+
+        for (const auto& clip : arrangement.clips)
+        {
+            if (songStep < clip.startStep || clip.lengthSteps < 1)
+                continue;
+            if (clip.lengthSteps > std::numeric_limits<std::int64_t>::max() - clip.startStep)
+                continue;
+            const auto clipEnd = clip.startStep + clip.lengthSteps;
+            if (songStep >= clipEnd)
+                continue;
+            if (clip.patternIndex < 0 || clip.patternIndex >= static_cast<int>(arrangement.patterns.size()))
+                continue;
+
+            const auto& pattern = arrangement.patterns[static_cast<std::size_t>(clip.patternIndex)];
+            if (pattern.stepCount <= 0)
+                continue;
+
+            const auto localStep = (songStep - clip.startStep) % static_cast<std::int64_t>(pattern.stepCount);
+            for (const auto& event : pattern.events)
+            {
+                if (event.stepIndex != static_cast<int>(localStep))
+                    continue;
+                visitor(event, sample);
+            }
+        }
+    }
+}
+
 } // namespace
 
 void SamplerEngine::requestLiveTrigger(int sourceIndex) noexcept
@@ -301,6 +370,37 @@ void SamplerEngine::reconstructLatePatternVoices(const EngineSnapshot& snapshot,
                                });
 }
 
+void SamplerEngine::reconstructLateArrangementVoices(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept
+{
+    std::int64_t maxFrames = 0;
+    for (const auto& pattern : snapshot.arrangement.patterns)
+    {
+        for (const auto& event : pattern.events)
+        {
+            const auto* buffer = sourceBuffer(snapshot, event.sourceIndex);
+            if (buffer != nullptr && buffer->frameCount > maxFrames)
+                maxFrames = buffer->frameCount;
+        }
+    }
+    if (maxFrames <= 0)
+        return;
+
+    const auto earliest = blockStart > maxFrames ? blockStart - maxFrames : 0;
+    forEachArrangementEventInRange(snapshot, earliest, blockStart, false,
+                                   [&](const PreparedPatternEvent& event, std::int64_t sample) noexcept
+                                   {
+                                       if (sample >= blockStart)
+                                           return;
+                                       const auto* buffer = sourceBuffer(snapshot, event.sourceIndex);
+                                       if (buffer == nullptr || buffer->frameCount <= 0)
+                                           return;
+                                       const auto elapsed = blockStart - sample;
+                                       if (elapsed <= 0 || elapsed >= buffer->frameCount)
+                                           return;
+                                       startVoice(snapshot, event.sourceIndex, sample, elapsed, event.gain);
+                                   });
+}
+
 void SamplerEngine::fireScheduledTriggers(const EngineSnapshot& snapshot,
                                           std::int64_t blockStart,
                                           std::int64_t blockEnd) noexcept
@@ -325,6 +425,17 @@ void SamplerEngine::firePatternEvents(const EngineSnapshot& snapshot,
                                {
                                    startVoice(snapshot, event.sourceIndex, sample, 0, event.gain);
                                });
+}
+
+void SamplerEngine::fireArrangementEvents(const EngineSnapshot& snapshot,
+                                          std::int64_t blockStart,
+                                          std::int64_t blockEnd) noexcept
+{
+    forEachArrangementEventInRange(snapshot, blockStart, blockEnd, true,
+                                   [&](const PreparedPatternEvent& event, std::int64_t sample) noexcept
+                                   {
+                                       startVoice(snapshot, event.sourceIndex, sample, 0, event.gain);
+                                   });
 }
 
 void SamplerEngine::mixVoices(const EngineSnapshot& snapshot,
@@ -385,9 +496,10 @@ void SamplerEngine::mix(const EngineSnapshot& snapshot,
         return;
 
     // Reset only on a position discontinuity. A new snapshot generation (pattern
-    // selection, velocity/swing, or tempo republish) keeps already-started voices
-    // and does not reconstruct past events from the newly published Pattern.
-    // Future triggers come from the snapshot that is active for this block.
+    // selection, arrangement edit, velocity/swing, tempo, or Pattern/Song mode)
+    // keeps already-started voices and does not reconstruct past events from the
+    // newly published snapshot. Future triggers come from the snapshot that is
+    // active for this block.
     const bool seek = !hasPosition || nextSample != blockStart;
     if (seek)
     {
@@ -396,6 +508,7 @@ void SamplerEngine::mix(const EngineSnapshot& snapshot,
         activeCount = 0;
         reconstructLateVoices(snapshot, blockStart);
         reconstructLatePatternVoices(snapshot, blockStart);
+        reconstructLateArrangementVoices(snapshot, blockStart);
         hasPosition = true;
     }
 
@@ -404,6 +517,7 @@ void SamplerEngine::mix(const EngineSnapshot& snapshot,
     const auto blockEnd = blockStart + static_cast<std::int64_t>(sampleCount);
     fireScheduledTriggers(snapshot, blockStart, blockEnd);
     firePatternEvents(snapshot, blockStart, blockEnd);
+    fireArrangementEvents(snapshot, blockStart, blockEnd);
     mixVoices(snapshot, blockStart, sampleCount, channels, channelCount);
 
     nextSample = blockEnd;

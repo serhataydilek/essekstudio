@@ -8,6 +8,7 @@
 #include <essekstudio/engine/EngineSnapshot.h>
 #include <essekstudio/engine/PreparedAsset.h>
 #include <essekstudio/engine/Sampler.h>
+#include <essekstudio/engine/SnapshotCompiler.h>
 #include <essekstudio/engine/SnapshotMailbox.h>
 #include <essekstudio/engine/TestToneRenderer.h>
 #include <essekstudio/engine/TransportClock.h>
@@ -60,6 +61,9 @@ public:
     [[nodiscard]] const core::Pattern& pattern() const noexcept;
     [[nodiscard]] const core::Tempo& tempo() const noexcept { return projectDocument.tempo(); }
     [[nodiscard]] const core::Swing& swing() const noexcept { return projectDocument.swing(); }
+
+    void setPlaybackMode(PlaybackMode mode);
+    [[nodiscard]] PlaybackMode playbackMode() const noexcept { return transportMode; }
 
     void setProject(const core::ProjectDocument& document);
     void openProject(const core::ProjectDocument& document, const std::string& projectDirectory);
@@ -132,6 +136,7 @@ private:
     std::string compileWarning;
     std::string prepareStatus;
     std::uint64_t snapshotGeneration {1};
+    PlaybackMode transportMode {PlaybackMode::Pattern};
     bool callbackRegistered {false};
 
     std::mutex prepareMutex;
