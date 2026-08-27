@@ -384,8 +384,10 @@ void SamplerEngine::mix(const EngineSnapshot& snapshot,
     if (channels == nullptr || sampleCount <= 0 || channelCount <= 0 || blockStart < 0)
         return;
 
-    // Reset only on a position discontinuity. A new snapshot generation (pattern/tempo
-    // republish) keeps already-started voices; future events use the new schedule.
+    // Reset only on a position discontinuity. A new snapshot generation (pattern
+    // selection, velocity/swing, or tempo republish) keeps already-started voices
+    // and does not reconstruct past events from the newly published Pattern.
+    // Future triggers come from the snapshot that is active for this block.
     const bool seek = !hasPosition || nextSample != blockStart;
     if (seek)
     {

@@ -215,13 +215,22 @@ void AudioEngine::triggerSamplerNow() noexcept
 
 void AudioEngine::setPattern(const core::Pattern& pattern)
 {
-    sessionPattern = pattern;
+    if (auto* selected = projectDocument.selectedPattern())
+        *selected = pattern;
     compileAndPublish();
+}
+
+const core::Pattern& AudioEngine::pattern() const noexcept
+{
+    if (const auto* selected = projectDocument.selectedPattern())
+        return *selected;
+    static const core::Pattern empty;
+    return empty;
 }
 
 bool AudioEngine::setMilliBpm(std::int64_t milliBpm)
 {
-    if (!sessionTempo.setMilliBpm(milliBpm))
+    if (!projectDocument.setMilliBpm(milliBpm))
         return false;
     compileAndPublish();
     return true;
@@ -229,7 +238,7 @@ bool AudioEngine::setMilliBpm(std::int64_t milliBpm)
 
 bool AudioEngine::setBpm(double bpm)
 {
-    if (!sessionTempo.setBpm(bpm))
+    if (!projectDocument.setBpm(bpm))
         return false;
     compileAndPublish();
     return true;
@@ -237,7 +246,7 @@ bool AudioEngine::setBpm(double bpm)
 
 bool AudioEngine::setMilliPercent(std::int64_t milliPercent)
 {
-    if (!sessionSwing.setMilliPercent(milliPercent))
+    if (!projectDocument.setMilliPercent(milliPercent))
         return false;
     compileAndPublish();
     return true;
@@ -245,7 +254,7 @@ bool AudioEngine::setMilliPercent(std::int64_t milliPercent)
 
 bool AudioEngine::setSwingPercent(double percent)
 {
-    if (!sessionSwing.setPercent(percent))
+    if (!projectDocument.setSwingPercent(percent))
         return false;
     compileAndPublish();
     return true;
@@ -328,9 +337,9 @@ void AudioEngine::compileAndPublish()
     }
 
     PatternCompileInput patternInput;
-    patternInput.pattern = &sessionPattern;
-    patternInput.milliBpm = sessionTempo.milliBpm();
-    patternInput.milliPercent = sessionSwing.milliPercent();
+    patternInput.pattern = projectDocument.selectedPattern();
+    patternInput.milliBpm = projectDocument.tempo().milliBpm();
+    patternInput.milliPercent = projectDocument.swing().milliPercent();
 
     auto compiled = compileSnapshot(projectDocument, preparedAssets, rate, snapshotGeneration++, samplerInput, patternInput);
     if (!compiled.ok)

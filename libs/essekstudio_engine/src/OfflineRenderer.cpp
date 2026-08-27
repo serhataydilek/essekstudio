@@ -332,7 +332,9 @@ OfflineRenderResult renderProjectOffline(const core::ProjectDocument& document,
 
     auto compiled = compileSnapshot(document, preparedAssets, config.sampleRate, 1, {},
                                     PatternCompileInput {
-                                        config.pattern.has_value() ? &*config.pattern : nullptr,
+                                        config.pattern.has_value()
+                                            ? &*config.pattern
+                                            : document.selectedPattern(),
                                         config.milliBpm,
                                         config.milliPercent
                                     });
@@ -414,7 +416,9 @@ OfflineRenderResult exportOfflineWav(const core::ProjectDocument& document,
 
     auto compiled = compileSnapshot(frozen, prepared, config.sampleRate, 1, {},
                                     PatternCompileInput {
-                                        config.pattern.has_value() ? &*config.pattern : nullptr,
+                                        config.pattern.has_value()
+                                            ? &*config.pattern
+                                            : frozen.selectedPattern(),
                                         config.milliBpm,
                                         config.milliPercent
                                     });

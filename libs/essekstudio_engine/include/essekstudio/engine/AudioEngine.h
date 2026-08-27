@@ -57,9 +57,9 @@ public:
     bool setMilliBpm(std::int64_t milliBpm);
     bool setSwingPercent(double percent);
     bool setMilliPercent(std::int64_t milliPercent);
-    [[nodiscard]] const core::Pattern& pattern() const noexcept { return sessionPattern; }
-    [[nodiscard]] const core::Tempo& tempo() const noexcept { return sessionTempo; }
-    [[nodiscard]] const core::Swing& swing() const noexcept { return sessionSwing; }
+    [[nodiscard]] const core::Pattern& pattern() const noexcept;
+    [[nodiscard]] const core::Tempo& tempo() const noexcept { return projectDocument.tempo(); }
+    [[nodiscard]] const core::Swing& swing() const noexcept { return projectDocument.swing(); }
 
     void setProject(const core::ProjectDocument& document);
     void openProject(const core::ProjectDocument& document, const std::string& projectDirectory);
@@ -114,9 +114,6 @@ private:
     SamplerEngine sampler;
     SnapshotMailbox mailbox;
     core::ProjectDocument projectDocument;
-    core::Pattern sessionPattern;
-    core::Tempo sessionTempo;
-    core::Swing sessionSwing;
     std::string openProjectDirectory;
     std::unordered_map<std::string, PreparedAsset> preparedAssets;
     AssetPreparedCallback assetPreparedCallback;
