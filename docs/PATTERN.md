@@ -2,7 +2,7 @@
 
 Phase 3B added a pattern / channel-rack domain model and a minimal editor. Phase 3C turns that `Pattern` into deterministic, sample-accurate repeating sampler playback. Phase 3D adds per-step velocity and global swing. Phase 3E persists the sequencer in **schema 3** and supports multiple Patterns; only the selected Pattern plays. Phase 3F adds persistent playlist Pattern clips and Song-mode arrangement in **schema 4**.
 
-Schema is **4**. Schema 1, 2, and 3 still load. Opening a legacy file does not rewrite it; an explicit save writes schema 4.
+Schema is **5**. Schema 1, 2, 3, and 4 still load. Opening a legacy file does not rewrite it; an explicit save writes schema 5.
 
 ## Pattern (Phase 3B)
 
@@ -281,7 +281,7 @@ PlaybackMode is session state (default Pattern) and is not written to `project.j
 
 - **Pattern:** selected Pattern loops exactly as Phase 3E. Playlist clips produce no sampler events. Piano Roll notes produce no sampler events. Existing audio clips are unchanged.
 - **Song:** selected Pattern does not auto-repeat. Playlist Pattern clips generate arranged events. Piano Roll notes produce no sampler events. Existing audio clips remain on their tick/sample path. Manual Trigger Sample is unchanged.
-- **Piano Roll:** Pattern auto-loop and playlist Pattern arrangement are disabled. The session `PianoRollSequence` plays once from transport origin. Existing audio clips remain on their established clip-mix path. Manual Trigger Sample is unchanged.
+- **Piano Roll:** Pattern auto-loop and playlist Pattern arrangement are disabled. The selected project `PianoRollSequence` plays once from transport origin. Existing audio clips remain on their established clip-mix path. Manual Trigger Sample is unchanged.
 
 The three modes are never mixed in one snapshot. Mode changes publish a new snapshot at a normal block boundary; already-running voices continue; past events of the newly activated mode are not reconstructed.
 
@@ -289,4 +289,4 @@ Audio-clip timeline coordinates remain ticks/samples. Pattern-clip display x/wid
 
 Not in the Pattern/playlist domain: automation lanes, MIDI clips, tempo or swing automation, time-signature changes, per-clip transpose/velocity/swing/probability, clip fades, clip automation, pattern chaining/scene launching, audio warping, microtiming, or ratchets.
 
-Phase 4A/4B added a session-only Piano Roll note model that is **not** converted to or from Pattern steps; see `docs/PIANO_ROLL.md`.
+Phase 4C persists a Piano Roll sequence collection that is **not** converted to or from Pattern steps; see `docs/PIANO_ROLL.md`.

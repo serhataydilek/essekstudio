@@ -1,10 +1,10 @@
-# Piano Roll note model and pitched playback (Phase 4A / 4B)
+# Piano Roll note model, pitched playback, and persistence (Phase 4A / 4B / 4C)
 
-Phase 4A introduced a JUCE-independent pitched-note sequence and a dedicated Piano Roll workspace. Phase 4B compiles that session sequence into deterministic, sample-accurate pitched sampler playback.
+Phase 4A introduced a JUCE-independent pitched-note sequence and a dedicated Piano Roll workspace. Phase 4B compiles that sequence into deterministic, sample-accurate pitched sampler playback. Phase 4C promotes sequences from session-only editor state into **project-owned** musical data under **schema 5**.
 
-Schema remains **4**. The sequence, root pitch, and PlaybackMode are session-only: they are not written to `project.json`. Opening a project or reconstructing the session clears notes and root, and resets PlaybackMode to Pattern.
+The current write format is **schemaVersion 5**. Schema 1, 2, 3, and 4 still load. Opening a legacy file does not rewrite it; an explicit save writes schema 5. PlaybackMode remains session-only (default Pattern). Opening a project still starts in Pattern mode.
 
-Pattern steps and Piano Roll notes remain separate domains. There is no conversion in either direction.
+Pattern steps and Piano Roll notes remain separate domains. There is no conversion in either direction. Playlist Piano Roll / note clips belong to Phase 4D and are not implemented.
 
 ## Musical tick domain
 
@@ -46,7 +46,7 @@ with `denom = 960 * milliBpm`. Invalid or overflowing inputs return `0`. Tick `0
 
 Every note-on and note-off is derived from an **absolute** tick position. Durations are never a running sum of rounded step lengths. Distant ticks therefore cannot accumulate timing error.
 
-**Pattern Swing is not applied to Piano Roll notes in Phase 4B.** Swing remains a Phase 3 Pattern sixteenth-grid overlay. Piano Roll timing is always straight 960-PPQ.
+**Pattern Swing is not applied to Piano Roll notes.** Swing remains a Phase 3 Pattern sixteenth-grid overlay. Piano Roll timing is always straight 960-PPQ.
 
 Known identity at 48000 Hz / 120.000 BPM:
 
@@ -59,7 +59,7 @@ Known identity at 48000 Hz / 120.000 BPM:
 
 Fractional cases (44100 Hz / 120 BPM, 48000 Hz / 123.456 BPM) are compared against an independent absolute `floor(x + 0.5)` reference, including distant ticks such as 960, 96000, and 960000.
 
-`musicalTickToTimelineTicks` converts a musical end through 48000 Hz samples then `samplesToTicks` so WAV export range can cover the session sequence. That helper is not the audio-callback clock.
+`musicalTickToTimelineTicks` converts a musical end through 48000 Hz samples then `samplesToTicks` so WAV export range can cover the selected sequence. That helper is not the audio-callback clock.
 
 ## Note interval mapping
 
@@ -94,12 +94,12 @@ Compiled note count is bounded by `maxNotesPerSequence` (**65536**). Excess note
 
 `essekstudio_core::PianoRollNote`:
 
-- `id` — stable `EntityId` from `makeEntityId()`
+- `id` — stable `EntityId` from `makeEntityId()`; unique **project-wide** (same policy as ChannelId)
 - `startTick` — musical start, `>= 0`
 - `lengthTicks` — duration, `>= 1`
 - `pitch` — integer 0..127
 - `velocity` — integer 1..127 (same range as Pattern steps; default 127)
-- `insertionOrder` — stable tie-break for equal start/pitch
+- `insertionOrder` — runtime tie-break for equal start/pitch; **not persisted** (storage vector order is insertion order)
 
 Two otherwise identical notes remain separate entities. Same-pitch overlap is legal and produces independent voices.
 
@@ -107,21 +107,21 @@ Pitch 60 displays as **C4**. Display strings (`midiPitchName`) are derived only.
 
 ## Sequence and root pitch
 
-`essekstudio_core::PianoRollSequence` is JUCE-free session state:
+`essekstudio_core::PianoRollSequence` is JUCE-free project state owned by `ProjectDocument`:
 
-- stable sequence `id`
-- display name (default `Piano Roll`)
+- stable sequence `id` (identity; not name or vector index)
+- display name (standalone default `Piano Roll`; project default `Piano Roll 1`)
 - `assetId` — project imported-audio `EntityId`, or empty
-- `rootPitch` — integer 0..127, default **60** (C4 = original source speed)
+- `rootPitch` — integer 0..127, default **60** (C4 = original source speed); each sequence owns its own root
 - ordered `notes[]` (insertion-order storage, max 65536)
 
-`setRootPitch` rejects values outside 0..127 and leaves the sequence unchanged. Root is not persisted. It is not a stored note-name string.
+`setRootPitch` rejects values outside 0..127 and leaves the sequence unchanged. Root is persisted per sequence. It is not a stored note-name string.
 
 The sequence does not store a filesystem path, `PreparedBuffer`, `sourceIndex`, PCM, or a decoder. A missing/unresolved asset keeps the same `assetId`. Notes then produce no prepared playback events. Editing still works with an unresolved source. The compiler does not rebind to another asset.
 
 `endTick()` is the maximum `startTick + lengthTicks` (or 0 if empty). It is used only for export range, not as a loop length.
 
-`PianoRollEditor` owns one `PianoRollSequence`. Snap and selection are editor state, not musical authority. `resetSession` replaces the sequence (new id, empty notes, default root 60, cleared asset and selection). Opening a project calls this.
+`PianoRollEditor` is a projection. When bound to `ProjectDocument`, `sequence()` is `document.selectedPianoRollSequence()`. Snap and selected-note inspector are editor/session state and are not persisted. Opening a project calls `resetEditorState()` (clears selected note) and does **not** wipe project sequences.
 
 ## Ordering
 
@@ -133,6 +133,8 @@ The sequence does not store a filesystem path, `PreparedBuffer`, `sourceIndex`, 
 
 Prepared note-ons that quantize to the same engine sample keep that canonical order, then `sourceIndex` if needed. EntityId lexical order is not musical order.
 
+On schema-5 load, notes are restored in stored vector order and `insertionOrder` is assigned `0..n-1`. That is enough to reproduce equal-start/equal-pitch enumeration after reload. `insertionOrder` is not a JSON field.
+
 ## Prepared playback
 
 `compilePreparedPianoRoll` runs on the control/compile thread from:
@@ -141,7 +143,7 @@ Prepared note-ons that quantize to the same engine sample keep that canonical or
 - project Tempo (milli-BPM)
 - render sample rate
 - prepared sampler source index map
-- session root pitch
+- sequence root pitch
 
 into an immutable `PreparedPianoRoll` on `EngineSnapshot`:
 
@@ -224,7 +226,7 @@ Session `PlaybackMode` is Pattern / Song / **Piano Roll**. Default on launch and
 
 - **Pattern:** selected Pattern loops as in Phase 3E. Playlist Pattern clips do not fire. Piano Roll notes do not fire.
 - **Song:** playlist Pattern clips fire. Selected Pattern does not auto-loop. Piano Roll notes do not fire.
-- **Piano Roll:** Pattern auto-loop and playlist Pattern arrangement are disabled. The current session sequence plays once from transport sample 0 = MusicalTick 0. After the last note, Piano Roll contributes silence. There is **no** automatic Piano Roll loop.
+- **Piano Roll:** Pattern auto-loop and playlist Pattern arrangement are disabled. The **selected** persistent sequence plays once from transport sample 0 = MusicalTick 0. Other sequences in the project do not sound merely because they exist. After the last note, Piano Roll contributes silence. There is **no** automatic Piano Roll loop.
 
 Existing ordinary audio clips keep their established clip-mix behaviour. The three sequencers are never compiled into one snapshot together.
 
@@ -234,11 +236,12 @@ Transport remains the only clock. Editor scroll and workspace tabs are not playb
 
 Piano Roll edits run on the UI/control thread, rebuild `PreparedPianoRoll`, and publish through the existing snapshot mailbox at a normal block boundary.
 
-Live snapshot generation change (not a transport jump):
+Live snapshot generation change (not a transport jump), including selected-sequence switch:
 
-- already-started voices keep captured `phaseIncrement`, `gain`, and `noteOffSample`
-- future note-ons use the new sequence
-- a newly added note whose note-on is already in the past does **not** retro-fire
+- already-started voices keep captured `phaseIncrement`, `gain`, `noteOffSample`, and source
+- future note-ons use the newly selected sequence
+- a newly selected sequence's notes whose note-on is already in the past do **not** retro-fire
+- sequence switch is not seek reconstruction
 - moved/deleted notes do not kill or retune already-running voices
 
 Transport discontinuity / seek **does** reconstruct:
@@ -249,33 +252,84 @@ if `noteOnSample < targetSample < noteOffSample` and the computed source phase s
 
 The audio callback may inspect immutable `PreparedPianoRoll`, perform fixed-point phase arithmetic, linear interpolation, bounded voice mix, and sample-position compares.
 
-It must not call `exp2`/`pow`, allocate, grow vectors, decode, access `PianoRollSequence`, inspect JUCE widgets, parse project state, perform file I/O, wait on mutexes, or create prepared note data.
+It must not call `exp2`/`pow`, allocate, grow vectors, decode, access `PianoRollSequence`, walk the sequence collection, inspect `selectedPianoRollSequenceId`, inspect `ProjectDocument`, inspect JUCE widgets, parse project JSON, perform file I/O, wait on mutexes, or create prepared note data.
 
-Realtime-style block rendering and `OfflineRenderer` share the same tick mapping, prepared notes, phase increment, interpolation, voice lifetime, and gain. Given identical sequence, source, root, Tempo, sample rate, origin, and duration, outputs are equivalent. Block size does not change output.
+Control-side compile resolves `document.selectedPianoRollSequence()` into `PreparedPianoRoll`. Persistence does not add a second playback engine.
 
-WAV export uses the current session PlaybackMode. In Piano Roll mode the export range also covers `endTick()` converted to timeline ticks.
+Realtime-style block rendering and `OfflineRenderer` share the same tick mapping, prepared notes, phase increment, interpolation, voice lifetime, and gain. Given identical sequence, source, root, Tempo, sample rate, origin, and duration, outputs are equivalent. Block size does not change output. Save/reload of that musical state reproduces equivalent pitched audio.
+
+WAV export uses the current session PlaybackMode. In Piano Roll mode the export range also covers the selected sequence `endTick()` converted to timeline ticks.
 
 ## Piano Roll workspace
 
 Workspace tabs remain **Arrangement** | **Piano Roll**. Shared chrome keeps Import WAV, Save/Open, Export WAV, clip gain/pan/loop, transport, BPM, Swing%, test tone, Trigger Sample, and device diagnostics.
 
-Phase 4B adds only:
+Phase 4B added:
 
 - compact transport mode selector: **Pattern / Song / Piano Roll**
 - compact Root control on the Piano Roll toolbar (0..127 plus derived name, e.g. `60` / `C4`)
 
-The grid, piano-key strip, snap, note rectangles, and dark DAW presentation are unchanged. Mode switching is explicit; entering the Piano Roll workspace does not silently change PlaybackMode.
+Phase 4C adds compact sequence management on the Piano Roll toolbar: selector, New, Duplicate, Rename, Delete. Source and Root remain per selected sequence. Delete is disabled when only one sequence exists. Switching sequence refreshes notes, Source, Root, and clears a selected note that does not belong to the new sequence.
+
+The grid, piano-key strip, snap, note rectangles, and dark DAW presentation remain primary. Sequence management is not a settings form. Mode switching is explicit; entering the Piano Roll workspace does not silently change PlaybackMode.
+
+## Project ownership (Phase 4C)
+
+`ProjectDocument` owns:
+
+```
+pianoRoll
+  selectedSequenceId
+  sequences[]  // ordered, 1..128
+```
+
+A project always contains at least one sequence. New schema-5 projects (and in-memory migrations of schema 1/2/3/4) contain exactly one default sequence:
+
+- name `Piano Roll 1`
+- unique valid sequence ID
+- empty `assetId`
+- root pitch 60
+- zero notes
+- `selectedSequenceId` pointing at it
+
+UI widgets are not authoritative storage. Note add/remove/move/resize/velocity, source, and root mutate the selected project sequence and are included on Save.
+
+## Sequence management
+
+Domain operations on `ProjectDocument`:
+
+| Operation | Behaviour |
+| --- | --- |
+| `createPianoRollSequence()` | Unique sequence ID; smallest unused `Piano Roll N` name; root 60; no source; no notes; appended; becomes selected. Deleted names may be reused (`Piano Roll 2` after deleting that name). |
+| `selectPianoRollSequence(id)` | Persists `selectedSequenceId`. Invalid ID fails and keeps the previous selection. |
+| `renamePianoRollSequence(id, name)` | Trim leading/trailing whitespace; reject empty; max 64 UTF-8 bytes (same as Pattern names). Duplicate names are allowed; identity is sequence ID. |
+| `duplicatePianoRollSequence(id)` | Copies assetId, root, musical note values, and storage order. New sequence ID and new note IDs. Name `X Copy`, then `X Copy 2`, `X Copy 3`. Becomes selected. Sounds equivalent until edited independently. |
+| `removePianoRollSequence(id)` | Fails if it is the last sequence. Non-selected delete keeps selection. Selected delete uses Pattern policy: same index if a later sequence exists, otherwise the new last sequence. |
 
 ## Persistence
 
-Schema stays **4**. `serializeProjectJson` does not emit Piano Roll fields, root pitch, PlaybackMode, prepared phase increments, or derived sample positions. Schema 1/2/3/4 migrations are unchanged.
-
-## Phase 4C boundary (not implemented)
+Newly saved projects write schemaVersion **5**. Musical fields only:
 
 ```
-validated pitched Piano Roll playback
-  + persistent note sequence / note clip identity
-  → schema-backed Piano Roll clips
+pianoRoll.selectedSequenceId
+sequences[].id, name, assetId, rootPitch
+notes[].id, startTick, lengthTicks, pitch, velocity
 ```
 
-Not in Phase 4B: Piano Roll persistence, playlist note clips, MIDI devices, MIDI file I/O, pitch bend, MIDI CC, aftertouch, sustain, sample looping, time stretching, formant correction, per-note pan or automation, note probability, arbitrary tuning, tempo/swing automation, time-signature editing, or schema 5.
+Notes are serialized in storage/insertion order. Tick values are JSON integers. IDs, root, pitch, and velocity round-trip exactly.
+
+Do not serialize `insertionOrder`, `noteOnSample`, `noteOffSample`, `sourceIndex`, `PreparedPianoRoll`, 32.32 phase, voice state, PlaybackMode, selected note, snap, scroll, zoom, or workspace tab.
+
+Schema 4 (and 1/2/3 after their existing migrations) has no Piano Roll object. Load injects the default empty sequence in memory. Pattern steps, Pattern clips, and audio clips are not converted into notes. Opening the file does not rewrite it.
+
+Malformed schema-5 Piano Roll data is rejected without repairing IDs: zero/too many sequences, duplicate sequence or note IDs, dangling/missing `selectedSequenceId`, invalid name/root, too many notes, negative start, length < 1, overflowing end, pitch outside 0..127, velocity outside 1..127, wrong JSON types. A valid stored `assetId` that no longer resolves is not malformed.
+
+## Phase 4D boundary (not implemented)
+
+```
+persistent PianoRollSequence collection
+  + timeline placement by sequence ID
+  → persistent Piano Roll / note clips in Song arrangement
+```
+
+Not in Phase 4C: playlist note clips, Song-mode note arrangement, automatic Piano Roll looping, MIDI devices, MIDI file I/O, pitch bend, MIDI CC, aftertouch, sustain, sample looping, time stretching, formant correction, per-note pan or automation, note probability, arbitrary tuning, tempo/swing automation, time-signature editing, or schema 6.

@@ -106,4 +106,14 @@ Session root pitch defaults to 60 (C4). Ratio is `2^((P-R)/12)`, prepared once a
 
 `SamplerEngine` voices gain `gated` / `pitched` / `noteOffSample` / `sourcePhaseQ32` / `phaseIncrementQ32`. Pattern and Trigger Sample one-shots stay ungated unity-rate natural-end voices on the same 32-voice pool. Same-pitch overlaps are independent voices. Live snapshot edits capture pitch/gain/note-off; they do not retro-fire. Transport seek reconstructs sounding notes at `elapsed * increment` and skips naturally exhausted sources.
 
-PlaybackMode extends to Pattern / Song / Piano Roll (session-only, default Pattern). The three sequencers are mutually exclusive. Piano Roll mode plays the finite session sequence once from transport origin; it does not loop. Schema remains 4. Prepared phase increments and sample positions are not persisted.
+PlaybackMode extends to Pattern / Song / Piano Roll (session-only, default Pattern). The three sequencers are mutually exclusive. Piano Roll mode plays the finite selected sequence once from transport origin; it does not loop. Prepared phase increments and sample positions are not persisted. Phase 4C persists the musical sequence (ADR-022).
+
+## ADR-022: Schema 5 persistent Piano Roll sequence collection
+
+Newly saved projects write schemaVersion 5. `ProjectDocument` owns `pianoRoll.selectedSequenceId` and an ordered `sequences` vector of `PianoRollSequence` (`id`, `name`, `assetId`, `rootPitch`, notes). A project always has 1..128 sequences. Note IDs are unique project-wide. Sequence IDs are unique project-wide. Names are labels (trim, reject empty, max 64 UTF-8 bytes; duplicates allowed). Storage vector order is insertion order and is enough to reconstruct `notesInMusicalOrder` after load; `insertionOrder` is not serialized.
+
+Schema 4 (and 1/2/3 after existing migrations) loads one default sequence (`Piano Roll 1`, root 60, no source, zero notes). Opening a legacy file does not rewrite disk; an explicit save writes schema 5. Pattern steps, Pattern clips, and audio clips are not converted into notes.
+
+Create uses the smallest unused `Piano Roll N`. Duplicate copies musical content with new sequence and note IDs (`X Copy` / `X Copy N`) and becomes selected. The last sequence cannot be deleted. Selected-sequence deletion uses the same index-or-previous-last policy as Patterns.
+
+Compile in Piano Roll mode uses only `selectedPianoRollSequence()`. Live sequence switch is a snapshot generation change, not a seek: captured voices continue; past note-ons of the newly selected sequence do not retro-fire. PlaybackMode, selected note, snap, scroll, and zoom remain session-only. Playlist Piano Roll clips are Phase 4D.

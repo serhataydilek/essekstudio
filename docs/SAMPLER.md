@@ -42,7 +42,7 @@ clear → `mixPreparedClips` → `SamplerEngine::mix` → transport advance → 
 
 Offline export uses the same clip mixer and sampler mixer with a private snapshot and a `SamplerEngine` that lives for the job. Test tone stays live-only. Realtime-style block rendering and `renderOfflineToBuffers` match for identical snapshots.
 
-Sampler schedule state is **not** project data. Musical sequencer and playlist state (Patterns, Tempo, Swing, selectedPatternId, Pattern clips) is schema **4**. Prepared event sample positions, phase increments, PlaybackMode, Piano Roll notes, and root pitch are never persisted.
+Sampler schedule state is **not** project data. Musical sequencer, playlist, and Piano Roll sequence state (Patterns, Tempo, Swing, selectedPatternId, Pattern clips, selectedPianoRollSequenceId, sequences, notes, per-sequence root) is schema **5**. Prepared event sample positions, phase increments, and PlaybackMode are never persisted.
 
 ## Phase 3B / 3C / 3D / 3E / 3F
 
@@ -50,4 +50,4 @@ Phase 3B stores Patterns and steps. Phase 3C compiles `enumerateActiveSteps` plu
 
 The Phase 3A live `requestLiveTrigger` queue is **not** the sequencer path. It remains a development one-shot at the next mixed block start, always at unity gain.
 
-Phase 4A/4B Piano Roll notes are session-only editor state compiled into `PreparedPianoRoll` only in Piano Roll playback mode. They are not Pattern events and are not Song arrangement events. See `docs/PIANO_ROLL.md`.
+Phase 4C Piano Roll notes are project-owned sequence state compiled into `PreparedPianoRoll` only in Piano Roll playback mode, from the selected sequence. They are not Pattern events and are not Song arrangement events. See `docs/PIANO_ROLL.md`.
