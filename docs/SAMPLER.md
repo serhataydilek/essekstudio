@@ -40,10 +40,10 @@ clear → `mixPreparedClips` → `SamplerEngine::mix` → transport advance → 
 
 Offline export uses the same clip mixer and sampler mixer with a private snapshot and a `SamplerEngine` that lives for the job. Test tone stays live-only. Realtime-style block rendering and `renderOfflineToBuffers` match for identical snapshots.
 
-Sampler schedule state is **not** project data. Musical sequencer state (Patterns, Tempo, Swing, selectedPatternId) is schema **3**. Prepared event sample positions are never persisted.
+Sampler schedule state is **not** project data. Musical sequencer and playlist state (Patterns, Tempo, Swing, selectedPatternId, Pattern clips) is schema **4**. Prepared event sample positions and PlaybackMode are never persisted.
 
-## Phase 3B / 3C / 3D / 3E
+## Phase 3B / 3C / 3D / 3E / 3F
 
-Phase 3B stores Patterns and steps. Phase 3C compiles `enumerateActiveSteps` plus Tempo into a one-cycle `PreparedPattern` on the snapshot. Phase 3D adds compiled per-event gain from step velocity and milli-percent swing. Phase 3E persists the Pattern collection in the project and compiles **only the selected Pattern**. `SamplerEngine` schedules repeating cycles from transport sample 0 using the four-argument `sampleForPatternStep` and starts one-shots with the event’s captured gain. Playlist Pattern clips are not implemented.
+Phase 3B stores Patterns and steps. Phase 3C compiles `enumerateActiveSteps` plus Tempo into a one-cycle `PreparedPattern` on the snapshot. Phase 3D adds compiled per-event gain from step velocity and milli-percent swing. Phase 3E persists the Pattern collection in the project and compiles **only the selected Pattern** in Pattern mode. Phase 3F adds `PreparedArrangement`: unique referenced Patterns compiled once, bounded playlist clip descriptors, and Song-mode scheduling from absolute song ordinals. Repetitions are not pre-expanded. `SamplerEngine` starts one-shots with the event’s captured gain. Clip end does not mute tails.
 
 The Phase 3A live `requestLiveTrigger` queue is **not** the sequencer path. It remains a development one-shot at the next mixed block start, always at unity gain.

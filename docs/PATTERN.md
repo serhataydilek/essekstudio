@@ -1,8 +1,8 @@
 # Channel rack, step pattern, and sample-accurate playback
 
-Phase 3B added a pattern / channel-rack domain model and a minimal editor. Phase 3C turns that `Pattern` into deterministic, sample-accurate repeating sampler playback. Phase 3D adds per-step velocity and global swing. Phase 3E persists the sequencer in **schema 3** and supports multiple Patterns; only the selected Pattern plays.
+Phase 3B added a pattern / channel-rack domain model and a minimal editor. Phase 3C turns that `Pattern` into deterministic, sample-accurate repeating sampler playback. Phase 3D adds per-step velocity and global swing. Phase 3E persists the sequencer in **schema 3** and supports multiple Patterns; only the selected Pattern plays. Phase 3F adds persistent playlist Pattern clips and Song-mode arrangement in **schema 4**.
 
-Schema is **3**. Schema 1 and 2 still load. Opening a legacy file does not rewrite it; an explicit save writes schema 3.
+Schema is **4**. Schema 1, 2, and 3 still load. Opening a legacy file does not rewrite it; an explicit save writes schema 4.
 
 ## Pattern (Phase 3B)
 
@@ -247,10 +247,47 @@ Only the selected Pattern is compiled into `PreparedPattern`. The callback never
 
 ## UI
 
-A BPM text field sits on the transport row (default 120, range 20–300). A Swing% field sits beside it (default 50, range 50–75). The Channel Rack has a Pattern selector plus New / Duplicate / Rename / Delete. Delete is disabled when only one Pattern exists. Clicking a rack step toggles active/inactive and selects that step. A compact Vel editor (1–127) edits the selected step through `Pattern::setStepVelocity`. Widgets remain projections of `ProjectDocument`. Edits call `AudioEngine::setProject`, which compiles the selected Pattern.
+A BPM text field sits on the transport row (default 120, range 20–300). A Swing% field sits beside it (default 50, range 50–75). A Pattern/Song mode box sits beside Swing. The Channel Rack has a Pattern selector plus New / Duplicate / Rename / Delete. Delete is disabled when only one Pattern exists or when playlist clips still reference the selected Pattern. Clicking a rack step toggles active/inactive and selects that step. A compact Vel editor (1–127) edits the selected step through `Pattern::setStepVelocity`. The playlist lane shows Pattern clips by resolved Pattern name; Add Pattern Clip uses the selected Pattern with default length `stepCount` and an explicit Start Step field. Apply writes start/length; Delete Clip removes only that placement. Widgets remain projections of `ProjectDocument`. Edits call `AudioEngine::setProject`, which compiles according to the current PlaybackMode.
 
-## Phase 3F boundaries
+## Playlist Pattern clips (Phase 3F)
 
-Not in Phase 3E: playlist Pattern clips, arrangement, simultaneous/arranged Patterns, Pattern scenes, song mode, Pattern chaining, probability, microtiming, ratchets, MIDI, automation, tempo or swing automation, per-Pattern tempo/swing, or time-signature editing.
+`essekstudio_core::PatternClip` is a JUCE-free reference plus placement:
 
-Phase 3F is intended to place persistent Patterns onto the timeline as Pattern clips so arranged song playback can follow.
+- `id` — stable clip EntityId (not vector index, not PatternId, not a pixel coordinate)
+- `patternId` — referenced Pattern; the clip does not copy steps or channels
+- `startStep` / `lengthSteps` — absolute song sixteenths; interval `[startStep, startStep + lengthSteps)`
+
+`ProjectDocument` owns the ordered `patternClips` vector (max 2048). `addPatternClip` requires an existing PatternId, validates placement, generates a unique clip id, and appends. `movePatternClip` changes start only. `resizePatternClip` changes length only. `removePatternClip` deletes that placement only.
+
+Pattern content phase is clip-relative: for global song step `G` in the clip, `localStep = (G - startStep) % pattern.stepCount`. Swing phase is **not** clip-relative: `sampleForPatternStep(G, sampleRate, Tempo, Swing)` uses the global ordinal `G`. A clip that starts on an odd song step therefore places local step 0 on the odd (swung) grid. Clip and Pattern-repeat boundaries do not reset swing.
+
+Partial repeats are allowed. The half-open end excludes `startStep + lengthSteps`. Clip end stops future triggers and does not mute already-started sampler tails.
+
+Overlapping clips all fire, including two clips that reference the same PatternId at the same location (two arrangement instances). Same-sample order is:
+
+1. engine sample
+2. persistent playlist clip order
+3. Pattern channel order
+4. local step index
+5. `sourceIndex`
+
+Repetitions are **not** pre-expanded into `PreparedPatternEvent` or `SamplerTriggerSpec` lists. `PreparedArrangement` stores unique compiled Patterns once plus bounded clip descriptors. Each mix block derives only the occurrences that intersect that block.
+
+A Pattern referenced by any playlist clip cannot be deleted until those clips are removed. Duplicate Pattern still copies Pattern content only; it does not duplicate playlist clips. Rename/edit of a Pattern is visible to every referencing clip after the next snapshot publish.
+
+## Playback modes
+
+PlaybackMode is session state (default Pattern) and is not written to `project.json`. Opening a project resets to Pattern.
+
+- **Pattern:** selected Pattern loops exactly as Phase 3E. Playlist clips produce no sampler events. Existing audio clips are unchanged.
+- **Song:** selected Pattern does not auto-repeat. Playlist Pattern clips generate arranged events. Existing audio clips remain on their tick/sample path. Manual Trigger Sample is unchanged.
+
+The two modes are never mixed in one snapshot. Mode changes publish a new snapshot at a normal block boundary; already-running voices continue; past events of the newly activated mode are not reconstructed.
+
+Audio-clip timeline coordinates remain ticks/samples. Pattern-clip display x/width is derived from `sampleForPatternStep` plus the current Tempo/Swing and timeline scale. Tempo changes can therefore move Pattern clips relative to sample-anchored audio clips; placement on disk stays musical.
+
+## Phase 3G boundaries
+
+Not in Phase 3F: automation lanes, MIDI clips, piano roll, tempo or swing automation, time-signature changes, per-clip transpose/velocity/swing/probability, clip fades, clip automation, pattern chaining/scene launching, audio warping, microtiming, or ratchets.
+
+A later phase may add a piano roll, MIDI clips, or a unified musical timeline for audio clips.

@@ -80,4 +80,12 @@ Newly saved projects write schemaVersion 3. `ProjectDocument` owns Tempo, Swing,
 
 Create uses the smallest unused `Pattern N`. Rename trims whitespace and rejects empty names and names longer than 64 UTF-8 bytes. Duplicate copies musical content with new PatternId and ChannelIds; name is `Name Copy` then `Name Copy 2`. Delete refuses the last Pattern; deleting the selected Pattern selects the Pattern now at that index, else the previous last Pattern. ChannelIds are unique project-wide. Malformed schema-3 sequencer JSON is rejected without silently repairing identities. Missing asset files keep their assetId.
 
-Playback still compiles only the selected Pattern on the control thread. Live selection publishes a new snapshot at a block boundary. Already-started voices continue. The new Pattern is authoritative for occurrences at or after the first mix block that observes the new snapshot; past events from the new Pattern are not reconstructed. Playlist Pattern clips remain Phase 3F.
+Playback still compiles only the selected Pattern on the control thread. Live selection publishes a new snapshot at a block boundary. Already-started voices continue. The new Pattern is authoritative for occurrences at or after the first mix block that observes the new snapshot; past events from the new Pattern are not reconstructed. Playlist Pattern clips are Phase 3F (ADR-019).
+
+## ADR-019: Schema 4 playlist Pattern clips and Song-mode arrangement
+
+Newly saved projects write schemaVersion 4. `ProjectDocument` owns an ordered `patternClips` vector of `{ id, patternId, startStep, lengthSteps }`. A clip is a PatternId reference plus a half-open musical interval in absolute song sixteenths. Schema 3 (and 1/2 after their existing migrations) loads with an empty playlist. Opening a legacy file does not rewrite disk; an explicit save writes schema 4.
+
+PlaybackMode (Pattern / Song) is session state, default Pattern, and is not persisted. Pattern mode compiles the selected Pattern as in Phase 3E. Song mode compiles unique referenced Patterns once into `PreparedArrangement` plus bounded clip descriptors; repetitions are derived at mix time from global song ordinal `G` with `localStep = (G - startStep) % stepCount` and `sampleForPatternStep(G, ...)`. Swing parity uses `G`, not local step. Overlapping clips all fire. Clip end does not mute tails. A Pattern with playlist references cannot be deleted. Duplicate Pattern does not duplicate clips.
+
+Prepared clips are not pre-expanded. The callback reads only the published arrangement. Live add/move/resize/remove publish a new snapshot without seek reconstruction. Transport discontinuities still reconstruct overlapping tails.
