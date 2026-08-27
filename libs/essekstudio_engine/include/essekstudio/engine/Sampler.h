@@ -1,6 +1,7 @@
 #pragma once
 
 #include <essekstudio/engine/EngineSnapshot.h>
+#include <essekstudio/engine/PianoRollPlayback.h>
 
 #include <atomic>
 #include <cstdint>
@@ -41,10 +42,15 @@ private:
     struct Voice
     {
         bool active {false};
+        bool gated {false};
+        bool pitched {false};
         int sourceIndex {0};
         int bufferIndex {0};
         std::int64_t sourceFrame {0};
         std::int64_t startSample {0};
+        std::int64_t noteOffSample {0};
+        std::uint64_t sourcePhaseQ32 {0};
+        std::uint64_t phaseIncrementQ32 {phaseOneQ32};
         float gain {1.0f};
     };
 
@@ -52,6 +58,7 @@ private:
     void reconstructLateVoices(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept;
     void reconstructLatePatternVoices(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept;
     void reconstructLateArrangementVoices(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept;
+    void reconstructLatePianoRollVoices(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept;
     void fireScheduledTriggers(const EngineSnapshot& snapshot,
                                std::int64_t blockStart,
                                std::int64_t blockEnd) noexcept;
@@ -61,11 +68,21 @@ private:
     void fireArrangementEvents(const EngineSnapshot& snapshot,
                                std::int64_t blockStart,
                                std::int64_t blockEnd) noexcept;
+    void firePianoRollEvents(const EngineSnapshot& snapshot,
+                             std::int64_t blockStart,
+                             std::int64_t blockEnd) noexcept;
     void startVoice(const EngineSnapshot& snapshot,
                     int sourceIndex,
                     std::int64_t startSample,
                     std::int64_t sourceFrame,
                     float gain = 1.0f) noexcept;
+    void startPitchedVoice(const EngineSnapshot& snapshot,
+                           int sourceIndex,
+                           std::int64_t startSample,
+                           std::uint64_t sourcePhaseQ32,
+                           std::uint64_t phaseIncrementQ32,
+                           std::int64_t noteOffSample,
+                           float gain) noexcept;
     [[nodiscard]] int allocateVoice() noexcept;
     void mixVoices(const EngineSnapshot& snapshot,
                    std::int64_t blockStart,

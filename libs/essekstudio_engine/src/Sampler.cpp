@@ -1,6 +1,7 @@
 #include <essekstudio/engine/Sampler.h>
 #include <essekstudio/core/Swing.h>
 #include <essekstudio/core/Tempo.h>
+#include <essekstudio/engine/PianoRollPlayback.h>
 
 #include <limits>
 
@@ -212,6 +213,14 @@ void forEachArrangementEventInRange(const EngineSnapshot& snapshot,
     }
 }
 
+[[nodiscard]] bool multiplyCheckedU64(std::uint64_t left, std::uint64_t right, std::uint64_t& out) noexcept
+{
+    if (left != 0 && right > std::numeric_limits<std::uint64_t>::max() / left)
+        return false;
+    out = left * right;
+    return true;
+}
+
 } // namespace
 
 void SamplerEngine::requestLiveTrigger(int sourceIndex) noexcept
@@ -294,14 +303,55 @@ void SamplerEngine::startVoice(const EngineSnapshot& snapshot,
     const auto* buffer = sourceBuffer(snapshot, sourceIndex);
     if (buffer == nullptr || buffer->frameCount <= 0 || sourceFrame >= buffer->frameCount)
         return;
+    if (sourceFrame >= (std::int64_t {1} << 32))
+        return;
 
     const int index = allocateVoice();
     auto& voice = voices[index];
     voice.active = true;
+    voice.gated = false;
+    voice.pitched = false;
     voice.sourceIndex = sourceIndex;
     voice.bufferIndex = snapshot.samplerSources[static_cast<std::size_t>(sourceIndex)].bufferIndex;
     voice.sourceFrame = sourceFrame;
     voice.startSample = startSample;
+    voice.noteOffSample = 0;
+    voice.phaseIncrementQ32 = phaseOneQ32;
+    voice.sourcePhaseQ32 = static_cast<std::uint64_t>(sourceFrame) << 32;
+    voice.gain = gain;
+    ++activeCount;
+}
+
+void SamplerEngine::startPitchedVoice(const EngineSnapshot& snapshot,
+                                      int sourceIndex,
+                                      std::int64_t startSample,
+                                      std::uint64_t sourcePhaseQ32,
+                                      std::uint64_t phaseIncrementQ32,
+                                      std::int64_t noteOffSample,
+                                      float gain) noexcept
+{
+    if (sourceIndex < 0 || phaseIncrementQ32 == 0 || noteOffSample <= startSample)
+        return;
+
+    const auto* buffer = sourceBuffer(snapshot, sourceIndex);
+    if (buffer == nullptr || buffer->frameCount <= 0)
+        return;
+    const auto indexFrame = static_cast<std::int64_t>(sourcePhaseQ32 >> 32);
+    if (indexFrame < 0 || indexFrame >= buffer->frameCount)
+        return;
+
+    const int index = allocateVoice();
+    auto& voice = voices[index];
+    voice.active = true;
+    voice.gated = true;
+    voice.pitched = true;
+    voice.sourceIndex = sourceIndex;
+    voice.bufferIndex = snapshot.samplerSources[static_cast<std::size_t>(sourceIndex)].bufferIndex;
+    voice.sourceFrame = indexFrame;
+    voice.startSample = startSample;
+    voice.noteOffSample = noteOffSample;
+    voice.sourcePhaseQ32 = sourcePhaseQ32;
+    voice.phaseIncrementQ32 = phaseIncrementQ32;
     voice.gain = gain;
     ++activeCount;
 }
@@ -438,6 +488,49 @@ void SamplerEngine::fireArrangementEvents(const EngineSnapshot& snapshot,
                                    });
 }
 
+void SamplerEngine::firePianoRollEvents(const EngineSnapshot& snapshot,
+                                        std::int64_t blockStart,
+                                        std::int64_t blockEnd) noexcept
+{
+    for (const auto& note : snapshot.pianoRoll.notes)
+    {
+        if (note.noteOnSample < blockStart || note.noteOnSample >= blockEnd)
+            continue;
+        startPitchedVoice(snapshot,
+                          note.sourceIndex,
+                          note.noteOnSample,
+                          0,
+                          note.phaseIncrementQ32,
+                          note.noteOffSample,
+                          note.gain);
+    }
+}
+
+void SamplerEngine::reconstructLatePianoRollVoices(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept
+{
+    for (const auto& note : snapshot.pianoRoll.notes)
+    {
+        if (note.noteOnSample >= blockStart || note.noteOffSample <= blockStart)
+            continue;
+
+        const auto elapsed = blockStart - note.noteOnSample;
+        if (elapsed <= 0)
+            continue;
+
+        std::uint64_t phase = 0;
+        if (!multiplyCheckedU64(static_cast<std::uint64_t>(elapsed), note.phaseIncrementQ32, phase))
+            continue;
+
+        startPitchedVoice(snapshot,
+                          note.sourceIndex,
+                          note.noteOnSample,
+                          phase,
+                          note.phaseIncrementQ32,
+                          note.noteOffSample,
+                          note.gain);
+    }
+}
+
 void SamplerEngine::mixVoices(const EngineSnapshot& snapshot,
                               std::int64_t blockStart,
                               int sampleCount,
@@ -460,28 +553,97 @@ void SamplerEngine::mixVoices(const EngineSnapshot& snapshot,
         }
 
         int destOffset = 0;
-        if (voice.startSample >= blockStart && voice.startSample < blockEnd && voice.sourceFrame == 0)
+        const bool startsThisBlock = voice.startSample >= blockStart
+                                     && voice.startSample < blockEnd
+                                     && voice.sourceFrame == 0
+                                     && voice.sourcePhaseQ32 == 0;
+        if (startsThisBlock)
             destOffset = static_cast<int>(voice.startSample - blockStart);
 
         const auto destRemaining = static_cast<std::int64_t>(sampleCount) - static_cast<std::int64_t>(destOffset);
         if (destRemaining <= 0)
             continue;
 
-        const auto sourceRemaining = buffer->frameCount - voice.sourceFrame;
-        auto count = sourceRemaining < destRemaining ? sourceRemaining : destRemaining;
-        if (count <= 0)
+        const bool unity = voice.phaseIncrementQ32 == phaseOneQ32
+                           && (voice.sourcePhaseQ32 & 0xFFFFFFFFull) == 0;
+        if (!voice.pitched || unity)
         {
-            voice.active = false;
-            --activeCount;
+            const auto sourceRemaining = buffer->frameCount - voice.sourceFrame;
+            auto count = sourceRemaining < destRemaining ? sourceRemaining : destRemaining;
+            if (voice.gated)
+            {
+                const auto absStart = blockStart + static_cast<std::int64_t>(destOffset);
+                const auto untilOff = voice.noteOffSample - absStart;
+                if (untilOff <= 0)
+                {
+                    voice.active = false;
+                    --activeCount;
+                    continue;
+                }
+                if (untilOff < count)
+                    count = untilOff;
+            }
+            if (count <= 0)
+            {
+                voice.active = false;
+                --activeCount;
+                continue;
+            }
+
+            mixVoiceSpan(*buffer, voice.sourceFrame, count, channels, destOffset, channelCount, voice.gain);
+            voice.sourceFrame += count;
+            voice.sourcePhaseQ32 = static_cast<std::uint64_t>(voice.sourceFrame) << 32;
+            if (voice.sourceFrame >= buffer->frameCount
+                || (voice.gated && blockStart + static_cast<std::int64_t>(destOffset) + count >= voice.noteOffSample))
+            {
+                voice.active = false;
+                --activeCount;
+            }
             continue;
         }
 
-        mixVoiceSpan(*buffer, voice.sourceFrame, count, channels, destOffset, channelCount, voice.gain);
-        voice.sourceFrame += count;
-        if (voice.sourceFrame >= buffer->frameCount)
+        const int mixChannels = channelCount < 2 ? channelCount : 2;
+        const float fracScale = 1.0f / 4294967296.0f;
+        for (int i = destOffset; i < sampleCount; ++i)
         {
-            voice.active = false;
-            --activeCount;
+            const auto absSample = blockStart + static_cast<std::int64_t>(i);
+            if (voice.gated && absSample >= voice.noteOffSample)
+            {
+                voice.active = false;
+                --activeCount;
+                break;
+            }
+
+            const auto index = static_cast<std::int64_t>(voice.sourcePhaseQ32 >> 32);
+            if (index < 0 || index >= buffer->frameCount)
+            {
+                voice.active = false;
+                --activeCount;
+                break;
+            }
+
+            const auto fracBits = voice.sourcePhaseQ32 & 0xFFFFFFFFull;
+            const float frac = static_cast<float>(fracBits) * fracScale;
+            for (int channel = 0; channel < mixChannels; ++channel)
+            {
+                if (channels == nullptr || channels[channel] == nullptr)
+                    continue;
+                const float* source = snapshotChannel(*buffer, channel);
+                if (source == nullptr)
+                    continue;
+                const float first = source[index];
+                const float second = (index + 1 < buffer->frameCount) ? source[index + 1] : first;
+                channels[channel][i] += (first + (second - first) * frac) * voice.gain;
+            }
+
+            if (voice.sourcePhaseQ32 > std::numeric_limits<std::uint64_t>::max() - voice.phaseIncrementQ32)
+            {
+                voice.active = false;
+                --activeCount;
+                break;
+            }
+            voice.sourcePhaseQ32 += voice.phaseIncrementQ32;
+            voice.sourceFrame = static_cast<std::int64_t>(voice.sourcePhaseQ32 >> 32);
         }
     }
 }
@@ -509,6 +671,7 @@ void SamplerEngine::mix(const EngineSnapshot& snapshot,
         reconstructLateVoices(snapshot, blockStart);
         reconstructLatePatternVoices(snapshot, blockStart);
         reconstructLateArrangementVoices(snapshot, blockStart);
+        reconstructLatePianoRollVoices(snapshot, blockStart);
         hasPosition = true;
     }
 
@@ -518,6 +681,7 @@ void SamplerEngine::mix(const EngineSnapshot& snapshot,
     fireScheduledTriggers(snapshot, blockStart, blockEnd);
     firePatternEvents(snapshot, blockStart, blockEnd);
     fireArrangementEvents(snapshot, blockStart, blockEnd);
+    firePianoRollEvents(snapshot, blockStart, blockEnd);
     mixVoices(snapshot, blockStart, sampleCount, channels, channelCount);
 
     nextSample = blockEnd;
