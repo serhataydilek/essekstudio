@@ -109,7 +109,7 @@ void TimelineLaneComponent::paint(juce::Graphics& graphics)
 AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEngine)
     : engine(audioEngine),
       timeline(audioEngine, document),
-      channelRack(sessionPattern, document),
+      channelRack(document),
       deviceSelector(audioEngine.deviceManager(), 0, 0, 1, 2, false, false, true, false)
 {
     title.setText("essekstudio audio foundation", juce::dontSendNotification);
@@ -259,8 +259,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     });
 
     engine.setProject(document);
-    engine.setPattern(sessionPattern);
-    channelRack.onPatternEdited = [this] { engine.setPattern(sessionPattern); };
+    channelRack.onPatternEdited = [this] { publishDocument(); };
     projectPathLabel.setText(makeLine("Project file", "-"), juce::dontSendNotification);
     setPersistenceMessage("No project file");
     refreshStatus();
@@ -398,7 +397,7 @@ void AudioFoundationComponent::resized()
     bounds.removeFromTop(10);
     timeline.setBounds(bounds.removeFromTop(120));
     bounds.removeFromTop(10);
-    channelRack.setBounds(bounds.removeFromTop(248));
+    channelRack.setBounds(bounds.removeFromTop(280));
     bounds.removeFromTop(12);
 
     if (settingsVisible)
@@ -442,9 +441,11 @@ void AudioFoundationComponent::exportWav()
         return;
 
     const auto extent = core::projectEndTicks(document);
-    const bool hasActivePattern = !core::enumerateActiveSteps(sessionPattern).empty();
+    const auto* selectedPattern = document.selectedPattern();
+    const bool hasActivePattern = selectedPattern != nullptr
+                                  && !core::enumerateActiveSteps(*selectedPattern).empty();
     const auto patternTicks = hasActivePattern
-        ? core::patternLengthTicks(sessionPattern.stepCount(), engine.tempo().milliBpm(), 4)
+        ? core::patternLengthTicks(selectedPattern->stepCount(), document.tempo().milliBpm(), 4)
         : 0;
     std::int64_t endTicks = 0;
     if (extent.ok && patternTicks > extent.endTicks)
@@ -480,9 +481,10 @@ void AudioFoundationComponent::exportWav()
         config.sampleRate = static_cast<double>(exportRateBox.getSelectedId());
         if (!engine::isSupportedExportSampleRate(config.sampleRate))
             config.sampleRate = 48000.0;
-        config.pattern = sessionPattern;
-        config.milliBpm = engine.tempo().milliBpm();
-        config.milliPercent = engine.swing().milliPercent();
+        config.milliBpm = document.tempo().milliBpm();
+        config.milliPercent = document.swing().milliPercent();
+        if (document.selectedPattern() != nullptr)
+            config.pattern = *document.selectedPattern();
 
         if (exportThread.joinable())
             exportThread.join();
@@ -563,30 +565,37 @@ void AudioFoundationComponent::finishExport(const engine::OfflineRenderResult& r
     setPersistenceMessage("Exported WAV");
 }
 
+void AudioFoundationComponent::publishDocument()
+{
+    engine.setProject(document);
+}
+
 void AudioFoundationComponent::applyTempo()
 {
     const auto requested = bpmEditor.getText().getDoubleValue();
-    if (!engine.setBpm(requested))
+    if (!document.setBpm(requested))
     {
-        bpmEditor.setText(juce::String(engine.tempo().bpm(), 3), juce::dontSendNotification);
+        bpmEditor.setText(juce::String(document.tempo().bpm(), 3), juce::dontSendNotification);
         setPersistenceMessage("BPM must be between 20 and 300");
         return;
     }
 
-    bpmEditor.setText(juce::String(engine.tempo().bpm(), 3), juce::dontSendNotification);
+    publishDocument();
+    bpmEditor.setText(juce::String(document.tempo().bpm(), 3), juce::dontSendNotification);
 }
 
 void AudioFoundationComponent::applySwing()
 {
     const auto requested = swingEditor.getText().getDoubleValue();
-    if (!engine.setSwingPercent(requested))
+    if (!document.setSwingPercent(requested))
     {
-        swingEditor.setText(juce::String(engine.swing().percent(), 3), juce::dontSendNotification);
+        swingEditor.setText(juce::String(document.swing().percent(), 3), juce::dontSendNotification);
         setPersistenceMessage("Swing must be between 50 and 75 percent");
         return;
     }
 
-    swingEditor.setText(juce::String(engine.swing().percent(), 3), juce::dontSendNotification);
+    publishDocument();
+    swingEditor.setText(juce::String(document.swing().percent(), 3), juce::dontSendNotification);
 }
 
 void AudioFoundationComponent::applyClipEdits()
@@ -647,6 +656,9 @@ void AudioFoundationComponent::syncEditorsFromDocument()
         loopLengthEditor.setText("0.000", false);
         assetLabel.setText(makeLine("Asset", "-"), juce::dontSendNotification);
     }
+
+    bpmEditor.setText(juce::String(document.tempo().bpm(), 3), juce::dontSendNotification);
+    swingEditor.setText(juce::String(document.swing().percent(), 3), juce::dontSendNotification);
 }
 
 void AudioFoundationComponent::setPersistenceMessage(const juce::String& message)

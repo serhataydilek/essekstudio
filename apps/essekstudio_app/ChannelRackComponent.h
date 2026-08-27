@@ -14,7 +14,7 @@ namespace essekstudio::app {
 class ChannelRackComponent final : public juce::Component
 {
 public:
-    ChannelRackComponent(core::Pattern& pattern, const core::ProjectDocument& document);
+    explicit ChannelRackComponent(core::ProjectDocument& document);
     ~ChannelRackComponent() override = default;
 
     void resized() override;
@@ -49,17 +49,30 @@ private:
         std::function<void()> onRemoved;
     };
 
+    [[nodiscard]] core::Pattern* editablePattern() noexcept;
     void rebuildRows();
     void rebuildAssetChoices();
+    void rebuildPatternSelector();
     void addSelectedAsset();
     void applyVelocity();
+    void applyRename();
     void syncVelocityEditor();
+    void syncRenameEditor();
     void updateRowSelection();
+    void notifyEdited();
+    void createPattern();
+    void duplicatePattern();
+    void deletePattern();
+    void selectPatternFromBox();
 
-    core::Pattern& pattern;
-    const core::ProjectDocument& document;
+    core::ProjectDocument& document;
     core::EntityId selectedChannelId;
     int selectedStepIndex {-1};
+    juce::ComboBox patternBox;
+    juce::TextEditor nameEditor;
+    juce::TextButton newPatternButton { "New" };
+    juce::TextButton duplicatePatternButton { "Duplicate" };
+    juce::TextButton deletePatternButton { "Delete" };
     juce::Label headerLabel;
     juce::Label stepCountCaption;
     juce::ComboBox stepCountBox;
@@ -71,6 +84,7 @@ private:
     juce::Component rowList;
     std::vector<std::unique_ptr<ChannelRowComponent>> rows;
     std::vector<core::EntityId> selectableAssetIds;
+    bool rebuildingSelector {false};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ChannelRackComponent)
 };

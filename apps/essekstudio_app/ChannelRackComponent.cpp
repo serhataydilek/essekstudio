@@ -1,4 +1,4 @@
-#include "ChannelRackComponent.h"
+﻿#include "ChannelRackComponent.h"
 
 namespace essekstudio::app {
 namespace {
@@ -92,15 +92,19 @@ void ChannelRackComponent::ChannelRowComponent::resized()
         button->setBounds(bounds.removeFromLeft(stepWidth).reduced(1, 4));
 }
 
-ChannelRackComponent::ChannelRackComponent(core::Pattern& ownedPattern, const core::ProjectDocument& projectDocument)
-    : pattern(ownedPattern),
-      document(projectDocument)
+ChannelRackComponent::ChannelRackComponent(core::ProjectDocument& projectDocument)
+    : document(projectDocument)
 {
     headerLabel.setColour(juce::Label::textColourId, juce::Colours::white);
     stepCountCaption.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
     velocityCaption.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
     stepCountCaption.setText("Steps", juce::dontSendNotification);
     velocityCaption.setText("Vel", juce::dontSendNotification);
+    addAndMakeVisible(patternBox);
+    addAndMakeVisible(nameEditor);
+    addAndMakeVisible(newPatternButton);
+    addAndMakeVisible(duplicatePatternButton);
+    addAndMakeVisible(deletePatternButton);
     addAndMakeVisible(headerLabel);
     addAndMakeVisible(stepCountCaption);
     addAndMakeVisible(stepCountBox);
@@ -112,6 +116,11 @@ ChannelRackComponent::ChannelRackComponent(core::Pattern& ownedPattern, const co
     rowViewport.setViewedComponent(&rowList, false);
     rowViewport.setScrollBarsShown(true, false);
 
+    nameEditor.setInputRestrictions(core::maxPatternNameBytes);
+    nameEditor.setJustification(juce::Justification::centredLeft);
+    nameEditor.onReturnKey = [this] { applyRename(); };
+    nameEditor.onFocusLost = [this] { applyRename(); };
+
     velocityEditor.setInputRestrictions(3, "0123456789");
     velocityEditor.setText("127", juce::dontSendNotification);
     velocityEditor.setJustification(juce::Justification::centred);
@@ -121,22 +130,26 @@ ChannelRackComponent::ChannelRackComponent(core::Pattern& ownedPattern, const co
     stepCountBox.addItem("16", 16);
     stepCountBox.addItem("32", 32);
     stepCountBox.addItem("64", 64);
-    stepCountBox.setSelectedId(pattern.stepCount() == 32 || pattern.stepCount() == 64 ? pattern.stepCount() : 16,
-                               juce::dontSendNotification);
     stepCountBox.onChange = [this]
     {
+        auto* pattern = editablePattern();
+        if (pattern == nullptr)
+            return;
         const auto selected = stepCountBox.getSelectedId();
         if (selected <= 0)
             return;
-        pattern.setStepCount(selected);
-        if (selectedStepIndex >= pattern.stepCount())
+        pattern->setStepCount(selected);
+        if (selectedStepIndex >= pattern->stepCount())
             selectedStepIndex = -1;
         rebuildRows();
         syncVelocityEditor();
-        if (onPatternEdited)
-            onPatternEdited();
+        notifyEdited();
     };
 
+    patternBox.onChange = [this] { selectPatternFromBox(); };
+    newPatternButton.onClick = [this] { createPattern(); };
+    duplicatePatternButton.onClick = [this] { duplicatePattern(); };
+    deletePatternButton.onClick = [this] { deletePattern(); };
     addChannelButton.onClick = [this] { addSelectedAsset(); };
     refreshFromModel();
 }
@@ -152,6 +165,18 @@ void ChannelRackComponent::paint(juce::Graphics& graphics)
 void ChannelRackComponent::resized()
 {
     auto bounds = getLocalBounds().reduced(8, 6);
+    auto patternRow = bounds.removeFromTop(26);
+    patternBox.setBounds(patternRow.removeFromLeft(180));
+    patternRow.removeFromLeft(6);
+    nameEditor.setBounds(patternRow.removeFromLeft(140));
+    patternRow.removeFromLeft(6);
+    newPatternButton.setBounds(patternRow.removeFromLeft(56));
+    patternRow.removeFromLeft(4);
+    duplicatePatternButton.setBounds(patternRow.removeFromLeft(84));
+    patternRow.removeFromLeft(4);
+    deletePatternButton.setBounds(patternRow.removeFromLeft(64));
+    bounds.removeFromTop(4);
+
     auto header = bounds.removeFromTop(28);
     headerLabel.setBounds(header.removeFromLeft(220));
     header.removeFromLeft(8);
@@ -174,20 +199,55 @@ void ChannelRackComponent::resized()
         row->setBounds(rowBounds.removeFromTop(32));
 }
 
+core::Pattern* ChannelRackComponent::editablePattern() noexcept
+{
+    return document.selectedPattern();
+}
+
+void ChannelRackComponent::notifyEdited()
+{
+    if (onPatternEdited)
+        onPatternEdited();
+}
+
 void ChannelRackComponent::refreshFromModel()
 {
+    rebuildPatternSelector();
     rebuildAssetChoices();
     rebuildRows();
-    headerLabel.setText(juce::String::fromUTF8(pattern.name().c_str())
-                            + "  (" + juce::String(static_cast<int>(pattern.channels().size()))
-                            + " ch)",
+    auto* pattern = editablePattern();
+    headerLabel.setText(pattern == nullptr
+                            ? juce::String("Pattern")
+                            : juce::String::fromUTF8(pattern->name().c_str())
+                                  + "  (" + juce::String(static_cast<int>(pattern->channels().size()))
+                                  + " ch)",
                         juce::dontSendNotification);
-    if (stepCountBox.getSelectedId() != pattern.stepCount()
-        && (pattern.stepCount() == 16 || pattern.stepCount() == 32 || pattern.stepCount() == 64))
+    const auto stepCount = pattern == nullptr ? core::defaultPatternStepCount : pattern->stepCount();
+    if (stepCountBox.getSelectedId() != stepCount
+        && (stepCount == 16 || stepCount == 32 || stepCount == 64))
     {
-        stepCountBox.setSelectedId(pattern.stepCount(), juce::dontSendNotification);
+        stepCountBox.setSelectedId(stepCount, juce::dontSendNotification);
     }
+    deletePatternButton.setEnabled(document.patterns().size() > 1);
+    syncRenameEditor();
     syncVelocityEditor();
+}
+
+void ChannelRackComponent::rebuildPatternSelector()
+{
+    rebuildingSelector = true;
+    patternBox.clear(juce::dontSendNotification);
+    int selectedItem = 0;
+    for (int i = 0; i < static_cast<int>(document.patterns().size()); ++i)
+    {
+        const auto& pattern = document.patterns()[static_cast<std::size_t>(i)];
+        patternBox.addItem(juce::String::fromUTF8(pattern.name().c_str()), i + 1);
+        if (pattern.id() == document.selectedPatternId())
+            selectedItem = i + 1;
+    }
+    if (selectedItem > 0)
+        patternBox.setSelectedId(selectedItem, juce::dontSendNotification);
+    rebuildingSelector = false;
 }
 
 void ChannelRackComponent::rebuildAssetChoices()
@@ -218,12 +278,19 @@ void ChannelRackComponent::rebuildRows()
 {
     rows.clear();
     rowList.removeAllChildren();
-    const auto view = core::describeChannelRack(pattern, document);
+    auto* pattern = editablePattern();
+    if (pattern == nullptr)
+    {
+        resized();
+        return;
+    }
+
+    const auto view = core::describeChannelRack(*pattern, document);
     for (const auto& row : view)
     {
         const auto channelId = row.channelId;
         auto component = std::make_unique<ChannelRowComponent>(
-            pattern,
+            *pattern,
             row,
             [this, channelId](int stepIndex)
             {
@@ -231,8 +298,7 @@ void ChannelRackComponent::rebuildRows()
                 selectedStepIndex = stepIndex;
                 updateRowSelection();
                 syncVelocityEditor();
-                if (onPatternEdited)
-                    onPatternEdited();
+                notifyEdited();
             },
             [this, channelId]
             {
@@ -242,8 +308,7 @@ void ChannelRackComponent::rebuildRows()
                     selectedStepIndex = -1;
                 }
                 refreshFromModel();
-                if (onPatternEdited)
-                    onPatternEdited();
+                notifyEdited();
             });
         rowList.addAndMakeVisible(*component);
         rows.push_back(std::move(component));
@@ -258,48 +323,116 @@ void ChannelRackComponent::updateRowSelection()
         row->setSelectedStep(row->channel() == selectedChannelId ? selectedStepIndex : -1);
 }
 
+void ChannelRackComponent::syncRenameEditor()
+{
+    auto* pattern = editablePattern();
+    nameEditor.setText(pattern == nullptr ? juce::String() : juce::String::fromUTF8(pattern->name().c_str()),
+                       juce::dontSendNotification);
+}
+
 void ChannelRackComponent::syncVelocityEditor()
 {
-    if (selectedChannelId.empty() || selectedStepIndex < 0)
+    auto* pattern = editablePattern();
+    if (pattern == nullptr || selectedChannelId.empty() || selectedStepIndex < 0)
     {
         velocityEditor.setText("127", juce::dontSendNotification);
         return;
     }
 
-    const auto velocity = pattern.stepVelocity(selectedChannelId, selectedStepIndex);
+    const auto velocity = pattern->stepVelocity(selectedChannelId, selectedStepIndex);
     velocityEditor.setText(juce::String(velocity > 0 ? velocity : core::defaultStepVelocity),
                            juce::dontSendNotification);
 }
 
+void ChannelRackComponent::applyRename()
+{
+    auto* pattern = editablePattern();
+    if (pattern == nullptr)
+        return;
+    if (!document.renamePattern(pattern->id(), nameEditor.getText().toStdString()))
+    {
+        syncRenameEditor();
+        return;
+    }
+    refreshFromModel();
+    notifyEdited();
+}
+
 void ChannelRackComponent::applyVelocity()
 {
-    if (selectedChannelId.empty() || selectedStepIndex < 0)
+    auto* pattern = editablePattern();
+    if (pattern == nullptr || selectedChannelId.empty() || selectedStepIndex < 0)
     {
         syncVelocityEditor();
         return;
     }
 
     const auto velocity = velocityEditor.getText().getIntValue();
-    if (!pattern.setStepVelocity(selectedChannelId, selectedStepIndex, velocity))
+    if (!pattern->setStepVelocity(selectedChannelId, selectedStepIndex, velocity))
     {
         syncVelocityEditor();
         return;
     }
 
     updateRowSelection();
-    if (onPatternEdited)
-        onPatternEdited();
+    notifyEdited();
 }
 
 void ChannelRackComponent::addSelectedAsset()
 {
+    auto* pattern = editablePattern();
     const auto index = assetBox.getSelectedItemIndex();
-    if (index < 0 || index >= static_cast<int>(selectableAssetIds.size()))
+    if (pattern == nullptr || index < 0 || index >= static_cast<int>(selectableAssetIds.size()))
         return;
-    pattern.addChannel(selectableAssetIds[static_cast<std::size_t>(index)]);
+    pattern->addChannel(selectableAssetIds[static_cast<std::size_t>(index)]);
     refreshFromModel();
-    if (onPatternEdited)
-        onPatternEdited();
+    notifyEdited();
+}
+
+void ChannelRackComponent::selectPatternFromBox()
+{
+    if (rebuildingSelector)
+        return;
+    const auto index = patternBox.getSelectedId() - 1;
+    if (index < 0 || index >= static_cast<int>(document.patterns().size()))
+        return;
+    if (!document.selectPattern(document.patterns()[static_cast<std::size_t>(index)].id()))
+        return;
+    selectedChannelId = {};
+    selectedStepIndex = -1;
+    refreshFromModel();
+    notifyEdited();
+}
+
+void ChannelRackComponent::createPattern()
+{
+    if (document.createPattern().empty())
+        return;
+    selectedChannelId = {};
+    selectedStepIndex = -1;
+    refreshFromModel();
+    notifyEdited();
+}
+
+void ChannelRackComponent::duplicatePattern()
+{
+    const auto source = document.selectedPatternId();
+    if (document.duplicatePattern(source).empty())
+        return;
+    selectedChannelId = {};
+    selectedStepIndex = -1;
+    refreshFromModel();
+    notifyEdited();
+}
+
+void ChannelRackComponent::deletePattern()
+{
+    if (!document.removePattern(document.selectedPatternId()))
+        return;
+    selectedChannelId = {};
+    selectedStepIndex = -1;
+    refreshFromModel();
+    notifyEdited();
 }
 
 } // namespace essekstudio::app

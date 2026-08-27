@@ -53,13 +53,13 @@ private:
     void exportWav();
     void applyTempo();
     void applySwing();
+    void publishDocument();
     void setExportProgress(std::int64_t renderedFrames, std::int64_t totalFrames);
     void finishExport(const engine::OfflineRenderResult& result, const juce::String& destinationPath);
     void setPersistenceMessage(const juce::String& message);
 
     engine::AudioEngine& engine;
     core::ProjectDocument document;
-    core::Pattern sessionPattern;
     juce::Label title;
     juce::Label deviceLabel;
     juce::Label typeLabel;
