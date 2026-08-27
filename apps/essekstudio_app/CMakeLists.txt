@@ -16,6 +16,8 @@ target_sources(essekstudio_app
         AudioFoundationComponent.h
         ChannelRackComponent.cpp
         ChannelRackComponent.h
+        PlaylistComponent.cpp
+        PlaylistComponent.h
 )
 
 target_compile_definitions(essekstudio_app

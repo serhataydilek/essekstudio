@@ -228,7 +228,8 @@ void ChannelRackComponent::refreshFromModel()
     {
         stepCountBox.setSelectedId(stepCount, juce::dontSendNotification);
     }
-    deletePatternButton.setEnabled(document.patterns().size() > 1);
+    deletePatternButton.setEnabled(document.patterns().size() > 1
+                                   && !document.patternHasPlaylistClips(document.selectedPatternId()));
     syncRenameEditor();
     syncVelocityEditor();
 }

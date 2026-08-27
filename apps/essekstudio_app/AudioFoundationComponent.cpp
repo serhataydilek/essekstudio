@@ -109,6 +109,7 @@ void TimelineLaneComponent::paint(juce::Graphics& graphics)
 AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEngine)
     : engine(audioEngine),
       timeline(audioEngine, document),
+      playlist(audioEngine, document),
       channelRack(document),
       deviceSelector(audioEngine.deviceManager(), 0, 0, 1, 2, false, false, true, false)
 {
@@ -123,7 +124,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
                          &projectPathLabel,                          &persistenceLabel, &assetLabel, &samplerLabel, &meterCaption,
                          &startCaption, &offsetCaption, &durationCaption, &gainCaption,
                          &panCaption, &loopLengthCaption, &exportRateCaption, &exportStatusLabel,
-                         &bpmCaption, &swingCaption })
+                         &bpmCaption, &swingCaption, &modeCaption })
     {
         label->setColour(juce::Label::textColourId, juce::Colours::lightgrey);
         addAndMakeVisible(*label);
@@ -139,6 +140,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     exportRateCaption.setText("Export Hz", juce::dontSendNotification);
     bpmCaption.setText("BPM", juce::dontSendNotification);
     swingCaption.setText("Swing%", juce::dontSendNotification);
+    modeCaption.setText("Mode", juce::dontSendNotification);
     errorLabel.setColour(juce::Label::textColourId, juce::Colour(0xffd08080));
     addAndMakeVisible(title);
     addAndMakeVisible(playButton);
@@ -147,6 +149,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     addAndMakeVisible(triggerSamplerButton);
     addAndMakeVisible(bpmEditor);
     addAndMakeVisible(swingEditor);
+    addAndMakeVisible(modeBox);
     addAndMakeVisible(toneButton);
     addAndMakeVisible(restartButton);
     addAndMakeVisible(closeAudioButton);
@@ -167,6 +170,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     addAndMakeVisible(applyClipButton);
     addAndMakeVisible(meterBar);
     addAndMakeVisible(timeline);
+    addAndMakeVisible(playlist);
     addAndMakeVisible(channelRack);
     addChildComponent(deviceSelector);
 
@@ -205,6 +209,14 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     bpmEditor.onFocusLost = [this] { applyTempo(); };
     swingEditor.onReturnKey = [this] { applySwing(); };
     swingEditor.onFocusLost = [this] { applySwing(); };
+    modeBox.addItem("Pattern", 1);
+    modeBox.addItem("Song", 2);
+    modeBox.setSelectedId(1, juce::dontSendNotification);
+    modeBox.onChange = [this]
+    {
+        engine.setPlaybackMode(modeBox.getSelectedId() == 2 ? engine::PlaybackMode::Song
+                                                            : engine::PlaybackMode::Pattern);
+    };
     restartButton.onClick = [this] { engine.restartAudio(); };
     closeAudioButton.onClick = [this] { engine.closeAudioOutput(); };
     reopenButton.onClick = [this] { engine.reopenAudioOutput(); };
@@ -256,15 +268,25 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
         syncEditorsFromDocument();
         timeline.repaint();
         channelRack.refreshFromModel();
+        playlist.refreshFromModel();
     });
 
     engine.setProject(document);
-    channelRack.onPatternEdited = [this] { publishDocument(); };
+    channelRack.onPatternEdited = [this]
+    {
+        publishDocument();
+        playlist.refreshFromModel();
+    };
+    playlist.onPlaylistEdited = [this]
+    {
+        publishDocument();
+        channelRack.refreshFromModel();
+    };
     projectPathLabel.setText(makeLine("Project file", "-"), juce::dontSendNotification);
     setPersistenceMessage("No project file");
     refreshStatus();
     startTimerHz(15);
-    setSize(1100, 1400);
+    setSize(1100, 1520);
 }
 
 AudioFoundationComponent::~AudioFoundationComponent()
@@ -339,6 +361,9 @@ void AudioFoundationComponent::resized()
     transportRow.removeFromLeft(8);
     swingCaption.setBounds(transportRow.removeFromLeft(56));
     swingEditor.setBounds(transportRow.removeFromLeft(56));
+    transportRow.removeFromLeft(8);
+    modeCaption.setBounds(transportRow.removeFromLeft(40));
+    modeBox.setBounds(transportRow.removeFromLeft(90));
     bounds.removeFromTop(8);
 
     auto deviceRow = bounds.removeFromTop(28);
@@ -397,6 +422,8 @@ void AudioFoundationComponent::resized()
     bounds.removeFromTop(10);
     timeline.setBounds(bounds.removeFromTop(120));
     bounds.removeFromTop(10);
+    playlist.setBounds(bounds.removeFromTop(120));
+    bounds.removeFromTop(10);
     channelRack.setBounds(bounds.removeFromTop(280));
     bounds.removeFromTop(12);
 
@@ -432,6 +459,7 @@ void AudioFoundationComponent::importWav()
         syncEditorsFromDocument();
         timeline.repaint();
         channelRack.refreshFromModel();
+        playlist.refreshFromModel();
     });
 }
 
@@ -441,20 +469,23 @@ void AudioFoundationComponent::exportWav()
         return;
 
     const auto extent = core::projectEndTicks(document);
+    const auto songTicks = core::arrangementEndTicks(document);
     const auto* selectedPattern = document.selectedPattern();
-    const bool hasActivePattern = selectedPattern != nullptr
+    const bool patternMode = engine.playbackMode() != engine::PlaybackMode::Song;
+    const bool hasActivePattern = patternMode
+                                  && selectedPattern != nullptr
                                   && !core::enumerateActiveSteps(*selectedPattern).empty();
     const auto patternTicks = hasActivePattern
         ? core::patternLengthTicks(selectedPattern->stepCount(), document.tempo().milliBpm(), 4)
         : 0;
     std::int64_t endTicks = 0;
-    if (extent.ok && patternTicks > extent.endTicks)
-        endTicks = patternTicks;
-    else if (extent.ok)
+    if (extent.ok)
         endTicks = extent.endTicks;
-    else if (patternTicks > 0)
+    if (patternTicks > endTicks)
         endTicks = patternTicks;
-    else
+    if (songTicks > endTicks)
+        endTicks = songTicks;
+    if (endTicks <= 0)
     {
         setPersistenceMessage(juce::String::fromUTF8(extent.error.c_str()));
         exportStatusLabel.setText(makeLine("Export", extent.error), juce::dontSendNotification);
@@ -483,6 +514,7 @@ void AudioFoundationComponent::exportWav()
             config.sampleRate = 48000.0;
         config.milliBpm = document.tempo().milliBpm();
         config.milliPercent = document.swing().milliPercent();
+        config.mode = engine.playbackMode();
         if (document.selectedPattern() != nullptr)
             config.pattern = *document.selectedPattern();
 
@@ -582,6 +614,7 @@ void AudioFoundationComponent::applyTempo()
 
     publishDocument();
     bpmEditor.setText(juce::String(document.tempo().bpm(), 3), juce::dontSendNotification);
+    playlist.repaint();
 }
 
 void AudioFoundationComponent::applySwing()
@@ -596,6 +629,7 @@ void AudioFoundationComponent::applySwing()
 
     publishDocument();
     swingEditor.setText(juce::String(document.swing().percent(), 3), juce::dontSendNotification);
+    playlist.repaint();
 }
 
 void AudioFoundationComponent::applyClipEdits()
@@ -733,9 +767,11 @@ void AudioFoundationComponent::openProject()
         lastProjectDirectory = directory;
         projectPathLabel.setText(makeLine("Project file", directory.getFullPathName()), juce::dontSendNotification);
         setPersistenceMessage("Opened");
+        modeBox.setSelectedId(1, juce::dontSendNotification);
         syncEditorsFromDocument();
         timeline.repaint();
         channelRack.refreshFromModel();
+        playlist.refreshFromModel();
     });
 }
 
@@ -798,6 +834,7 @@ void AudioFoundationComponent::refreshStatus()
         exportStatusLabel.setText(makeLine("Export", "-"), juce::dontSendNotification);
     toneButton.setToggleState(status.toneEnabled, juce::dontSendNotification);
     timeline.setPlayheadSeconds(status.transport.elapsedSeconds);
+    playlist.setPlayheadSeconds(status.transport.elapsedSeconds);
     timeline.repaint();
 
     juce::StringArray typeNames;

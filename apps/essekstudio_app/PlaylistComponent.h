@@ -1,0 +1,51 @@
+#pragma once
+
+#include <essekstudio/core/ProjectDocument.h>
+#include <essekstudio/core/Tempo.h>
+#include <essekstudio/engine/AudioEngine.h>
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <functional>
+
+namespace essekstudio::app {
+
+class PlaylistComponent final : public juce::Component
+{
+public:
+    PlaylistComponent(engine::AudioEngine& audioEngine, core::ProjectDocument& projectDocument);
+    ~PlaylistComponent() override = default;
+
+    void resized() override;
+    void paint(juce::Graphics& graphics) override;
+    void mouseDown(const juce::MouseEvent& event) override;
+    void refreshFromModel();
+    void setPlayheadSeconds(double seconds);
+
+    std::function<void()> onPlaylistEdited;
+
+private:
+    void addSelectedPattern();
+    void removeSelectedClip();
+    void applyPlacement();
+    void syncEditors();
+    [[nodiscard]] double pixelsPerSecond() const noexcept;
+    [[nodiscard]] double sampleRate() const noexcept;
+
+    engine::AudioEngine& engine;
+    core::ProjectDocument& document;
+    core::EntityId selectedClipId;
+    double playheadSeconds {0.0};
+    juce::Label headerLabel;
+    juce::Label startCaption;
+    juce::Label lengthCaption;
+    juce::TextEditor startEditor;
+    juce::TextEditor lengthEditor;
+    juce::TextButton addButton { "Add Pattern Clip" };
+    juce::TextButton applyButton { "Apply" };
+    juce::TextButton deleteButton { "Delete Clip" };
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PlaylistComponent)
+};
+
+} // namespace essekstudio::app

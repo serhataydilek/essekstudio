@@ -6,6 +6,7 @@
 #include <essekstudio/engine/OfflineRenderer.h>
 
 #include "ChannelRackComponent.h"
+#include "PlaylistComponent.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -88,6 +89,8 @@ private:
     juce::TextEditor bpmEditor;
     juce::Label swingCaption;
     juce::TextEditor swingEditor;
+    juce::Label modeCaption;
+    juce::ComboBox modeBox;
     juce::ToggleButton toneButton { "Test Tone" };
     juce::TextButton restartButton { "Restart Audio" };
     juce::TextButton closeAudioButton { "Close Audio" };
@@ -116,6 +119,7 @@ private:
     juce::TextButton applyClipButton { "Apply Clip" };
     juce::Component meterBar;
     TimelineLaneComponent timeline;
+    PlaylistComponent playlist;
     ChannelRackComponent channelRack;
     juce::AudioDeviceSelectorComponent deviceSelector;
     std::unique_ptr<juce::FileChooser> fileChooser;
