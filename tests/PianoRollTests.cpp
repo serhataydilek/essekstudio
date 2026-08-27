@@ -3,6 +3,7 @@
 #include <essekstudio/core/MusicalTime.h>
 #include <essekstudio/core/PianoRollSequence.h>
 #include <essekstudio/core/ProjectDocument.h>
+#include <essekstudio/core/Tempo.h>
 #include <essekstudio/engine/ClipMixer.h>
 #include <essekstudio/engine/OfflineRenderer.h>
 #include <essekstudio/engine/ProjectIo.h>
@@ -27,6 +28,8 @@ using essekstudio::core::midiPitchName;
 using essekstudio::core::PianoRollEditor;
 using essekstudio::core::PianoRollSequence;
 using essekstudio::core::ProjectDocument;
+using essekstudio::core::sampleForMusicalTick;
+using essekstudio::core::sampleForPatternStep;
 using essekstudio::core::snapDivisionTicks;
 using essekstudio::core::snapMusicalTick;
 using essekstudio::core::tickForSongStep;
@@ -76,6 +79,16 @@ TEST_CASE("song steps convert to musical ticks")
     REQUIRE_FALSE(tickForSongStep(std::numeric_limits<std::int64_t>::max(), ticks));
 }
 
+TEST_CASE("musical ticks map to engine samples without swing")
+{
+    REQUIRE(sampleForMusicalTick(0, 48000, 120000) == 0);
+    REQUIRE(sampleForMusicalTick(240, 48000, 120000) == 6000);
+    REQUIRE(sampleForMusicalTick(480, 48000, 120000) == 12000);
+    REQUIRE(sampleForMusicalTick(960, 48000, 120000) == 24000);
+    REQUIRE(sampleForMusicalTick(240, 48000, 120000) == sampleForPatternStep(1, 48000, 120000));
+    REQUIRE(sampleForMusicalTick(960, 48000, 120000) == sampleForPatternStep(4, 48000, 120000));
+}
+
 TEST_CASE("note span validation rejects overflow and invalid values")
 {
     REQUIRE(isValidNoteSpan(0, 1));
@@ -92,6 +105,7 @@ TEST_CASE("empty piano roll sequence has stable identity and no notes")
     REQUIRE_FALSE(sequence.id().empty());
     REQUIRE(sequence.name() == "Piano Roll");
     REQUIRE(sequence.assetId().empty());
+    REQUIRE(sequence.rootPitch() == 60);
     REQUIRE(sequence.notes().empty());
     PianoRollSequence other;
     REQUIRE(sequence.id() != other.id());
@@ -229,6 +243,10 @@ TEST_CASE("editor refresh reset destroys session notes not project assets")
     PianoRollEditor editor;
     editor.setAssetId(assetId);
     REQUIRE_FALSE(editor.addNoteAt(0, 60).empty());
+    REQUIRE(editor.sequence.rootPitch() == 60);
+    REQUIRE_FALSE(editor.setRootPitch(-1));
+    REQUIRE(editor.setRootPitch(48));
+    REQUIRE(editor.sequence.rootPitch() == 48);
     editor.resetSession();
     REQUIRE(editor.sequence.notes().empty());
     REQUIRE(editor.sequence.assetId().empty());
@@ -243,6 +261,7 @@ TEST_CASE("piano roll notes are not serialized and schema stays 4")
     const auto json = serializeProjectJson(document);
     REQUIRE(json.find("\"schemaVersion\": 4") != std::string::npos);
     REQUIRE(json.find("pianoRoll") == std::string::npos);
+    REQUIRE(json.find("rootPitch") == std::string::npos);
     REQUIRE(json.find("startTick") == std::string::npos);
     REQUIRE(json.find("lengthTicks") == std::string::npos);
 }
@@ -279,6 +298,7 @@ TEST_CASE("piano roll notes do not affect pattern or song rendering")
     REQUIRE(withNotes.ok);
     REQUIRE(withNotes.snapshot.preparedPattern.events.size() == withoutNotes.snapshot.preparedPattern.events.size());
     REQUIRE(withNotes.snapshot.arrangement.clips.empty());
+    REQUIRE(withNotes.snapshot.pianoRoll.notes.empty());
 
     PatternCompileInput songInput;
     songInput.mode = PlaybackMode::Song;
