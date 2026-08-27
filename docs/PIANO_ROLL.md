@@ -1,10 +1,10 @@
-# Piano Roll note model and editor (Phase 4A)
+# Piano Roll note model and pitched playback (Phase 4A / 4B)
 
-Phase 4A introduces a JUCE-independent pitched-note sequence and a dedicated Piano Roll workspace. It defines **note data and editing only**. Notes produce no audio. Schema remains **4**. The sequence is session-only: it is not written to `project.json`, and opening a project or reconstructing the session clears it.
+Phase 4A introduced a JUCE-independent pitched-note sequence and a dedicated Piano Roll workspace. Phase 4B compiles that session sequence into deterministic, sample-accurate pitched sampler playback.
 
-Phase 4B will compile `PianoRollSequence` plus source/root pitch, Tempo, and sample rate into deterministic pitched sampler voices with exact note-on and note-off. That work is not started.
+Schema remains **4**. The sequence, root pitch, and PlaybackMode are session-only: they are not written to `project.json`. Opening a project or reconstructing the session clears notes and root, and resets PlaybackMode to Pattern.
 
-Pattern steps and Piano Roll notes are separate domains. There is no conversion in either direction.
+Pattern steps and Piano Roll notes remain separate domains. There is no conversion in either direction.
 
 ## Musical tick domain
 
@@ -21,15 +21,60 @@ PPQ is **960** ticks per quarter note:
 | 64th | 60 |
 | 4/4 bar | 3840 |
 
-Shared constants live in `MusicalTime.h` (`ticksPerQuarter`, `ticksPerSixteenth`, …). Unrelated code must not scatter literal `960` / `240`.
+Shared constants live in `MusicalTime.h`. Unrelated code must not scatter literal `960` / `240`.
 
 Phase 3 Pattern clips still persist `startStep` / `lengthSteps` in sixteenth-note song steps. Conversion is exact:
 
 `tickForSongStep(step) = step * 240`
 
-Examples: song step 0 → 0, 1 → 240, 4 → 960, 16 → 3840. Arithmetic is checked; negative steps and overflow fail without writing a tick. Pattern-clip storage is unchanged.
+Visual grid assumes 4/4. There is no time-signature editor.
 
-Visual grid in Phase 4A assumes 4/4. There is no time-signature editor.
+## Tick-to-sample mapping (Phase 4B)
+
+One authoritative helper converts an absolute musical tick to an engine sample:
+
+```
+sampleForMusicalTick(tick, sampleRate, milliBpm)
+  = round_half_up(tick * sampleRate * 60000 / (960 * milliBpm))
+```
+
+where `BPM = milliBpm / 1000`. Implementation is checked integer/rational arithmetic:
+
+`(tick * sampleRate * 60000 + denom/2) / denom`
+
+with `denom = 960 * milliBpm`. Invalid or overflowing inputs return `0`. Tick `0` is sample `0`.
+
+Every note-on and note-off is derived from an **absolute** tick position. Durations are never a running sum of rounded step lengths. Distant ticks therefore cannot accumulate timing error.
+
+**Pattern Swing is not applied to Piano Roll notes in Phase 4B.** Swing remains a Phase 3 Pattern sixteenth-grid overlay. Piano Roll timing is always straight 960-PPQ.
+
+Known identity at 48000 Hz / 120.000 BPM:
+
+| Tick | Sample |
+| --- | --- |
+| 0 | 0 |
+| 240 | 6000 |
+| 480 | 12000 |
+| 960 | 24000 |
+
+Fractional cases (44100 Hz / 120 BPM, 48000 Hz / 123.456 BPM) are compared against an independent absolute `floor(x + 0.5)` reference, including distant ticks such as 960, 96000, and 960000.
+
+`musicalTickToTimelineTicks` converts a musical end through 48000 Hz samples then `samplesToTicks` so WAV export range can cover the session sequence. That helper is not the audio-callback clock.
+
+## Note interval mapping
+
+A `PianoRollNote` occupies the half-open musical interval `[startTick, startTick + lengthTicks)`.
+
+```
+noteOnSample  = sampleForMusicalTick(startTick)
+noteOffSample = sampleForMusicalTick(startTick + lengthTicks)
+```
+
+The voice may contribute on `[noteOnSample, noteOffSample)` subject to source natural end. A note starting exactly at a block boundary belongs to that block. A note ending exactly at `blockStart` contributes nothing to that block.
+
+### Sub-sample-sized notes
+
+Musical ticks can be finer than one engine sample at some rate/tempo combinations. If two tick boundaries quantize to the same sample, `noteOffSample <= noteOnSample` and the note produces **zero** audio samples. It is not stretched to one sample. Typical musical lengths (120 / 240 / 480 ticks) are unaffected at ordinary rates.
 
 ## Bounds
 
@@ -41,54 +86,42 @@ Visual grid in Phase 4A assumes 4/4. There is no time-signature editor.
 - `startTick + lengthTicks` does not overflow `int64`
 - `startTick + lengthTicks <= maxNoteEndTick`
 
-`maxMusicalTick` / `maxNoteEndTick` are `3840 * 100000` (100000 bars of 4/4). That is generous for long projects and rejects pathological values. Addition is checked before use.
+`maxMusicalTick` / `maxNoteEndTick` are `3840 * 100000` (100000 bars of 4/4).
 
-There is **no** tick-to-engine-sample mapping in Phase 4A.
+Compiled note count is bounded by `maxNotesPerSequence` (**65536**). Excess notes are omitted with a compile warning.
 
 ## Note model
 
 `essekstudio_core::PianoRollNote`:
 
-- `id` — stable `EntityId` from `makeEntityId()`. Not vector index, pitch, start, rectangle, or widget address
+- `id` — stable `EntityId` from `makeEntityId()`
 - `startTick` — musical start, `>= 0`
 - `lengthTicks` — duration, `>= 1`
 - `pitch` — integer 0..127
 - `velocity` — integer 1..127 (same range as Pattern steps; default 127)
 - `insertionOrder` — stable tie-break for equal start/pitch
 
-Interval is half-open: `[startTick, startTick + lengthTicks)`.
+Two otherwise identical notes remain separate entities. Same-pitch overlap is legal and produces independent voices.
 
-Two otherwise identical notes remain separate entities. Same-pitch overlap, different-pitch overlap, identical start, and identical duration are all legal. There is no monophony rule and no deduplication.
+Pitch 60 displays as **C4**. Display strings (`midiPitchName`) are derived only.
 
-Pitch 60 displays as **C4**. Display strings (`midiPitchName`) are derived only. Integer pitch remains authority. Examples: 60 → C4, 61 → C#4, 69 → A4, 0 → C-1, 127 → G9.
-
-## Sequence
+## Sequence and root pitch
 
 `essekstudio_core::PianoRollSequence` is JUCE-free session state:
 
 - stable sequence `id`
 - display name (default `Piano Roll`)
 - `assetId` — project imported-audio `EntityId`, or empty
-- ordered `notes[]` (insertion-order storage, max 16384)
+- `rootPitch` — integer 0..127, default **60** (C4 = original source speed)
+- ordered `notes[]` (insertion-order storage, max 65536)
 
-The sequence does not store a filesystem path, `PreparedBuffer`, `sourceIndex`, PCM, or a decoder. A missing/unresolved asset keeps the same `assetId`. It is not silently rebound. Editing still works with an unresolved source.
+`setRootPitch` rejects values outside 0..127 and leaves the sequence unchanged. Root is not persisted. It is not a stored note-name string.
 
-The sequence is **not** owned by note widgets. `AudioFoundationComponent` owns `PianoRollEditor`; `PianoRollComponent` renders and edits it. Destroying or rebuilding the Piano Roll UI does not itself define musical state.
+The sequence does not store a filesystem path, `PreparedBuffer`, `sourceIndex`, PCM, or a decoder. A missing/unresolved asset keeps the same `assetId`. Notes then produce no prepared playback events. Editing still works with an unresolved source. The compiler does not rebind to another asset.
 
-## Operations
+`endTick()` is the maximum `startTick + lengthTicks` (or 0 if empty). It is used only for export range, not as a loop length.
 
-All mutations validate before write. Failure returns empty/false and leaves the entire sequence unchanged.
-
-- `addNote(startTick, lengthTicks, pitch, velocity)`
-- `removeNote(noteId)`
-- `moveNote(noteId, newStartTick, newPitch)` — atomic; preserves id, duration, velocity
-- `resizeNote(noteId, newLengthTicks)` — minimum 1 tick; preserves id, start, pitch, velocity
-- `setNoteVelocity(noteId, velocity)`
-- `editNote(...)` — atomic inspector commit of start, length, pitch, velocity
-
-Move must not apply start then discover pitch is invalid.
-
-UI-created notes default to length **240** ticks (or the current snap length) and velocity **127**. The domain accepts any valid tick length.
+`PianoRollEditor` owns one `PianoRollSequence`. Snap and selection are editor state, not musical authority. `resetSession` replaces the sequence (new id, empty notes, default root 60, cleared asset and selection). Opening a project calls this.
 
 ## Ordering
 
@@ -98,71 +131,151 @@ UI-created notes default to length **240** ticks (or the current snap length) an
 2. `pitch`
 3. `insertionOrder`
 
-EntityId lexical order is not musical order. Equal start/pitch notes remain deterministic.
+Prepared note-ons that quantize to the same engine sample keep that canonical order, then `sourceIndex` if needed. EntityId lexical order is not musical order.
 
-## Editor helper
+## Prepared playback
 
-`PianoRollEditor` owns one `PianoRollSequence`. Snap and selection are editor state, not musical authority and not persisted.
+`compilePreparedPianoRoll` runs on the control/compile thread from:
 
-- default snap: 1/16 = 240 ticks
-- snap options: 1/4 = 960, 1/8 = 480, 1/16 = 240, 1/32 = 120
-- one selected note, identified by NoteId
-- `addNoteAt` snaps start and uses current snap as default length
-- `resetSession` replaces the sequence (new id, empty notes, cleared asset and selection). Opening a project calls this. Session notes therefore disappear on project reconstruction in Phase 4A
+- `PianoRollSequence`
+- project Tempo (milli-BPM)
+- render sample rate
+- prepared sampler source index map
+- session root pitch
 
-Snap does not restrict domain notes to snapped positions.
+into an immutable `PreparedPianoRoll` on `EngineSnapshot`:
+
+```
+PreparedPianoRollNote {
+  noteOnSample, noteOffSample,
+  sourceIndex, orderIndex,
+  phaseIncrementQ32, gain
+}
+```
+
+The audio callback inspects only that prepared vector. It does not read `PianoRollSequence`, editor widgets, or project JSON.
+
+PCM is the existing `PreparedBuffer` already used by clips and Pattern one-shots. Compile does not decode, allocate a second sample cache, or load from disk in the callback.
+
+## Pitch
+
+Playback-rate ratio:
+
+`ratio = 2 ^ ((notePitch - rootPitch) / 12)`
+
+Examples: unison `1.0`, +12 `2.0`, -12 `0.5`, +7 approximately `1.4983070768766815`.
+
+This is playback-speed transposition, **not** time stretching. Higher pitch consumes the source faster. Lower pitch consumes it slower. There is no looping, formant correction, or pitch bend.
+
+`exp2` / `pow` run only in `phaseIncrementForSemitones` at compile time. The callback never calls them.
+
+## Fixed-point source phase
+
+Realtime source position is unsigned **32.32** fixed point (`uint64_t`):
+
+- high 32 bits: source frame index
+- low 32 bits: fractional source-frame position
+
+Unity increment: `phaseOneQ32 = 1 << 32`. Octave up: `2 << 32`. Octave down: `1 << 31`.
+
+Non-octave ratios are quantized by `llround(ratio * 2^32)` to a positive `uint64`. Exact integer octaves use bit shifts (no `exp2`). Increment `0` is rejected. Octave shifts of 32 or more fail. Overflow while adding the increment deactivates the voice.
+
+Seek reconstruction:
+
+`sourcePhase = elapsedOutputFrames * phaseIncrementQ32`
+
+with checked unsigned multiply. If that product overflows, the note is not reconstructed.
+
+## Interpolation
+
+Non-integer source positions use linear interpolation:
+
+```
+i = floor(sourcePhase)
+f = fractionalPart(sourcePhase)
+out = source[i] * (1 - f) + source[i + 1] * f
+```
+
+If `i + 1` is past the last frame, the last frame is held for that output sample (`second = first`). The voice then ends when the next phase index is `>= frameCount`. It does not read beyond the buffer, loop, or repeat the last sample forever.
+
+## Unity fast path
+
+When `phaseIncrementQ32 == 1 << 32` and the fractional phase is 0, mixing uses the existing integer `mixVoiceSpan` copy, the same path as Pattern/Trigger Sample one-shots. Pitch-equals-root at velocity 127 therefore preserves one-shot source fidelity until note-off or source end.
+
+## Velocity
+
+Gain is the existing Pattern curve: `velocity / 127`, with 127 exactly `1.0f` (`stepVelocityToGain`). There is no second Piano Roll curve. Gain is captured on the voice at start.
+
+## Voice lifetime
+
+Piano Roll note-off is a **hard gate**. At `noteOffSample` the voice stops. There is no fade, release, loop, or sustain.
+
+Actual lifetime is `min(musical note-off, natural source completion)`. A long note with a short or high-pitched source ends when source frames are exhausted. A short note with a long source ends exactly at `noteOffSample`.
+
+Pattern one-shots and Trigger Sample remain `gated = false`, `pitched = false`, unity increment, natural-end only. Piano Roll duration and root pitch do not apply to them.
+
+Same-pitch overlapping notes occupy independent voices. Note-off never means “stop all voices of pitch 60”. Voice identity is the prepared occurrence (`noteOnSample`, `orderIndex`, captured increment/gain/off), not pitch.
+
+Capacity remains the shared **32-voice** pool. Steal policy is unchanged: oldest `startSample`, then lowest index. Pattern hits, Trigger Sample, and Piano Roll notes compete for the same pool.
+
+## Playback modes
+
+Session `PlaybackMode` is Pattern / Song / **Piano Roll**. Default on launch and after open is **Pattern**. It is not persisted.
+
+- **Pattern:** selected Pattern loops as in Phase 3E. Playlist Pattern clips do not fire. Piano Roll notes do not fire.
+- **Song:** playlist Pattern clips fire. Selected Pattern does not auto-loop. Piano Roll notes do not fire.
+- **Piano Roll:** Pattern auto-loop and playlist Pattern arrangement are disabled. The current session sequence plays once from transport sample 0 = MusicalTick 0. After the last note, Piano Roll contributes silence. There is **no** automatic Piano Roll loop.
+
+Existing ordinary audio clips keep their established clip-mix behaviour. The three sequencers are never compiled into one snapshot together.
+
+Transport remains the only clock. Editor scroll and workspace tabs are not playback origin. Stop follows existing engine transport: no new Piano Roll voices start while stopped.
+
+## Live edit vs seek
+
+Piano Roll edits run on the UI/control thread, rebuild `PreparedPianoRoll`, and publish through the existing snapshot mailbox at a normal block boundary.
+
+Live snapshot generation change (not a transport jump):
+
+- already-started voices keep captured `phaseIncrement`, `gain`, and `noteOffSample`
+- future note-ons use the new sequence
+- a newly added note whose note-on is already in the past does **not** retro-fire
+- moved/deleted notes do not kill or retune already-running voices
+
+Transport discontinuity / seek **does** reconstruct:
+
+if `noteOnSample < targetSample < noteOffSample` and the computed source phase still points inside the buffer, the voice resumes at that phase (not source frame 0). Seek target equal to `noteOnSample` starts from phase 0. Seek target `>= noteOffSample` does not reconstruct. A musically still-active note whose pitched source has already ended is not reconstructed.
+
+## Realtime rules
+
+The audio callback may inspect immutable `PreparedPianoRoll`, perform fixed-point phase arithmetic, linear interpolation, bounded voice mix, and sample-position compares.
+
+It must not call `exp2`/`pow`, allocate, grow vectors, decode, access `PianoRollSequence`, inspect JUCE widgets, parse project state, perform file I/O, wait on mutexes, or create prepared note data.
+
+Realtime-style block rendering and `OfflineRenderer` share the same tick mapping, prepared notes, phase increment, interpolation, voice lifetime, and gain. Given identical sequence, source, root, Tempo, sample rate, origin, and duration, outputs are equivalent. Block size does not change output.
+
+WAV export uses the current session PlaybackMode. In Piano Roll mode the export range also covers `endTick()` converted to timeline ticks.
 
 ## Piano Roll workspace
 
-The editor is a first-class DAW workspace, not a debug form under the Channel Rack.
+Workspace tabs remain **Arrangement** | **Piano Roll**. Shared chrome keeps Import WAV, Save/Open, Export WAV, clip gain/pan/loop, transport, BPM, Swing%, test tone, Trigger Sample, and device diagnostics.
 
-Workspace tabs: **Arrangement** | **Piano Roll**. Arrangement keeps the audio timeline, Pattern playlist, and Channel Rack. Piano Roll occupies the remaining editor area. Transport, BPM, Swing, Pattern/Song mode, Trigger Sample, import/save/export remain on the shared chrome. Existing Phase 3 workflows stay reachable.
+Phase 4B adds only:
 
-Layout:
+- compact transport mode selector: **Pattern / Song / Piano Roll**
+- compact Root control on the Piano Roll toolbar (0..127 plus derived name, e.g. `60` / `C4`)
 
-- compact toolbar: Snap, Source (project assets), Delete, selected Pitch / Start / Length / Vel
-- bar/beat timeline ruler
-- left piano-key pitch reference (natural vs sharp/flat rows, C labels, octave boundaries)
-- note grid with bar / quarter / sixteenth hierarchy
-- vertical and horizontal scrolling; drawing maps all 128 pitches (row 0 = pitch 127 at the top). Initial view scrolls near C4
-- 16 bars of 4/4 editor range. Notes are not limited to on-screen pixels; the domain is independent of view
-
-Visual language is original EssekStudio dark styling (neutral grid, teal notes, gold selection). Interaction density is inspired by a compact desktop DAW / FL Studio-style workspace. Artwork, branding, icons, assets, and proprietary FL layouts are not copied.
-
-## Interactions
-
-- double-click empty grid: create at snapped position and clicked pitch
-- click note: select by NoteId
-- drag: move start (snapped) and pitch by row; commit through `moveNote`
-- right-edge drag: resize length (snapped); start is not mutated
-- Delete / Backspace (when the grid has focus) and the Delete button: remove the selected note only
-- inspector fields: precision editor; invalid values restore the previous state
-- Source combo: `(none)`, imported assets, or `unresolved source` when `assetId` does not resolve
-
-Rectangle coordinates are view-only. They are not stored on the note.
-
-## Audio (none)
-
-Piano Roll notes must not:
-
-- call `SamplerEngine`
-- trigger Trigger Sample
-- generate Pattern events
-- appear in Song arrangement
-- alter WAV export
-- enter `EngineSnapshot`
-
-The audio callback is unchanged for note scheduling. No note traversal, note queues, callback locks, pitch processing, or tick-to-sample mapping is added.
+The grid, piano-key strip, snap, note rectangles, and dark DAW presentation are unchanged. Mode switching is explicit; entering the Piano Roll workspace does not silently change PlaybackMode.
 
 ## Persistence
 
-Schema stays **4**. `serializeProjectJson` does not emit Piano Roll fields. Schema 1/2/3/4 migrations are unchanged.
+Schema stays **4**. `serializeProjectJson` does not emit Piano Roll fields, root pitch, PlaybackMode, prepared phase increments, or derived sample positions. Schema 1/2/3/4 migrations are unchanged.
 
-## Phase 4B boundary (not implemented)
+## Phase 4C boundary (not implemented)
 
 ```
-NoteSequence + source/root pitch + Tempo + sample rate
-  → deterministic pitched voices with exact note-on / note-off
+validated pitched Piano Roll playback
+  + persistent note sequence / note clip identity
+  → schema-backed Piano Roll clips
 ```
 
-Not in Phase 4A: note playback, pitched sampler voices, root-note mapping, Piano Roll persistence, playlist note clips, MIDI devices, MIDI file I/O, pitch bend, CC, aftertouch, sustain, automation, or Pattern ↔ Piano Roll conversion.
+Not in Phase 4B: Piano Roll persistence, playlist note clips, MIDI devices, MIDI file I/O, pitch bend, MIDI CC, aftertouch, sustain, sample looping, time stretching, formant correction, per-note pan or automation, note probability, arbitrary tuning, tempo/swing automation, time-signature editing, or schema 5.

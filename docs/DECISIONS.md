@@ -96,4 +96,14 @@ Phase 4A stores pitched notes as JUCE-free `PianoRollSequence` / `PianoRollNote`
 
 This is a distinct domain from `TimelineTime` wall-clock ticks and from Pattern sixteenth steps. `tickForSongStep(n) = n * 240` is a conversion helper only; Pattern-clip persistence is unchanged. Schema stays 4. Notes are not written to `project.json`. Opening a project resets the session sequence.
 
-The Piano Roll UI is a projection. `AudioFoundationComponent` owns the editor. Notes are not compiled into `EngineSnapshot` and produce no audio. Phase 4B owns pitched sampler scheduling.
+The Piano Roll UI is a projection. `AudioFoundationComponent` owns the editor. Phase 4A notes were not compiled into `EngineSnapshot` and produced no audio. Phase 4B compiles them into `PreparedPianoRoll` (ADR-021).
+
+## ADR-021: Sample-accurate pitched Piano Roll playback without persistence
+
+Phase 4B maps absolute 960-PPQ ticks to engine samples with `sampleForMusicalTick`: checked `round_half_up(tick * rate * 60000 / (960 * milliBpm))`. Pattern Swing is not applied. Note-on/off are half-open sample intervals derived from absolute tick ends, not accumulated rounded durations. If quantized off <= on, the note is silent.
+
+Session root pitch defaults to 60 (C4). Ratio is `2^((P-R)/12)`, prepared once as unsigned 32.32 `phaseIncrementQ32` (`exp2` only at compile). Callback mixing uses that increment plus linear interpolation, with a unity integer fast path when increment is `1<<32` and fraction is 0. Velocity reuses `stepVelocityToGain`.
+
+`SamplerEngine` voices gain `gated` / `pitched` / `noteOffSample` / `sourcePhaseQ32` / `phaseIncrementQ32`. Pattern and Trigger Sample one-shots stay ungated unity-rate natural-end voices on the same 32-voice pool. Same-pitch overlaps are independent voices. Live snapshot edits capture pitch/gain/note-off; they do not retro-fire. Transport seek reconstructs sounding notes at `elapsed * increment` and skips naturally exhausted sources.
+
+PlaybackMode extends to Pattern / Song / Piano Roll (session-only, default Pattern). The three sequencers are mutually exclusive. Piano Roll mode plays the finite session sequence once from transport origin; it does not loop. Schema remains 4. Prepared phase increments and sample positions are not persisted.

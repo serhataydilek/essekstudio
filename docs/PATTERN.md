@@ -247,7 +247,7 @@ Only the selected Pattern is compiled into `PreparedPattern`. The callback never
 
 ## UI
 
-A BPM text field sits on the transport row (default 120, range 20–300). A Swing% field sits beside it (default 50, range 50–75). A Pattern/Song mode box sits beside Swing. The Channel Rack has a Pattern selector plus New / Duplicate / Rename / Delete. Delete is disabled when only one Pattern exists or when playlist clips still reference the selected Pattern. Clicking a rack step toggles active/inactive and selects that step. A compact Vel editor (1–127) edits the selected step through `Pattern::setStepVelocity`. The playlist lane shows Pattern clips by resolved Pattern name; Add Pattern Clip uses the selected Pattern with default length `stepCount` and an explicit Start Step field. Apply writes start/length; Delete Clip removes only that placement. Widgets remain projections of `ProjectDocument`. Edits call `AudioEngine::setProject`, which compiles according to the current PlaybackMode.
+A BPM text field sits on the transport row (default 120, range 20–300). A Swing% field sits beside it (default 50, range 50–75). A Pattern/Song/Piano Roll mode box sits beside Swing. The Channel Rack has a Pattern selector plus New / Duplicate / Rename / Delete. Delete is disabled when only one Pattern exists or when playlist clips still reference the selected Pattern. Clicking a rack step toggles active/inactive and selects that step. A compact Vel editor (1–127) edits the selected step through `Pattern::setStepVelocity`. The playlist lane shows Pattern clips by resolved Pattern name; Add Pattern Clip uses the selected Pattern with default length `stepCount` and an explicit Start Step field. Apply writes start/length; Delete Clip removes only that placement. Widgets remain projections of `ProjectDocument`. Edits call `AudioEngine::setProject`, which compiles according to the current PlaybackMode.
 
 ## Playlist Pattern clips (Phase 3F)
 
@@ -279,13 +279,14 @@ A Pattern referenced by any playlist clip cannot be deleted until those clips ar
 
 PlaybackMode is session state (default Pattern) and is not written to `project.json`. Opening a project resets to Pattern.
 
-- **Pattern:** selected Pattern loops exactly as Phase 3E. Playlist clips produce no sampler events. Existing audio clips are unchanged.
-- **Song:** selected Pattern does not auto-repeat. Playlist Pattern clips generate arranged events. Existing audio clips remain on their tick/sample path. Manual Trigger Sample is unchanged.
+- **Pattern:** selected Pattern loops exactly as Phase 3E. Playlist clips produce no sampler events. Piano Roll notes produce no sampler events. Existing audio clips are unchanged.
+- **Song:** selected Pattern does not auto-repeat. Playlist Pattern clips generate arranged events. Piano Roll notes produce no sampler events. Existing audio clips remain on their tick/sample path. Manual Trigger Sample is unchanged.
+- **Piano Roll:** Pattern auto-loop and playlist Pattern arrangement are disabled. The session `PianoRollSequence` plays once from transport origin. Existing audio clips remain on their established clip-mix path. Manual Trigger Sample is unchanged.
 
-The two modes are never mixed in one snapshot. Mode changes publish a new snapshot at a normal block boundary; already-running voices continue; past events of the newly activated mode are not reconstructed.
+The three modes are never mixed in one snapshot. Mode changes publish a new snapshot at a normal block boundary; already-running voices continue; past events of the newly activated mode are not reconstructed.
 
 Audio-clip timeline coordinates remain ticks/samples. Pattern-clip display x/width is derived from `sampleForPatternStep` plus the current Tempo/Swing and timeline scale. Tempo changes can therefore move Pattern clips relative to sample-anchored audio clips; placement on disk stays musical.
 
 Not in the Pattern/playlist domain: automation lanes, MIDI clips, tempo or swing automation, time-signature changes, per-clip transpose/velocity/swing/probability, clip fades, clip automation, pattern chaining/scene launching, audio warping, microtiming, or ratchets.
 
-Phase 4A added a session-only Piano Roll note model that is **not** converted to or from Pattern steps; see `docs/PIANO_ROLL.md`.
+Phase 4A/4B added a session-only Piano Roll note model that is **not** converted to or from Pattern steps; see `docs/PIANO_ROLL.md`.

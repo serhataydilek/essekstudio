@@ -16,11 +16,13 @@ Live UI triggers (`SamplerEngine::requestLiveTrigger`) use the same 16-slot lock
 
 ## Voices
 
-`SamplerEngine` holds a fixed pool of **32** voices. A voice is a one-shot: it reads the source from the chosen frame (usually 0) until the prepared buffer ends, then becomes inactive and reusable. There is no loop, pitch, speed, or time-stretch. Each voice stores a scalar **gain** captured at `startVoice`. Pattern velocity compiles to that gain (`velocity / 127`, with 127 as exactly `1.0f`). Scheduled `PreparedSamplerTrigger`s and live Trigger Sample default to unity gain.
+`SamplerEngine` holds a fixed pool of **32** voices. An ungated one-shot (`gated = false`, `pitched = false`) reads the source from the chosen frame until the prepared buffer ends, then becomes inactive and reusable. There is no loop or time-stretch on that path. Each voice stores a scalar **gain** captured at start. Pattern velocity compiles to that gain (`velocity / 127`, with 127 as exactly `1.0f`). Scheduled `PreparedSamplerTrigger`s and live Trigger Sample default to unity gain.
 
-Overlapping triggers of the same source occupy distinct voices and **sum**, each at its captured gain. There is no normalisation by voice count. Changing Pattern velocity after a voice has started does not change that voice.
+Phase 4B Piano Roll notes use the same pool as duration-gated pitched voices: `gated = true`, `pitched = true`, prepared `phaseIncrementQ32`, `sourcePhaseQ32`, and `noteOffSample`. Note-off is a hard gate. Source natural end also stops the voice. Unity increment with zero fraction uses the existing integer mix span. Non-unity uses per-sample linear interpolation and does not read past the last source frame.
 
-When a render block is not contiguous with the previous block, the pool resets. Triggers and pattern events whose one-shots still overlap the new block are reconstructed at the matching source frame so a nonzero offline start stays sample-accurate. A new snapshot generation (pattern/tempo republish) does **not** reset voices: already-started one-shots continue and future events use the new prepared schedule.
+Overlapping triggers or notes of the same source occupy distinct voices and **sum**, each at its captured gain. Same-pitch Piano Roll overlaps are independent; note-off does not key by pitch. There is no normalisation by voice count. Changing Pattern velocity, Piano Roll pitch/velocity/length, or root pitch after a voice has started does not change that voice.
+
+When a render block is not contiguous with the previous block, the pool resets. Triggers, pattern events, arrangement events, and Piano Roll notes whose voices still overlap the new block are reconstructed at the matching source frame or 32.32 phase so a nonzero offline start stays sample-accurate. A new snapshot generation (pattern/tempo/Piano Roll republish) does **not** reset voices: already-started voices continue and future events use the new prepared schedule.
 
 ## Capacity
 
@@ -40,7 +42,7 @@ clear → `mixPreparedClips` → `SamplerEngine::mix` → transport advance → 
 
 Offline export uses the same clip mixer and sampler mixer with a private snapshot and a `SamplerEngine` that lives for the job. Test tone stays live-only. Realtime-style block rendering and `renderOfflineToBuffers` match for identical snapshots.
 
-Sampler schedule state is **not** project data. Musical sequencer and playlist state (Patterns, Tempo, Swing, selectedPatternId, Pattern clips) is schema **4**. Prepared event sample positions and PlaybackMode are never persisted.
+Sampler schedule state is **not** project data. Musical sequencer and playlist state (Patterns, Tempo, Swing, selectedPatternId, Pattern clips) is schema **4**. Prepared event sample positions, phase increments, PlaybackMode, Piano Roll notes, and root pitch are never persisted.
 
 ## Phase 3B / 3C / 3D / 3E / 3F
 
@@ -48,4 +50,4 @@ Phase 3B stores Patterns and steps. Phase 3C compiles `enumerateActiveSteps` plu
 
 The Phase 3A live `requestLiveTrigger` queue is **not** the sequencer path. It remains a development one-shot at the next mixed block start, always at unity gain.
 
-Phase 4A Piano Roll notes are session-only editor state. They are not compiled into `PreparedPattern`, `PreparedArrangement`, or scheduled sampler triggers. See `docs/PIANO_ROLL.md`.
+Phase 4A/4B Piano Roll notes are session-only editor state compiled into `PreparedPianoRoll` only in Piano Roll playback mode. They are not Pattern events and are not Song arrangement events. See `docs/PIANO_ROLL.md`.

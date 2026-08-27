@@ -130,7 +130,7 @@ Schema 3 has no playlist object. On load it receives an empty in-memory Pattern-
 
 Schema 1 and 2 still take their existing migrations, then receive the same empty playlist.
 
-PlaybackMode (Pattern / Song) is session control state and is **not** persisted.
+PlaybackMode (Pattern / Song / Piano Roll) is session control state and is **not** persisted.
 
 ## Schema 4
 
@@ -181,6 +181,6 @@ Device preferences remain at the JUCE user-application-data path (`essekstudio/a
 
 Exported 24-bit stereo PCM WAV files are external render outputs. They are not stored inside the `.essekstudio` directory and are not project schema.
 
-## Session-only Piano Roll (Phase 4A)
+## Session-only Piano Roll (Phase 4A / 4B)
 
-Schema remains **4**. `PianoRollSequence` / `PianoRollNote` are runtime session state. They are not written to `project.json`. There is no schema-5 placeholder. Opening a project or reconstructing the session discards the note sequence. Pattern clips still persist `startStep` / `lengthSteps`; `tickForSongStep` is a conversion helper only.
+Schema remains **4**. `PianoRollSequence` / `PianoRollNote`, session root pitch, PlaybackMode, prepared phase increments, and derived sample positions are runtime session state. They are not written to `project.json`. There is no schema-5 placeholder. Opening a project or reconstructing the session discards the note sequence and resets root to 60 and mode to Pattern. Pattern clips still persist `startStep` / `lengthSteps`; `tickForSongStep` is a conversion helper only.
