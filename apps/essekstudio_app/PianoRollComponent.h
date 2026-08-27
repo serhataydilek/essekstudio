@@ -78,6 +78,12 @@ private:
     void applySnapFromBox();
     void applyAssetFromBox();
     void applyRootFromEditor();
+    void rebuildSequenceSelector();
+    void selectSequenceFromBox();
+    void applySequenceRename();
+    void createSequence();
+    void duplicateSequence();
+    void deleteSequence();
     void notifyEdited();
     void scrollToDefaultPitch();
     [[nodiscard]] juce::Rectangle<int> noteBounds(const core::PianoRollNote& note) const;
@@ -95,6 +101,11 @@ private:
     SyncedViewport gridViewport {*this};
     juce::Label snapCaption;
     juce::ComboBox snapBox;
+    juce::ComboBox sequenceBox;
+    juce::TextEditor sequenceNameEditor;
+    juce::TextButton newSequenceButton { "New" };
+    juce::TextButton duplicateSequenceButton { "Duplicate" };
+    juce::TextButton deleteSequenceButton { "Delete" };
     juce::Label sourceCaption;
     juce::ComboBox sourceBox;
     juce::Label rootCaption;
@@ -111,6 +122,7 @@ private:
     juce::TextEditor velocityEditor;
     std::vector<core::EntityId> selectableAssetIds;
     bool rebuildingAssets {false};
+    bool rebuildingSelector {false};
     bool scrolledToDefault {false};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PianoRollComponent)

@@ -116,7 +116,7 @@ void PianoRollComponent::NoteGrid::paint(juce::Graphics& graphics)
         graphics.drawVerticalLine(juce::roundToInt(x), 0.0f, static_cast<float>(getHeight()));
     }
 
-    const auto ordered = owner.editor.sequence.notesInMusicalOrder();
+    const auto ordered = owner.editor.sequence().notesInMusicalOrder();
     for (const auto& note : ordered)
     {
         auto bounds = owner.noteBounds(note).toFloat();
@@ -289,6 +289,13 @@ PianoRollComponent::PianoRollComponent(core::PianoRollEditor& rollEditor, core::
         addAndMakeVisible(*label);
     }
 
+    sequenceBox.onChange = [this] { selectSequenceFromBox(); };
+    sequenceNameEditor.setInputRestrictions(core::maxSequenceNameBytes);
+    sequenceNameEditor.onReturnKey = [this] { applySequenceRename(); };
+    sequenceNameEditor.onFocusLost = [this] { applySequenceRename(); };
+    newSequenceButton.onClick = [this] { createSequence(); };
+    duplicateSequenceButton.onClick = [this] { duplicateSequence(); };
+    deleteSequenceButton.onClick = [this] { deleteSequence(); };
     snapBox.addItem("1/4", 4);
     snapBox.addItem("1/8", 8);
     snapBox.addItem("1/16", 16);
@@ -313,6 +320,11 @@ PianoRollComponent::PianoRollComponent(core::PianoRollEditor& rollEditor, core::
     lengthEditor.onFocusLost = [this] { applyInspector(); };
     velocityEditor.onFocusLost = [this] { applyInspector(); };
 
+    addAndMakeVisible(sequenceBox);
+    addAndMakeVisible(sequenceNameEditor);
+    addAndMakeVisible(newSequenceButton);
+    addAndMakeVisible(duplicateSequenceButton);
+    addAndMakeVisible(deleteSequenceButton);
     addAndMakeVisible(snapBox);
     addAndMakeVisible(sourceBox);
     addAndMakeVisible(rootEditor);
@@ -335,6 +347,18 @@ PianoRollComponent::PianoRollComponent(core::PianoRollEditor& rollEditor, core::
 void PianoRollComponent::resized()
 {
     auto bounds = getLocalBounds();
+    auto sequenceBar = bounds.removeFromTop(26);
+    sequenceBox.setBounds(sequenceBar.removeFromLeft(180));
+    sequenceBar.removeFromLeft(6);
+    sequenceNameEditor.setBounds(sequenceBar.removeFromLeft(140));
+    sequenceBar.removeFromLeft(6);
+    newSequenceButton.setBounds(sequenceBar.removeFromLeft(52));
+    sequenceBar.removeFromLeft(4);
+    duplicateSequenceButton.setBounds(sequenceBar.removeFromLeft(80));
+    sequenceBar.removeFromLeft(4);
+    deleteSequenceButton.setBounds(sequenceBar.removeFromLeft(64));
+
+    bounds.removeFromTop(2);
     auto toolbar = bounds.removeFromTop(28);
     snapCaption.setBounds(toolbar.removeFromLeft(36));
     snapBox.setBounds(toolbar.removeFromLeft(72));
@@ -379,6 +403,7 @@ void PianoRollComponent::paint(juce::Graphics& graphics)
 
 void PianoRollComponent::refreshFromModel()
 {
+    rebuildSequenceSelector();
     rebuildAssetChoices();
     syncInspector();
     grid.repaint();
@@ -407,11 +432,11 @@ void PianoRollComponent::rebuildAssetChoices()
         if (asset.missing)
             label += " (missing)";
         sourceBox.addItem(label, itemId);
-        if (asset.id == editor.sequence.assetId())
+        if (asset.id == editor.sequence().assetId())
             selected = itemId;
         ++itemId;
     }
-    if (editor.sequence.assetId().empty())
+    if (editor.sequence().assetId().empty())
         selected = 1;
     else if (selected == 1)
     {
@@ -443,8 +468,8 @@ void PianoRollComponent::applyInspector()
 
 void PianoRollComponent::syncInspector()
 {
-    rootEditor.setText(juce::String(editor.sequence.rootPitch()), juce::dontSendNotification);
-    rootNameLabel.setText(juce::String(core::midiPitchName(editor.sequence.rootPitch())),
+    rootEditor.setText(juce::String(editor.sequence().rootPitch()), juce::dontSendNotification);
+    rootNameLabel.setText(juce::String(core::midiPitchName(editor.sequence().rootPitch())),
                           juce::dontSendNotification);
     if (const auto* note = editor.selectedNote())
     {
@@ -546,12 +571,12 @@ int PianoRollComponent::pitchAtY(int y) const noexcept
 
 const core::PianoRollNote* PianoRollComponent::noteAt(juce::Point<int> position) const
 {
-    const auto ordered = editor.sequence.notesInMusicalOrder();
+    const auto ordered = editor.sequence().notesInMusicalOrder();
     for (auto it = ordered.rbegin(); it != ordered.rend(); ++it)
     {
         if (noteBounds(*it).contains(position))
         {
-            return editor.sequence.findNote(it->id);
+            return editor.sequence().findNote(it->id);
         }
     }
     return nullptr;
@@ -561,6 +586,82 @@ bool PianoRollComponent::nearResizeEdge(const core::PianoRollNote& note, int x) 
 {
     const auto bounds = noteBounds(note);
     return x >= bounds.getRight() - resizeHandle && x <= bounds.getRight() + 2;
+}
+
+void PianoRollComponent::rebuildSequenceSelector()
+{
+    rebuildingSelector = true;
+    sequenceBox.clear(juce::dontSendNotification);
+    int selectedItem = 0;
+    for (int i = 0; i < static_cast<int>(document.pianoRollSequences().size()); ++i)
+    {
+        const auto& sequence = document.pianoRollSequences()[static_cast<std::size_t>(i)];
+        sequenceBox.addItem(juce::String::fromUTF8(sequence.name().c_str()), i + 1);
+        if (sequence.id() == document.selectedPianoRollSequenceId())
+            selectedItem = i + 1;
+    }
+    if (selectedItem > 0)
+        sequenceBox.setSelectedId(selectedItem, juce::dontSendNotification);
+    if (const auto* sequence = document.selectedPianoRollSequence())
+        sequenceNameEditor.setText(juce::String::fromUTF8(sequence->name().c_str()), juce::dontSendNotification);
+    deleteSequenceButton.setEnabled(document.pianoRollSequences().size() > 1);
+    rebuildingSelector = false;
+}
+
+void PianoRollComponent::selectSequenceFromBox()
+{
+    if (rebuildingSelector)
+        return;
+    const auto index = sequenceBox.getSelectedId() - 1;
+    if (index < 0 || index >= static_cast<int>(document.pianoRollSequences().size()))
+        return;
+    if (!document.selectPianoRollSequence(document.pianoRollSequences()[static_cast<std::size_t>(index)].id()))
+        return;
+    editor.resetEditorState();
+    refreshFromModel();
+    notifyEdited();
+}
+
+void PianoRollComponent::applySequenceRename()
+{
+    const auto* sequence = document.selectedPianoRollSequence();
+    if (sequence == nullptr)
+        return;
+    if (!document.renamePianoRollSequence(sequence->id(), sequenceNameEditor.getText().toStdString()))
+    {
+        sequenceNameEditor.setText(juce::String::fromUTF8(sequence->name().c_str()), juce::dontSendNotification);
+        return;
+    }
+    rebuildSequenceSelector();
+    notifyEdited();
+}
+
+void PianoRollComponent::createSequence()
+{
+    if (document.createPianoRollSequence().empty())
+        return;
+    editor.resetEditorState();
+    refreshFromModel();
+    notifyEdited();
+}
+
+void PianoRollComponent::duplicateSequence()
+{
+    const auto source = document.selectedPianoRollSequenceId();
+    if (document.duplicatePianoRollSequence(source).empty())
+        return;
+    editor.resetEditorState();
+    refreshFromModel();
+    notifyEdited();
+}
+
+void PianoRollComponent::deleteSequence()
+{
+    if (!document.removePianoRollSequence(document.selectedPianoRollSequenceId()))
+        return;
+    editor.resetEditorState();
+    refreshFromModel();
+    notifyEdited();
 }
 
 }

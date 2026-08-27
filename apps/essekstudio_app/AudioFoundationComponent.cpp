@@ -115,6 +115,8 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
       pianoRoll(pianoRollEditor, document),
       deviceSelector(audioEngine.deviceManager(), 0, 0, 1, 2, false, false, true, false)
 {
+    pianoRollEditor.bind(document);
+    pianoRoll.refreshFromModel();
     title.setText("essekstudio audio foundation", juce::dontSendNotification);
     title.setColour(juce::Label::textColourId, juce::Colours::white);
     title.setFont(juce::FontOptions(22.0f, juce::Font::bold));
@@ -292,7 +294,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     };
     pianoRoll.onEdited = [this]
     {
-        engine.setPianoRollSequence(pianoRollEditor.sequence);
+        publishDocument();
     };
     arrangementTab.onClick = [this] { showWorkspace(0); };
     pianoRollTab.onClick = [this] { showWorkspace(1); };
@@ -508,7 +510,8 @@ void AudioFoundationComponent::exportWav()
         ? core::patternLengthTicks(selectedPattern->stepCount(), document.tempo().milliBpm(), 4)
         : 0;
     const auto pianoTicks = mode == engine::PlaybackMode::PianoRoll
-        ? core::musicalTickToTimelineTicks(pianoRollEditor.sequence.endTick(), document.tempo().milliBpm())
+        && document.selectedPianoRollSequence() != nullptr
+        ? core::musicalTickToTimelineTicks(document.selectedPianoRollSequence()->endTick(), document.tempo().milliBpm())
         : 0;
     std::int64_t endTicks = 0;
     if (extent.ok)
@@ -551,8 +554,8 @@ void AudioFoundationComponent::exportWav()
         config.mode = engine.playbackMode();
         if (document.selectedPattern() != nullptr)
             config.pattern = *document.selectedPattern();
-        if (config.mode == engine::PlaybackMode::PianoRoll)
-            config.pianoRoll = pianoRollEditor.sequence;
+        if (config.mode == engine::PlaybackMode::PianoRoll && document.selectedPianoRollSequence() != nullptr)
+            config.pianoRoll = *document.selectedPianoRollSequence();
 
         if (exportThread.joinable())
             exportThread.join();
@@ -820,8 +823,7 @@ void AudioFoundationComponent::openProject()
         projectPathLabel.setText(makeLine("Project file", directory.getFullPathName()), juce::dontSendNotification);
         setPersistenceMessage("Opened");
         modeBox.setSelectedId(1, juce::dontSendNotification);
-        pianoRollEditor.resetSession();
-        engine.setPianoRollSequence(pianoRollEditor.sequence);
+        pianoRollEditor.resetEditorState();
         syncEditorsFromDocument();
         timeline.repaint();
         channelRack.refreshFromModel();
