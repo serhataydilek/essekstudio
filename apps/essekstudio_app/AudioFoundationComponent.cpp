@@ -1,5 +1,6 @@
 #include "AudioFoundationComponent.h"
 
+#include <essekstudio/core/MusicalTime.h>
 #include <essekstudio/core/Swing.h>
 #include <essekstudio/core/Tempo.h>
 #include <essekstudio/core/TimelineTime.h>
@@ -215,11 +216,14 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     swingEditor.onFocusLost = [this] { applySwing(); };
     modeBox.addItem("Pattern", 1);
     modeBox.addItem("Song", 2);
+    modeBox.addItem("Piano Roll", 3);
     modeBox.setSelectedId(1, juce::dontSendNotification);
     modeBox.onChange = [this]
     {
-        engine.setPlaybackMode(modeBox.getSelectedId() == 2 ? engine::PlaybackMode::Song
-                                                            : engine::PlaybackMode::Pattern);
+        const auto id = modeBox.getSelectedId();
+        engine.setPlaybackMode(id == 2 ? engine::PlaybackMode::Song
+                                       : (id == 3 ? engine::PlaybackMode::PianoRoll
+                                                  : engine::PlaybackMode::Pattern));
     };
     restartButton.onClick = [this] { engine.restartAudio(); };
     closeAudioButton.onClick = [this] { engine.closeAudioOutput(); };
@@ -285,6 +289,10 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     {
         publishDocument();
         channelRack.refreshFromModel();
+    };
+    pianoRoll.onEdited = [this]
+    {
+        engine.setPianoRollSequence(pianoRollEditor.sequence);
     };
     arrangementTab.onClick = [this] { showWorkspace(0); };
     pianoRollTab.onClick = [this] { showWorkspace(1); };
@@ -490,13 +498,17 @@ void AudioFoundationComponent::exportWav()
 
     const auto extent = core::projectEndTicks(document);
     const auto songTicks = core::arrangementEndTicks(document);
+    const auto mode = engine.playbackMode();
     const auto* selectedPattern = document.selectedPattern();
-    const bool patternMode = engine.playbackMode() != engine::PlaybackMode::Song;
+    const bool patternMode = mode == engine::PlaybackMode::Pattern;
     const bool hasActivePattern = patternMode
                                   && selectedPattern != nullptr
                                   && !core::enumerateActiveSteps(*selectedPattern).empty();
     const auto patternTicks = hasActivePattern
         ? core::patternLengthTicks(selectedPattern->stepCount(), document.tempo().milliBpm(), 4)
+        : 0;
+    const auto pianoTicks = mode == engine::PlaybackMode::PianoRoll
+        ? core::musicalTickToTimelineTicks(pianoRollEditor.sequence.endTick(), document.tempo().milliBpm())
         : 0;
     std::int64_t endTicks = 0;
     if (extent.ok)
@@ -505,6 +517,8 @@ void AudioFoundationComponent::exportWav()
         endTicks = patternTicks;
     if (songTicks > endTicks)
         endTicks = songTicks;
+    if (pianoTicks > endTicks)
+        endTicks = pianoTicks;
     if (endTicks <= 0)
     {
         setPersistenceMessage(juce::String::fromUTF8(extent.error.c_str()));
@@ -537,6 +551,8 @@ void AudioFoundationComponent::exportWav()
         config.mode = engine.playbackMode();
         if (document.selectedPattern() != nullptr)
             config.pattern = *document.selectedPattern();
+        if (config.mode == engine::PlaybackMode::PianoRoll)
+            config.pianoRoll = pianoRollEditor.sequence;
 
         if (exportThread.joinable())
             exportThread.join();
@@ -805,6 +821,7 @@ void AudioFoundationComponent::openProject()
         setPersistenceMessage("Opened");
         modeBox.setSelectedId(1, juce::dontSendNotification);
         pianoRollEditor.resetSession();
+        engine.setPianoRollSequence(pianoRollEditor.sequence);
         syncEditorsFromDocument();
         timeline.repaint();
         channelRack.refreshFromModel();

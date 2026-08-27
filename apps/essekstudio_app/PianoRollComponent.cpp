@@ -137,6 +137,7 @@ void PianoRollComponent::NoteGrid::mouseDown(const juce::MouseEvent& event)
 {
     grabKeyboardFocus();
     dragKind = DragKind::none;
+    dragged = false;
     if (const auto* note = owner.noteAt(event.getPosition()))
     {
         owner.editor.selectNote(note->id);
@@ -165,12 +166,15 @@ void PianoRollComponent::NoteGrid::mouseDoubleClick(const juce::MouseEvent& even
         return;
     owner.syncInspector();
     owner.repaint();
+    owner.notifyEdited();
 }
 
 void PianoRollComponent::NoteGrid::mouseDrag(const juce::MouseEvent& event)
 {
     if (dragKind == DragKind::none || dragNoteId.empty())
         return;
+
+    dragged = true;
 
     if (dragKind == DragKind::move)
     {
@@ -197,8 +201,12 @@ void PianoRollComponent::NoteGrid::mouseDrag(const juce::MouseEvent& event)
 
 void PianoRollComponent::NoteGrid::mouseUp(const juce::MouseEvent&)
 {
+    const bool shouldNotify = dragged;
     dragKind = DragKind::none;
     dragNoteId = {};
+    dragged = false;
+    if (shouldNotify)
+        owner.notifyEdited();
 }
 
 bool PianoRollComponent::NoteGrid::keyPressed(const juce::KeyPress& key)
@@ -269,11 +277,13 @@ PianoRollComponent::PianoRollComponent(core::PianoRollEditor& rollEditor, core::
 {
     snapCaption.setText("Snap", juce::dontSendNotification);
     sourceCaption.setText("Source", juce::dontSendNotification);
+    rootCaption.setText("Root", juce::dontSendNotification);
     pitchCaption.setText("Pitch", juce::dontSendNotification);
     startCaption.setText("Start", juce::dontSendNotification);
     lengthCaption.setText("Length", juce::dontSendNotification);
     velocityCaption.setText("Vel", juce::dontSendNotification);
-    for (auto* label : { &snapCaption, &sourceCaption, &pitchCaption, &startCaption, &lengthCaption, &velocityCaption })
+    for (auto* label : { &snapCaption, &sourceCaption, &rootCaption, &rootNameLabel,
+                         &pitchCaption, &startCaption, &lengthCaption, &velocityCaption })
     {
         label->setColour(juce::Label::textColourId, juce::Colours::lightgrey);
         addAndMakeVisible(*label);
@@ -286,6 +296,9 @@ PianoRollComponent::PianoRollComponent(core::PianoRollEditor& rollEditor, core::
     snapBox.setSelectedId(16, juce::dontSendNotification);
     snapBox.onChange = [this] { applySnapFromBox(); };
     sourceBox.onChange = [this] { applyAssetFromBox(); };
+    rootEditor.setInputRestrictions(3, "0123456789");
+    rootEditor.onReturnKey = [this] { applyRootFromEditor(); };
+    rootEditor.onFocusLost = [this] { applyRootFromEditor(); };
     deleteButton.onClick = [this] { deleteSelected(); };
     pitchEditor.setInputRestrictions(3, "0123456789");
     startEditor.setInputRestrictions(12, "0123456789");
@@ -302,6 +315,8 @@ PianoRollComponent::PianoRollComponent(core::PianoRollEditor& rollEditor, core::
 
     addAndMakeVisible(snapBox);
     addAndMakeVisible(sourceBox);
+    addAndMakeVisible(rootEditor);
+    addAndMakeVisible(rootNameLabel);
     addAndMakeVisible(deleteButton);
     addAndMakeVisible(pitchEditor);
     addAndMakeVisible(startEditor);
@@ -325,7 +340,11 @@ void PianoRollComponent::resized()
     snapBox.setBounds(toolbar.removeFromLeft(72));
     toolbar.removeFromLeft(8);
     sourceCaption.setBounds(toolbar.removeFromLeft(52));
-    sourceBox.setBounds(toolbar.removeFromLeft(180));
+    sourceBox.setBounds(toolbar.removeFromLeft(160));
+    toolbar.removeFromLeft(8);
+    rootCaption.setBounds(toolbar.removeFromLeft(36));
+    rootEditor.setBounds(toolbar.removeFromLeft(40));
+    rootNameLabel.setBounds(toolbar.removeFromLeft(48));
     toolbar.removeFromLeft(8);
     deleteButton.setBounds(toolbar.removeFromLeft(72));
     toolbar.removeFromLeft(12);
@@ -419,10 +438,14 @@ void PianoRollComponent::applyInspector()
     }
     syncInspector();
     grid.repaint();
+    notifyEdited();
 }
 
 void PianoRollComponent::syncInspector()
 {
+    rootEditor.setText(juce::String(editor.sequence.rootPitch()), juce::dontSendNotification);
+    rootNameLabel.setText(juce::String(core::midiPitchName(editor.sequence.rootPitch())),
+                          juce::dontSendNotification);
     if (const auto* note = editor.selectedNote())
     {
         pitchEditor.setText(juce::String(note->pitch), juce::dontSendNotification);
@@ -446,6 +469,7 @@ void PianoRollComponent::deleteSelected()
         return;
     syncInspector();
     grid.repaint();
+    notifyEdited();
 }
 
 void PianoRollComponent::applySnapFromBox()
@@ -463,12 +487,32 @@ void PianoRollComponent::applyAssetFromBox()
     if (id <= 1)
     {
         editor.setAssetId({});
+        notifyEdited();
         return;
     }
     const auto index = id - 2;
     if (index < 0 || index >= static_cast<int>(selectableAssetIds.size()))
         return;
     editor.setAssetId(selectableAssetIds[static_cast<std::size_t>(index)]);
+    notifyEdited();
+}
+
+void PianoRollComponent::applyRootFromEditor()
+{
+    const auto pitch = rootEditor.getText().getIntValue();
+    if (!editor.setRootPitch(pitch))
+    {
+        syncInspector();
+        return;
+    }
+    syncInspector();
+    notifyEdited();
+}
+
+void PianoRollComponent::notifyEdited()
+{
+    if (onEdited)
+        onEdited();
 }
 
 void PianoRollComponent::scrollToDefaultPitch()

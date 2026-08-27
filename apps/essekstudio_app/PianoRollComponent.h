@@ -5,6 +5,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <functional>
+
 namespace essekstudio::app {
 
 class PianoRollComponent final : public juce::Component
@@ -17,6 +19,8 @@ public:
     void paint(juce::Graphics& graphics) override;
     void refreshFromModel();
     void refreshAssets();
+
+    std::function<void()> onEdited;
 
 private:
     class KeyboardStrip final : public juce::Component
@@ -47,6 +51,7 @@ private:
         core::MusicalTick dragLength {0};
         int dragPitch {60};
         int dragGrabOffsetTicks {0};
+        bool dragged {false};
     };
 
     class RulerStrip final : public juce::Component
@@ -72,6 +77,8 @@ private:
     void deleteSelected();
     void applySnapFromBox();
     void applyAssetFromBox();
+    void applyRootFromEditor();
+    void notifyEdited();
     void scrollToDefaultPitch();
     [[nodiscard]] juce::Rectangle<int> noteBounds(const core::PianoRollNote& note) const;
     [[nodiscard]] core::MusicalTick tickAtX(int x) const noexcept;
@@ -90,6 +97,9 @@ private:
     juce::ComboBox snapBox;
     juce::Label sourceCaption;
     juce::ComboBox sourceBox;
+    juce::Label rootCaption;
+    juce::TextEditor rootEditor;
+    juce::Label rootNameLabel;
     juce::TextButton deleteButton { "Delete" };
     juce::Label pitchCaption;
     juce::TextEditor pitchEditor;
