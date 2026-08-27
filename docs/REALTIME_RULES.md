@@ -6,7 +6,7 @@ UI-to-engine changes use bounded lock-free command queues and atomics for small 
 
 Every future audio change must document its callback allocations, locking behavior, worst-case work, and device-change behavior. A code review fails if a callback reaches filesystem/UI/project parsing paths or introduces a blocking primitive.
 
-The Phase 3A callback path is unchanged in structure for Phase 3F:
+The Phase 3A callback path is unchanged in structure for Phase 4A:
 
 JUCE device callback → `AudioEngine::audioDeviceIOCallbackWithContext` → `TransportClock::applyPendingCommands` → `SnapshotMailbox::loadForAudio` → `mixPreparedClips` → `SamplerEngine::mix` → `TransportClock::advance` → `TestToneRenderer::mix` → atomic peak store.
 
@@ -19,3 +19,5 @@ It performs no UI, file, settings, string, XML, JSON, WAV decode, waveform gener
 Message-thread status reads use `peekPublished()` so they cannot claim the audio epoch and accidentally allow reclamation of a snapshot the callback still holds.
 
 Pattern / channel-rack / tempo / velocity / swing / Pattern-selection / playlist / PlaybackMode edits run only on the message thread and publish a new immutable snapshot. The callback reads `preparedPattern` and `arrangement` only. It does not parse JSON, walk the Pattern collection, inspect `selectedPatternId`, read mutable `Pattern` or `patternClips`, add locks for rack/playlist state, or enqueue step events on the live sampler queue. Sampler voice gain is already in the bounded voice struct. Live Pattern selection, arrangement edits, and Pattern/Song mode changes are snapshot generation changes without seek: already-started voices continue; future triggers come from the new snapshot for `[blockStart, blockEnd)`. Past events from the newly published arrangement or mode are not reconstructed. Transport discontinuities still reset and reconstruct overlapping tails.
+
+Phase 4A Piano Roll notes are not on the snapshot. The callback does not traverse notes, queue note-ons, convert musical ticks to samples, or take locks for Piano Roll state.

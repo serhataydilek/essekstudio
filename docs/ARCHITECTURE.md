@@ -1,10 +1,15 @@
 # Architecture
 
-`ProjectDocument` is the authoritative editable model; JUCE UI components never own project state. UI commands mutate the document on the message thread. A non-real-time compiler transforms that document plus prepared assets into an immutable `EngineSnapshot`. The audio callback reads only the currently published snapshot.
+`ProjectDocument` is the authoritative editable **project** model; JUCE UI components never own project state. UI commands mutate the document on the message thread. A non-real-time compiler transforms that document plus prepared assets into an immutable `EngineSnapshot`. The audio callback reads only the currently published snapshot. Phase 4A adds a session-only `PianoRollSequence` owned by the app control layer (`PianoRollEditor`), not by `ProjectDocument` and not by note widgets. It is not compiled into the snapshot.
 
 Modules are `core` (JUCE-free model and time math), `engine` (device, transport, WAV preparation, snapshot compile/publish, rendering), `app` (JUCE UI), and `tests` (deterministic verification). `plugins` and `scanner` remain future modules.
 
 ## Persistent vs runtime state
+
+Session Piano Roll state (`essekstudio_core::PianoRollSequence`, not on `ProjectDocument`):
+
+- sequence identity, display name, referenced asset `EntityId`
+- `PianoRollNote` values: `EntityId`, `startTick`, `lengthTicks`, pitch 0..127, velocity 1..127, insertion order
 
 Persistent/editor state (`essekstudio_core::ProjectDocument`):
 
@@ -32,7 +37,11 @@ Runtime/prepared state (`essekstudio_engine`):
 - device, transport, meters, test tone, CPU/xrun diagnostics
 - sampler compile input, `SamplerEngine` voice pool (per-voice gain), live sampler trigger queue, compiled `PreparedPattern` (one cycle, including event gain and milli-percent), compiled `PreparedArrangement` (unique Patterns plus bounded clip descriptors), and session PlaybackMode
 
-JUCE audio-device objects and decoded buffers are not project state. The UI never mutates a snapshot the callback is rendering. Sampler triggers, live one-shots, compiled `PreparedPattern` event sample positions, `PreparedArrangement` sample positions, and PlaybackMode are runtime state and are not written to `project.json`. Musical sequencer and playlist state is persisted under schema 4.
+JUCE audio-device objects and decoded buffers are not project state. The UI never mutates a snapshot the callback is rendering. Sampler triggers, live one-shots, compiled `PreparedPattern` event sample positions, `PreparedArrangement` sample positions, PlaybackMode, and the Phase 4A `PianoRollSequence` are runtime state and are not written to `project.json`. Musical sequencer and playlist state is persisted under schema 4. Piano Roll notes remain session-only.
+
+## Musical tick domain (Phase 4A)
+
+Pitched notes use `MusicalTick` at 960 PPQ (`ticksPerQuarter = 960`, `ticksPerSixteenth = 240`). This is not `TimelineTime` (28,224,000 ticks/second) and is not converted to engine samples in Phase 4A. Phase 3 song steps convert with `tickForSongStep(n) = n * 240`. See `docs/PIANO_ROLL.md`.
 
 ## Timeline unit
 
@@ -94,8 +103,8 @@ Clips, scheduled sampler voices, pattern events, and arrangement events render o
 
 ## UI
 
-The Phase 3F shell can import a WAV, save/open a `.essekstudio` project, export a 24-bit stereo WAV of the whole project (including repeating selected Pattern or Song arrangement), edit clip start/offset/duration, gain (dB), balance pan, and loop length, show one track lane with a prepared waveform envelope, a Pattern playlist lane, transport playhead derived from the engine clock, compile/prepare/export status, a development **Trigger Sample** control, project BPM and Swing% fields, a Pattern/Song mode control, and a channel rack with Pattern selector, New / Duplicate / Rename / Delete, selected-step velocity, and active steps that play through the existing transport. It is an engineering slice, not the final DAW UI.
+The Phase 4A shell keeps Phase 3F Arrangement tools and adds a workspace tab switch: **Arrangement** (timeline, Pattern playlist, Channel Rack) and **Piano Roll** (full remaining editor area). Shared chrome still has Import WAV, Save/Open, Export WAV, clip gain/pan/loop, transport, BPM, Swing%, Pattern/Song mode, test tone, Trigger Sample, and device diagnostics. The Piano Roll is a dark DAW-style grid with a piano-key strip, bar/beat ruler, snap, source selector, and note rectangles. Widgets are not musical authority; `PianoRollEditor` on `AudioFoundationComponent` owns the session sequence. Notes produce no audio. It is not the final DAW UI.
 
-## Not in Phase 3F
+## Not in Phase 4A
 
-Automation lanes, MIDI clips, piano roll, tempo or swing automation, time-signature changes, per-clip transpose/velocity/swing/probability, clip fades, clip automation, pattern chaining/scene launching, audio warping, microtiming, ratchets, a moving step playhead, mixer, plugins, undo, drag trim, multi-lane audio editing, MP3/FLAC, stems, or normalisation.
+Note playback, pitched sampler voices, note-on/note-off scheduling, root-note mapping, Piano Roll persistence, playlist note clips, MIDI devices, MIDI file import/export, pitch bend, MIDI CC, sustain, automation lanes, tempo or swing automation, time-signature changes, Pattern ↔ note conversion, mixer, plugins, undo, MP3/FLAC, stems, or normalisation.

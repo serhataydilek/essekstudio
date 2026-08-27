@@ -180,3 +180,7 @@ Playlist field notes:
 Device preferences remain at the JUCE user-application-data path (`essekstudio/audio-device.xml`) and are not part of the project.
 
 Exported 24-bit stereo PCM WAV files are external render outputs. They are not stored inside the `.essekstudio` directory and are not project schema.
+
+## Session-only Piano Roll (Phase 4A)
+
+Schema remains **4**. `PianoRollSequence` / `PianoRollNote` are runtime session state. They are not written to `project.json`. There is no schema-5 placeholder. Opening a project or reconstructing the session discards the note sequence. Pattern clips still persist `startStep` / `lengthSteps`; `tickForSongStep` is a conversion helper only.

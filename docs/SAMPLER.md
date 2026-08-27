@@ -47,3 +47,5 @@ Sampler schedule state is **not** project data. Musical sequencer and playlist s
 Phase 3B stores Patterns and steps. Phase 3C compiles `enumerateActiveSteps` plus Tempo into a one-cycle `PreparedPattern` on the snapshot. Phase 3D adds compiled per-event gain from step velocity and milli-percent swing. Phase 3E persists the Pattern collection in the project and compiles **only the selected Pattern** in Pattern mode. Phase 3F adds `PreparedArrangement`: unique referenced Patterns compiled once, bounded playlist clip descriptors, and Song-mode scheduling from absolute song ordinals. Repetitions are not pre-expanded. `SamplerEngine` starts one-shots with the event’s captured gain. Clip end does not mute tails.
 
 The Phase 3A live `requestLiveTrigger` queue is **not** the sequencer path. It remains a development one-shot at the next mixed block start, always at unity gain.
+
+Phase 4A Piano Roll notes are session-only editor state. They are not compiled into `PreparedPattern`, `PreparedArrangement`, or scheduled sampler triggers. See `docs/PIANO_ROLL.md`.

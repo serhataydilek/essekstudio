@@ -89,3 +89,11 @@ Newly saved projects write schemaVersion 4. `ProjectDocument` owns an ordered `p
 PlaybackMode (Pattern / Song) is session state, default Pattern, and is not persisted. Pattern mode compiles the selected Pattern as in Phase 3E. Song mode compiles unique referenced Patterns once into `PreparedArrangement` plus bounded clip descriptors; repetitions are derived at mix time from global song ordinal `G` with `localStep = (G - startStep) % stepCount` and `sampleForPatternStep(G, ...)`. Swing parity uses `G`, not local step. Overlapping clips all fire. Clip end does not mute tails. A Pattern with playlist references cannot be deleted. Duplicate Pattern does not duplicate clips.
 
 Prepared clips are not pre-expanded. The callback reads only the published arrangement. Live add/move/resize/remove publish a new snapshot without seek reconstruction. Transport discontinuities still reconstruct overlapping tails.
+
+## ADR-020: Session Piano Roll note model at 960 PPQ without playback
+
+Phase 4A stores pitched notes as JUCE-free `PianoRollSequence` / `PianoRollNote` objects with stable `EntityId`s, integer `MusicalTick` start/length at 960 PPQ, MIDI-style pitch 0..127, and velocity 1..127. Interval is half-open. Overlaps including identical musical notes are legal. Enumeration is start, then pitch, then insertion order. Operations validate atomically.
+
+This is a distinct domain from `TimelineTime` wall-clock ticks and from Pattern sixteenth steps. `tickForSongStep(n) = n * 240` is a conversion helper only; Pattern-clip persistence is unchanged. Schema stays 4. Notes are not written to `project.json`. Opening a project resets the session sequence.
+
+The Piano Roll UI is a projection. `AudioFoundationComponent` owns the editor. Notes are not compiled into `EngineSnapshot` and produce no audio. Phase 4B owns pitched sampler scheduling.

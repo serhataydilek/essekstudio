@@ -286,8 +286,6 @@ The two modes are never mixed in one snapshot. Mode changes publish a new snapsh
 
 Audio-clip timeline coordinates remain ticks/samples. Pattern-clip display x/width is derived from `sampleForPatternStep` plus the current Tempo/Swing and timeline scale. Tempo changes can therefore move Pattern clips relative to sample-anchored audio clips; placement on disk stays musical.
 
-## Phase 3G boundaries
+Not in the Pattern/playlist domain: automation lanes, MIDI clips, tempo or swing automation, time-signature changes, per-clip transpose/velocity/swing/probability, clip fades, clip automation, pattern chaining/scene launching, audio warping, microtiming, or ratchets.
 
-Not in Phase 3F: automation lanes, MIDI clips, piano roll, tempo or swing automation, time-signature changes, per-clip transpose/velocity/swing/probability, clip fades, clip automation, pattern chaining/scene launching, audio warping, microtiming, or ratchets.
-
-A later phase may add a piano roll, MIDI clips, or a unified musical timeline for audio clips.
+Phase 4A added a session-only Piano Roll note model that is **not** converted to or from Pattern steps; see `docs/PIANO_ROLL.md`.
