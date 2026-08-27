@@ -149,7 +149,7 @@ std::string schema2Minimal(const std::string& id, const std::string& trackId)
 
 } // namespace
 
-TEST_CASE("new project has schema 3 default sequencer state")
+TEST_CASE("new project has schema 4 default sequencer and empty playlist")
 {
     ProjectDocument document;
     REQUIRE(document.patterns().size() == 1);
@@ -160,8 +160,10 @@ TEST_CASE("new project has schema 3 default sequencer state")
     REQUIRE(document.swing().milliPercent() == defaultMilliPercent);
     REQUIRE(document.selectedPatternId() == document.patterns().front().id());
     const auto json = serializeProjectJson(document);
-    REQUIRE(json.find("\"schemaVersion\": 3") != std::string::npos);
+    REQUIRE(json.find("\"schemaVersion\": 4") != std::string::npos);
     REQUIRE(json.find("\"sequencer\"") != std::string::npos);
+    REQUIRE(json.find("\"playlist\"") != std::string::npos);
+    REQUIRE(document.patternClips().empty());
 }
 
 TEST_CASE("schema 3 round-trips pattern identity name steps channels and velocities")
@@ -240,12 +242,14 @@ TEST_CASE("schema 2 loads default sequencer without rewriting the file")
     REQUIRE(loaded.document.tempo().milliBpm() == defaultMilliBpm);
     REQUIRE(loaded.document.swing().milliPercent() == defaultMilliPercent);
     REQUIRE_FALSE(loaded.document.selectedPatternId().empty());
+    REQUIRE(loaded.document.patternClips().empty());
     REQUIRE(directory.getChildFile("project.json").loadFileAsString() == original);
 
     REQUIRE(saveProject(directory.getFullPathName().toStdString(), loaded.document).ok);
     const auto saved = directory.getChildFile("project.json").loadFileAsString();
-    REQUIRE(saved.contains("\"schemaVersion\": 3"));
+    REQUIRE(saved.contains("\"schemaVersion\": 4"));
     REQUIRE(saved.contains("\"sequencer\""));
+    REQUIRE(saved.contains("\"playlist\""));
     const auto reloaded = loadProject(directory.getFullPathName().toStdString());
     REQUIRE(reloaded.ok);
     REQUIRE(reloaded.document.patterns().size() == 1);

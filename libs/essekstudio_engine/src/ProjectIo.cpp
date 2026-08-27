@@ -655,6 +655,66 @@ bool parseSequencer(const juce::DynamicObject& root, core::SequencerContents& se
     return true;
 }
 
+bool parsePatternClip(const juce::var& value, core::PatternClip& clip, std::string& error)
+{
+    auto* object = value.getDynamicObject();
+    if (object == nullptr)
+    {
+        error = "pattern clip must be an object";
+        return false;
+    }
+
+    std::string id;
+    std::string patternId;
+    if (!readRequiredString(*object, "id", id, error)
+        || !readRequiredString(*object, "patternId", patternId, error)
+        || !readRequiredInt64(object->getProperty("startStep"), "startStep", clip.startStep, error)
+        || !readRequiredInt64(object->getProperty("lengthSteps"), "lengthSteps", clip.lengthSteps, error))
+    {
+        return false;
+    }
+
+    clip.id.value = std::move(id);
+    clip.patternId.value = std::move(patternId);
+    return true;
+}
+
+bool parsePlaylist(const juce::DynamicObject& root, core::PlaylistContents& playlist, std::string& error)
+{
+    if (!root.hasProperty("playlist"))
+    {
+        error = "missing playlist";
+        return false;
+    }
+
+    auto* object = root.getProperty("playlist").getDynamicObject();
+    if (object == nullptr)
+    {
+        error = "playlist must be an object";
+        return false;
+    }
+
+    juce::var clips;
+    if (!requireArray(*object, "patternClips", clips, error))
+        return false;
+    if (clips.size() > core::maxPatternClips)
+    {
+        error = "too many pattern clips";
+        return false;
+    }
+
+    playlist.patternClips.clear();
+    playlist.patternClips.reserve(static_cast<std::size_t>(clips.size()));
+    for (int i = 0; i < clips.size(); ++i)
+    {
+        core::PatternClip clip;
+        if (!parsePatternClip(clips[i], clip, error))
+            return false;
+        playlist.patternClips.push_back(std::move(clip));
+    }
+    return true;
+}
+
 void applyMissingFlags(core::ProjectDocument& document, const std::string& projectDirectory)
 {
     for (const auto& asset : document.assets())
@@ -842,6 +902,20 @@ std::string serializeProjectJson(const core::ProjectDocument& document, const st
     sequencer->setProperty("patterns", patterns);
     root->setProperty("sequencer", juce::var(sequencer));
 
+    auto* playlist = new juce::DynamicObject();
+    juce::Array<juce::var> patternClips;
+    for (const auto& clip : document.patternClips())
+    {
+        auto* clipObject = new juce::DynamicObject();
+        clipObject->setProperty("id", utf8(clip.id.value));
+        clipObject->setProperty("patternId", utf8(clip.patternId.value));
+        clipObject->setProperty("startStep", static_cast<juce::int64>(clip.startStep));
+        clipObject->setProperty("lengthSteps", static_cast<juce::int64>(clip.lengthSteps));
+        patternClips.add(juce::var(clipObject));
+    }
+    playlist->setProperty("patternClips", patternClips);
+    root->setProperty("playlist", juce::var(playlist));
+
     return toUtf8(juce::JSON::toString(juce::var(root), false));
 }
 
@@ -903,6 +977,11 @@ ProjectIoResult parseProjectJson(const std::string& jsonText, const std::string&
     if (schemaVersion < 3)
         contents.sequencer = core::makeDefaultSequencerContents();
     else if (!parseSequencer(*root, contents.sequencer, result.error))
+        return result;
+
+    if (schemaVersion < 4)
+        contents.playlist = {};
+    else if (!parsePlaylist(*root, contents.playlist, result.error))
         return result;
 
     if (!result.document.replaceValidated(std::move(contents), result.error))

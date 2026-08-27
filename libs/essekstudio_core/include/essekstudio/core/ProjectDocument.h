@@ -13,7 +13,7 @@
 namespace essekstudio::core {
 
 inline constexpr int minimumProjectSchemaVersion = 1;
-inline constexpr int currentProjectSchemaVersion = 3;
+inline constexpr int currentProjectSchemaVersion = 4;
 inline constexpr const char* projectFileName = "project.json";
 inline constexpr const char* projectDirectoryExtension = ".essekstudio";
 inline constexpr const char* projectTempFileName = "project.json.tmp";
@@ -22,6 +22,10 @@ inline constexpr double minClipGainDb = -96.0;
 inline constexpr double maxClipGainDb = 24.0;
 inline constexpr double minClipPan = -1.0;
 inline constexpr double maxClipPan = 1.0;
+inline constexpr int maxPatternClips = 2048;
+inline constexpr std::int64_t maxPatternClipStartStep = 1000000;
+inline constexpr std::int64_t maxPatternClipLengthSteps = 1000000;
+inline constexpr std::int64_t maxPatternClipEndStep = 2000000;
 
 struct AudioAsset
 {
@@ -63,6 +67,21 @@ struct SequencerContents
     std::vector<Pattern> patterns;
 };
 
+// Playlist Pattern clip. Placement is absolute song sixteenth-note steps.
+// Interval is half-open: [startStep, startStep + lengthSteps).
+struct PatternClip
+{
+    EntityId id;
+    EntityId patternId;
+    std::int64_t startStep {0};
+    std::int64_t lengthSteps {1};
+};
+
+struct PlaylistContents
+{
+    std::vector<PatternClip> patternClips;
+};
+
 struct ProjectContents
 {
     EntityId id;
@@ -70,6 +89,7 @@ struct ProjectContents
     std::vector<AudioAsset> assets;
     std::vector<AudioTrack> tracks;
     SequencerContents sequencer;
+    PlaylistContents playlist;
 };
 
 [[nodiscard]] bool isValidClipGainDb(double gainDb) noexcept;
@@ -77,6 +97,7 @@ struct ProjectContents
 [[nodiscard]] float clipGainDbToLinear(double gainDb) noexcept;
 void clipBalanceMultipliers(float linearGain, float pan, float& left, float& right) noexcept;
 [[nodiscard]] SequencerContents makeDefaultSequencerContents();
+[[nodiscard]] bool isValidPatternClipPlacement(std::int64_t startStep, std::int64_t lengthSteps) noexcept;
 [[nodiscard]] std::string validateProjectContents(const ProjectContents& contents);
 
 class ProjectDocument
@@ -113,6 +134,17 @@ public:
     EntityId duplicatePattern(const EntityId& patternId);
     bool removePattern(const EntityId& patternId);
 
+    [[nodiscard]] const std::vector<PatternClip>& patternClips() const noexcept { return patternClipList; }
+    [[nodiscard]] PatternClip* findPatternClip(const EntityId& clipId) noexcept;
+    [[nodiscard]] const PatternClip* findPatternClip(const EntityId& clipId) const noexcept;
+    [[nodiscard]] bool patternHasPlaylistClips(const EntityId& patternId) const noexcept;
+    EntityId addPatternClip(const EntityId& patternId, std::int64_t startStep, std::int64_t lengthSteps);
+    bool removePatternClip(const EntityId& clipId);
+    bool movePatternClip(const EntityId& clipId, std::int64_t newStartStep);
+    bool resizePatternClip(const EntityId& clipId, std::int64_t newLengthSteps);
+    bool setPatternClipPlacement(const EntityId& clipId, std::int64_t newStartStep, std::int64_t newLengthSteps);
+    bool setPatternClipPattern(const EntityId& clipId, const EntityId& patternId);
+
     AudioAsset& addAsset(AudioAsset asset);
     AudioClip& addClip(AudioClip clip);
     bool removeClip(const EntityId& clipId);
@@ -140,6 +172,7 @@ private:
     [[nodiscard]] std::string unusedDuplicateName(const std::string& sourceName) const;
     [[nodiscard]] bool nameInUse(const std::string& name) const;
     void applySequencer(SequencerContents sequencer);
+    void applyPlaylist(PlaylistContents playlist);
 
     EntityId projectId;
     std::string projectName {"Untitled"};
@@ -149,6 +182,7 @@ private:
     Swing swingValue;
     EntityId selectedId;
     std::vector<Pattern> patternList;
+    std::vector<PatternClip> patternClipList;
 };
 
 struct ProjectExtentResult
@@ -159,5 +193,6 @@ struct ProjectExtentResult
 };
 
 [[nodiscard]] ProjectExtentResult projectEndTicks(const ProjectDocument& document);
+[[nodiscard]] std::int64_t arrangementEndTicks(const ProjectDocument& document);
 
 }

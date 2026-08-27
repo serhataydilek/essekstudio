@@ -201,6 +201,21 @@ std::string validateProjectContents(const ProjectContents& contents)
     if (!selectedFound)
         return "selectedPatternId does not refer to a pattern";
 
+    if (static_cast<int>(contents.playlist.patternClips.size()) > maxPatternClips)
+        return "too many pattern clips";
+
+    std::unordered_set<std::string> patternClipIds;
+    for (const auto& clip : contents.playlist.patternClips)
+    {
+        std::string error;
+        if (!insertUniqueId(patternClipIds, clip.id, "pattern clip", error))
+            return error;
+        if (clip.patternId.empty() || patternIds.find(clip.patternId.value) == patternIds.end())
+            return "pattern clip patternId does not refer to a pattern";
+        if (!isValidPatternClipPlacement(clip.startStep, clip.lengthSteps))
+            return "invalid pattern clip placement";
+    }
+
     return {};
 }
 
@@ -231,7 +246,9 @@ ProjectContents ProjectDocument::contents() const
     sequencer.milliPercent = swingValue.milliPercent();
     sequencer.selectedPatternId = selectedId;
     sequencer.patterns = patternList;
-    return ProjectContents {projectId, projectName, assetList, trackList, std::move(sequencer)};
+    PlaylistContents playlist;
+    playlist.patternClips = patternClipList;
+    return ProjectContents {projectId, projectName, assetList, trackList, std::move(sequencer), std::move(playlist)};
 }
 
 AudioAsset& ProjectDocument::addAsset(AudioAsset asset)
@@ -441,6 +458,7 @@ bool ProjectDocument::replaceValidated(ProjectContents nextContents, std::string
     assetList = std::move(nextContents.assets);
     trackList = std::move(nextContents.tracks);
     applySequencer(std::move(nextContents.sequencer));
+    applyPlaylist(std::move(nextContents.playlist));
     return true;
 }
 
@@ -450,6 +468,121 @@ void ProjectDocument::applySequencer(SequencerContents sequencer)
     swingValue.setMilliPercent(sequencer.milliPercent);
     selectedId = std::move(sequencer.selectedPatternId);
     patternList = std::move(sequencer.patterns);
+}
+
+void ProjectDocument::applyPlaylist(PlaylistContents playlist)
+{
+    patternClipList = std::move(playlist.patternClips);
+}
+
+bool isValidPatternClipPlacement(std::int64_t startStep, std::int64_t lengthSteps) noexcept
+{
+    if (startStep < 0 || lengthSteps < 1)
+        return false;
+    if (startStep > maxPatternClipStartStep || lengthSteps > maxPatternClipLengthSteps)
+        return false;
+    if (lengthSteps > std::numeric_limits<std::int64_t>::max() - startStep)
+        return false;
+    return startStep + lengthSteps <= maxPatternClipEndStep;
+}
+
+PatternClip* ProjectDocument::findPatternClip(const EntityId& clipId) noexcept
+{
+    if (clipId.empty())
+        return nullptr;
+    for (auto& clip : patternClipList)
+    {
+        if (clip.id == clipId)
+            return &clip;
+    }
+    return nullptr;
+}
+
+const PatternClip* ProjectDocument::findPatternClip(const EntityId& clipId) const noexcept
+{
+    return const_cast<ProjectDocument*>(this)->findPatternClip(clipId);
+}
+
+bool ProjectDocument::patternHasPlaylistClips(const EntityId& patternId) const noexcept
+{
+    if (patternId.empty())
+        return false;
+    for (const auto& clip : patternClipList)
+    {
+        if (clip.patternId == patternId)
+            return true;
+    }
+    return false;
+}
+
+EntityId ProjectDocument::addPatternClip(const EntityId& patternId, std::int64_t startStep, std::int64_t lengthSteps)
+{
+    if (findPattern(patternId) == nullptr)
+        return {};
+    if (!isValidPatternClipPlacement(startStep, lengthSteps))
+        return {};
+    if (static_cast<int>(patternClipList.size()) >= maxPatternClips)
+        return {};
+
+    PatternClip clip;
+    clip.id = makeEntityId();
+    clip.patternId = patternId;
+    clip.startStep = startStep;
+    clip.lengthSteps = lengthSteps;
+    patternClipList.push_back(std::move(clip));
+    return patternClipList.back().id;
+}
+
+bool ProjectDocument::removePatternClip(const EntityId& clipId)
+{
+    for (auto it = patternClipList.begin(); it != patternClipList.end(); ++it)
+    {
+        if (it->id == clipId)
+        {
+            patternClipList.erase(it);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ProjectDocument::movePatternClip(const EntityId& clipId, std::int64_t newStartStep)
+{
+    auto* clip = findPatternClip(clipId);
+    if (clip == nullptr || !isValidPatternClipPlacement(newStartStep, clip->lengthSteps))
+        return false;
+    clip->startStep = newStartStep;
+    return true;
+}
+
+bool ProjectDocument::resizePatternClip(const EntityId& clipId, std::int64_t newLengthSteps)
+{
+    auto* clip = findPatternClip(clipId);
+    if (clip == nullptr || !isValidPatternClipPlacement(clip->startStep, newLengthSteps))
+        return false;
+    clip->lengthSteps = newLengthSteps;
+    return true;
+}
+
+bool ProjectDocument::setPatternClipPlacement(const EntityId& clipId,
+                                              std::int64_t newStartStep,
+                                              std::int64_t newLengthSteps)
+{
+    auto* clip = findPatternClip(clipId);
+    if (clip == nullptr || !isValidPatternClipPlacement(newStartStep, newLengthSteps))
+        return false;
+    clip->startStep = newStartStep;
+    clip->lengthSteps = newLengthSteps;
+    return true;
+}
+
+bool ProjectDocument::setPatternClipPattern(const EntityId& clipId, const EntityId& patternId)
+{
+    auto* clip = findPatternClip(clipId);
+    if (clip == nullptr || findPattern(patternId) == nullptr)
+        return false;
+    clip->patternId = patternId;
+    return true;
 }
 
 Pattern* ProjectDocument::findPattern(const EntityId& patternId) noexcept
@@ -612,6 +745,8 @@ bool ProjectDocument::removePattern(const EntityId& patternId)
     const auto index = indexOfPattern(patternId);
     if (index < 0 || patternList.size() <= 1)
         return false;
+    if (patternHasPlaylistClips(patternId))
+        return false;
 
     const bool wasSelected = patternId == selectedId;
     patternList.erase(patternList.begin() + index);
@@ -664,6 +799,22 @@ ProjectExtentResult projectEndTicks(const ProjectDocument& document)
     result.ok = true;
     result.endTicks = end;
     return result;
+}
+
+std::int64_t arrangementEndTicks(const ProjectDocument& document)
+{
+    std::int64_t endStep = 0;
+    for (const auto& clip : document.patternClips())
+    {
+        if (!isValidPatternClipPlacement(clip.startStep, clip.lengthSteps))
+            continue;
+        const auto clipEnd = clip.startStep + clip.lengthSteps;
+        if (clipEnd > endStep)
+            endStep = clipEnd;
+    }
+    if (endStep <= 0 || endStep > std::numeric_limits<int>::max())
+        return 0;
+    return patternLengthTicks(1, document.tempo().milliBpm(), static_cast<int>(endStep));
 }
 
 }
