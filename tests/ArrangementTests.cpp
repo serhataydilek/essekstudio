@@ -305,12 +305,15 @@ TEST_CASE("schema 3 loads empty playlist without rewriting the file")
     REQUIRE(loaded.document.tempo().milliBpm() == 123456);
     REQUIRE(loaded.document.swing().milliPercent() == 66667);
     REQUIRE(loaded.document.patternClips().empty());
+    REQUIRE(loaded.document.pianoRollSequences().size() == 1);
+    REQUIRE(loaded.document.pianoRollSequences().front().name() == "Piano Roll 1");
     REQUIRE(directory.getChildFile("project.json").loadFileAsString() == original);
 
     REQUIRE(saveProject(directory.getFullPathName().toStdString(), loaded.document).ok);
     const auto saved = directory.getChildFile("project.json").loadFileAsString();
-    REQUIRE(saved.contains("\"schemaVersion\": 4"));
+    REQUIRE(saved.contains("\"schemaVersion\": 5"));
     REQUIRE(saved.contains("\"playlist\""));
+    REQUIRE(saved.contains("\"pianoRoll\""));
     const auto reloaded = loadProject(directory.getFullPathName().toStdString());
     REQUIRE(reloaded.ok);
     REQUIRE(reloaded.document.patternClips().empty());

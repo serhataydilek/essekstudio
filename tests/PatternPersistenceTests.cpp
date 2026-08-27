@@ -149,7 +149,7 @@ std::string schema2Minimal(const std::string& id, const std::string& trackId)
 
 } // namespace
 
-TEST_CASE("new project has schema 4 default sequencer and empty playlist")
+TEST_CASE("new project has schema 5 default sequencer playlist and piano roll")
 {
     ProjectDocument document;
     REQUIRE(document.patterns().size() == 1);
@@ -159,10 +159,16 @@ TEST_CASE("new project has schema 4 default sequencer and empty playlist")
     REQUIRE(document.tempo().milliBpm() == defaultMilliBpm);
     REQUIRE(document.swing().milliPercent() == defaultMilliPercent);
     REQUIRE(document.selectedPatternId() == document.patterns().front().id());
+    REQUIRE(document.pianoRollSequences().size() == 1);
+    REQUIRE(document.pianoRollSequences().front().name() == "Piano Roll 1");
+    REQUIRE(document.pianoRollSequences().front().rootPitch() == 60);
+    REQUIRE(document.pianoRollSequences().front().notes().empty());
+    REQUIRE(document.selectedPianoRollSequenceId() == document.pianoRollSequences().front().id());
     const auto json = serializeProjectJson(document);
-    REQUIRE(json.find("\"schemaVersion\": 4") != std::string::npos);
+    REQUIRE(json.find("\"schemaVersion\": 5") != std::string::npos);
     REQUIRE(json.find("\"sequencer\"") != std::string::npos);
     REQUIRE(json.find("\"playlist\"") != std::string::npos);
+    REQUIRE(json.find("\"pianoRoll\"") != std::string::npos);
     REQUIRE(document.patternClips().empty());
 }
 
@@ -243,13 +249,19 @@ TEST_CASE("schema 2 loads default sequencer without rewriting the file")
     REQUIRE(loaded.document.swing().milliPercent() == defaultMilliPercent);
     REQUIRE_FALSE(loaded.document.selectedPatternId().empty());
     REQUIRE(loaded.document.patternClips().empty());
+    REQUIRE(loaded.document.pianoRollSequences().size() == 1);
+    REQUIRE(loaded.document.pianoRollSequences().front().name() == "Piano Roll 1");
+    REQUIRE(loaded.document.pianoRollSequences().front().rootPitch() == 60);
+    REQUIRE(loaded.document.pianoRollSequences().front().notes().empty());
+    REQUIRE_FALSE(loaded.document.selectedPianoRollSequenceId().empty());
     REQUIRE(directory.getChildFile("project.json").loadFileAsString() == original);
 
     REQUIRE(saveProject(directory.getFullPathName().toStdString(), loaded.document).ok);
     const auto saved = directory.getChildFile("project.json").loadFileAsString();
-    REQUIRE(saved.contains("\"schemaVersion\": 4"));
+    REQUIRE(saved.contains("\"schemaVersion\": 5"));
     REQUIRE(saved.contains("\"sequencer\""));
     REQUIRE(saved.contains("\"playlist\""));
+    REQUIRE(saved.contains("\"pianoRoll\""));
     const auto reloaded = loadProject(directory.getFullPathName().toStdString());
     REQUIRE(reloaded.ok);
     REQUIRE(reloaded.document.patterns().size() == 1);

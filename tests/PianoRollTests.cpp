@@ -227,13 +227,13 @@ TEST_CASE("editor add select move resize delete and source keep domain authority
     REQUIRE(editor.setSelectedVelocity(40));
     const auto asset = makeEntityId();
     editor.setAssetId(asset);
-    REQUIRE(editor.sequence.assetId() == asset);
+    REQUIRE(editor.sequence().assetId() == asset);
     REQUIRE(editor.removeSelected());
-    REQUIRE(editor.sequence.notes().empty());
+    REQUIRE(editor.sequence().notes().empty());
     REQUIRE(editor.selectedNoteId().empty());
 }
 
-TEST_CASE("editor refresh reset destroys session notes not project assets")
+TEST_CASE("editor refresh reset clears selection not project notes")
 {
     ProjectDocument document;
     const auto assetId = makeEntityId();
@@ -241,29 +241,35 @@ TEST_CASE("editor refresh reset destroys session notes not project assets")
     asset.id = assetId;
     document.addAsset(asset);
     PianoRollEditor editor;
+    editor.bind(document);
     editor.setAssetId(assetId);
     REQUIRE_FALSE(editor.addNoteAt(0, 60).empty());
-    REQUIRE(editor.sequence.rootPitch() == 60);
+    REQUIRE(editor.sequence().rootPitch() == 60);
     REQUIRE_FALSE(editor.setRootPitch(-1));
     REQUIRE(editor.setRootPitch(48));
-    REQUIRE(editor.sequence.rootPitch() == 48);
-    editor.resetSession();
-    REQUIRE(editor.sequence.notes().empty());
-    REQUIRE(editor.sequence.assetId().empty());
+    REQUIRE(editor.sequence().rootPitch() == 48);
+    REQUIRE(document.selectedPianoRollSequence()->notes().size() == 1);
+    editor.resetEditorState();
+    REQUIRE(editor.selectedNoteId().empty());
     REQUIRE(document.findAsset(assetId) != nullptr);
+    REQUIRE(document.selectedPianoRollSequence()->notes().size() == 1);
+    REQUIRE(document.selectedPianoRollSequence()->rootPitch() == 48);
 }
 
-TEST_CASE("piano roll notes are not serialized and schema stays 4")
+TEST_CASE("new project serializes schema 5 piano roll defaults")
 {
     ProjectDocument document;
-    PianoRollEditor editor;
-    REQUIRE_FALSE(editor.addNoteAt(0, 60).empty());
+    REQUIRE(document.pianoRollSequences().size() == 1);
+    REQUIRE(document.pianoRollSequences().front().name() == "Piano Roll 1");
+    REQUIRE(document.pianoRollSequences().front().rootPitch() == 60);
+    REQUIRE(document.pianoRollSequences().front().notes().empty());
+    REQUIRE(document.pianoRollSequences().front().assetId().empty());
+    REQUIRE(document.selectedPianoRollSequenceId() == document.pianoRollSequences().front().id());
     const auto json = serializeProjectJson(document);
-    REQUIRE(json.find("\"schemaVersion\": 4") != std::string::npos);
-    REQUIRE(json.find("pianoRoll") == std::string::npos);
-    REQUIRE(json.find("rootPitch") == std::string::npos);
-    REQUIRE(json.find("startTick") == std::string::npos);
-    REQUIRE(json.find("lengthTicks") == std::string::npos);
+    REQUIRE(json.find("\"schemaVersion\": 5") != std::string::npos);
+    REQUIRE(json.find("\"pianoRoll\"") != std::string::npos);
+    REQUIRE(json.find("\"rootPitch\"") != std::string::npos);
+    REQUIRE(json.find("PlaybackMode") == std::string::npos);
 }
 
 TEST_CASE("piano roll notes do not affect pattern or song rendering")
