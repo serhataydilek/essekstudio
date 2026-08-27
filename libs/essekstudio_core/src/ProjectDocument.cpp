@@ -84,6 +84,17 @@ SequencerContents makeDefaultSequencerContents()
     return sequencer;
 }
 
+PianoRollContents makeDefaultPianoRollContents()
+{
+    PianoRollContents pianoRoll;
+    PianoRollSequence sequence;
+    if (!sequence.setName("Piano Roll 1"))
+        return {};
+    pianoRoll.selectedSequenceId = sequence.id();
+    pianoRoll.sequences.push_back(std::move(sequence));
+    return pianoRoll;
+}
+
 std::string validateProjectContents(const ProjectContents& contents)
 {
     if (contents.id.empty())
@@ -216,6 +227,46 @@ std::string validateProjectContents(const ProjectContents& contents)
             return "invalid pattern clip placement";
     }
 
+    if (contents.pianoRoll.sequences.empty())
+        return "project must contain at least one piano roll sequence";
+    if (static_cast<int>(contents.pianoRoll.sequences.size()) > maxProjectPianoRollSequences)
+        return "too many piano roll sequences";
+    if (contents.pianoRoll.selectedSequenceId.empty())
+        return "missing selectedSequenceId";
+
+    std::unordered_set<std::string> sequenceIds;
+    std::unordered_set<std::string> noteIds;
+    bool selectedSequenceFound = false;
+    for (const auto& sequence : contents.pianoRoll.sequences)
+    {
+        std::string error;
+        if (!insertUniqueId(sequenceIds, sequence.id(), "piano roll sequence", error))
+            return error;
+        if (!isValidSequenceName(sequence.name()))
+            return "invalid piano roll sequence name";
+        if (!isValidNotePitch(sequence.rootPitch()))
+            return "invalid root pitch";
+        if (static_cast<int>(sequence.notes().size()) > maxNotesPerSequence)
+            return "too many notes";
+        if (sequence.id() == contents.pianoRoll.selectedSequenceId)
+            selectedSequenceFound = true;
+
+        for (const auto& note : sequence.notes())
+        {
+            if (!insertUniqueId(noteIds, note.id, "note", error))
+                return error;
+            if (!isValidNoteSpan(note.startTick, note.lengthTicks)
+                || !isValidNotePitch(note.pitch)
+                || !isValidNoteVelocity(note.velocity))
+            {
+                return "invalid piano roll note";
+            }
+        }
+    }
+
+    if (!selectedSequenceFound)
+        return "selectedSequenceId does not refer to a piano roll sequence";
+
     return {};
 }
 
@@ -227,6 +278,7 @@ ProjectDocument::ProjectDocument()
     track.name = "Audio 1";
     trackList.push_back(std::move(track));
     applySequencer(makeDefaultSequencerContents());
+    applyPianoRoll(makeDefaultPianoRollContents());
 }
 
 AudioTrack& ProjectDocument::primaryTrack()
@@ -248,7 +300,11 @@ ProjectContents ProjectDocument::contents() const
     sequencer.patterns = patternList;
     PlaylistContents playlist;
     playlist.patternClips = patternClipList;
-    return ProjectContents {projectId, projectName, assetList, trackList, std::move(sequencer), std::move(playlist)};
+    PianoRollContents pianoRoll;
+    pianoRoll.selectedSequenceId = selectedPianoRollId;
+    pianoRoll.sequences = pianoRollList;
+    return ProjectContents {projectId, projectName, assetList, trackList, std::move(sequencer), std::move(playlist),
+                            std::move(pianoRoll)};
 }
 
 AudioAsset& ProjectDocument::addAsset(AudioAsset asset)
@@ -459,6 +515,7 @@ bool ProjectDocument::replaceValidated(ProjectContents nextContents, std::string
     trackList = std::move(nextContents.tracks);
     applySequencer(std::move(nextContents.sequencer));
     applyPlaylist(std::move(nextContents.playlist));
+    applyPianoRoll(std::move(nextContents.pianoRoll));
     return true;
 }
 
@@ -473,6 +530,12 @@ void ProjectDocument::applySequencer(SequencerContents sequencer)
 void ProjectDocument::applyPlaylist(PlaylistContents playlist)
 {
     patternClipList = std::move(playlist.patternClips);
+}
+
+void ProjectDocument::applyPianoRoll(PianoRollContents pianoRoll)
+{
+    selectedPianoRollId = std::move(pianoRoll.selectedSequenceId);
+    pianoRollList = std::move(pianoRoll.sequences);
 }
 
 bool isValidPatternClipPlacement(std::int64_t startStep, std::int64_t lengthSteps) noexcept
@@ -627,6 +690,46 @@ const Pattern* ProjectDocument::selectedPattern() const noexcept
     return const_cast<ProjectDocument*>(this)->selectedPattern();
 }
 
+PianoRollSequence* ProjectDocument::findPianoRollSequence(const EntityId& sequenceId) noexcept
+{
+    if (sequenceId.empty())
+        return nullptr;
+    for (auto& sequence : pianoRollList)
+    {
+        if (sequence.id() == sequenceId)
+            return &sequence;
+    }
+    return nullptr;
+}
+
+const PianoRollSequence* ProjectDocument::findPianoRollSequence(const EntityId& sequenceId) const noexcept
+{
+    return const_cast<ProjectDocument*>(this)->findPianoRollSequence(sequenceId);
+}
+
+int ProjectDocument::indexOfPianoRollSequence(const EntityId& sequenceId) const noexcept
+{
+    for (int i = 0; i < static_cast<int>(pianoRollList.size()); ++i)
+    {
+        if (pianoRollList[static_cast<std::size_t>(i)].id() == sequenceId)
+            return i;
+    }
+    return -1;
+}
+
+PianoRollSequence* ProjectDocument::selectedPianoRollSequence() noexcept
+{
+    auto* selected = findPianoRollSequence(selectedPianoRollId);
+    if (selected != nullptr)
+        return selected;
+    return pianoRollList.empty() ? nullptr : &pianoRollList.front();
+}
+
+const PianoRollSequence* ProjectDocument::selectedPianoRollSequence() const noexcept
+{
+    return const_cast<ProjectDocument*>(this)->selectedPianoRollSequence();
+}
+
 bool ProjectDocument::setMilliBpm(std::int64_t milliBpm) noexcept
 {
     return tempoValue.setMilliBpm(milliBpm);
@@ -757,6 +860,117 @@ bool ProjectDocument::removePattern(const EntityId& patternId)
         selectedId = patternList[static_cast<std::size_t>(index)].id();
     else
         selectedId = patternList.back().id();
+    return true;
+}
+
+bool ProjectDocument::pianoRollNameInUse(const std::string& name) const
+{
+    for (const auto& sequence : pianoRollList)
+    {
+        if (sequence.name() == name)
+            return true;
+    }
+    return false;
+}
+
+std::string ProjectDocument::unusedPianoRollName() const
+{
+    for (int n = 1; n < 100000; ++n)
+    {
+        auto name = std::string("Piano Roll ") + std::to_string(n);
+        if (name.size() > static_cast<std::size_t>(maxSequenceNameBytes))
+            break;
+        if (!pianoRollNameInUse(name))
+            return name;
+    }
+    return {};
+}
+
+std::string ProjectDocument::unusedPianoRollDuplicateName(const std::string& sourceName) const
+{
+    const auto base = sourceName + " Copy";
+    if (base.size() <= static_cast<std::size_t>(maxSequenceNameBytes) && !pianoRollNameInUse(base))
+        return base;
+
+    for (int n = 2; n < 100000; ++n)
+    {
+        auto name = base + " " + std::to_string(n);
+        if (name.size() > static_cast<std::size_t>(maxSequenceNameBytes))
+            break;
+        if (!pianoRollNameInUse(name))
+            return name;
+    }
+
+    return unusedPianoRollName();
+}
+
+EntityId ProjectDocument::createPianoRollSequence()
+{
+    if (static_cast<int>(pianoRollList.size()) >= maxProjectPianoRollSequences)
+        return {};
+
+    const auto name = unusedPianoRollName();
+    if (name.empty())
+        return {};
+
+    PianoRollSequence sequence;
+    if (!sequence.setName(name))
+        return {};
+    selectedPianoRollId = sequence.id();
+    pianoRollList.push_back(std::move(sequence));
+    return selectedPianoRollId;
+}
+
+bool ProjectDocument::selectPianoRollSequence(const EntityId& sequenceId)
+{
+    if (findPianoRollSequence(sequenceId) == nullptr)
+        return false;
+    selectedPianoRollId = sequenceId;
+    return true;
+}
+
+bool ProjectDocument::renamePianoRollSequence(const EntityId& sequenceId, std::string name)
+{
+    auto* sequence = findPianoRollSequence(sequenceId);
+    if (sequence == nullptr)
+        return false;
+    return sequence->setName(std::move(name));
+}
+
+EntityId ProjectDocument::duplicatePianoRollSequence(const EntityId& sequenceId)
+{
+    const auto* source = findPianoRollSequence(sequenceId);
+    if (source == nullptr || static_cast<int>(pianoRollList.size()) >= maxProjectPianoRollSequences)
+        return {};
+
+    const auto name = unusedPianoRollDuplicateName(source->name());
+    if (name.empty())
+        return {};
+
+    PianoRollSequence copy = *source;
+    copy.assignFreshIdentities();
+    if (!copy.setName(name))
+        return {};
+    selectedPianoRollId = copy.id();
+    pianoRollList.push_back(std::move(copy));
+    return selectedPianoRollId;
+}
+
+bool ProjectDocument::removePianoRollSequence(const EntityId& sequenceId)
+{
+    const auto index = indexOfPianoRollSequence(sequenceId);
+    if (index < 0 || pianoRollList.size() <= 1)
+        return false;
+
+    const bool wasSelected = sequenceId == selectedPianoRollId;
+    pianoRollList.erase(pianoRollList.begin() + index);
+    if (!wasSelected)
+        return true;
+
+    if (index < static_cast<int>(pianoRollList.size()))
+        selectedPianoRollId = pianoRollList[static_cast<std::size_t>(index)].id();
+    else
+        selectedPianoRollId = pianoRollList.back().id();
     return true;
 }
 

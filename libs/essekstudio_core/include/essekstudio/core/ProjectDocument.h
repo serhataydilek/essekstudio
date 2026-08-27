@@ -2,6 +2,7 @@
 
 #include <essekstudio/core/EntityId.h>
 #include <essekstudio/core/Pattern.h>
+#include <essekstudio/core/PianoRollSequence.h>
 #include <essekstudio/core/Swing.h>
 #include <essekstudio/core/Tempo.h>
 #include <essekstudio/core/TimelineTime.h>
@@ -13,7 +14,7 @@
 namespace essekstudio::core {
 
 inline constexpr int minimumProjectSchemaVersion = 1;
-inline constexpr int currentProjectSchemaVersion = 4;
+inline constexpr int currentProjectSchemaVersion = 5;
 inline constexpr const char* projectFileName = "project.json";
 inline constexpr const char* projectDirectoryExtension = ".essekstudio";
 inline constexpr const char* projectTempFileName = "project.json.tmp";
@@ -82,6 +83,12 @@ struct PlaylistContents
     std::vector<PatternClip> patternClips;
 };
 
+struct PianoRollContents
+{
+    EntityId selectedSequenceId;
+    std::vector<PianoRollSequence> sequences;
+};
+
 struct ProjectContents
 {
     EntityId id;
@@ -90,6 +97,7 @@ struct ProjectContents
     std::vector<AudioTrack> tracks;
     SequencerContents sequencer;
     PlaylistContents playlist;
+    PianoRollContents pianoRoll;
 };
 
 [[nodiscard]] bool isValidClipGainDb(double gainDb) noexcept;
@@ -97,6 +105,7 @@ struct ProjectContents
 [[nodiscard]] float clipGainDbToLinear(double gainDb) noexcept;
 void clipBalanceMultipliers(float linearGain, float pan, float& left, float& right) noexcept;
 [[nodiscard]] SequencerContents makeDefaultSequencerContents();
+[[nodiscard]] PianoRollContents makeDefaultPianoRollContents();
 [[nodiscard]] bool isValidPatternClipPlacement(std::int64_t startStep, std::int64_t lengthSteps) noexcept;
 [[nodiscard]] std::string validateProjectContents(const ProjectContents& contents);
 
@@ -145,6 +154,20 @@ public:
     bool setPatternClipPlacement(const EntityId& clipId, std::int64_t newStartStep, std::int64_t newLengthSteps);
     bool setPatternClipPattern(const EntityId& clipId, const EntityId& patternId);
 
+    [[nodiscard]] const EntityId& selectedPianoRollSequenceId() const noexcept { return selectedPianoRollId; }
+    [[nodiscard]] const std::vector<PianoRollSequence>& pianoRollSequences() const noexcept { return pianoRollList; }
+    [[nodiscard]] PianoRollSequence* selectedPianoRollSequence() noexcept;
+    [[nodiscard]] const PianoRollSequence* selectedPianoRollSequence() const noexcept;
+    [[nodiscard]] PianoRollSequence* findPianoRollSequence(const EntityId& sequenceId) noexcept;
+    [[nodiscard]] const PianoRollSequence* findPianoRollSequence(const EntityId& sequenceId) const noexcept;
+    [[nodiscard]] int indexOfPianoRollSequence(const EntityId& sequenceId) const noexcept;
+
+    EntityId createPianoRollSequence();
+    bool selectPianoRollSequence(const EntityId& sequenceId);
+    bool renamePianoRollSequence(const EntityId& sequenceId, std::string name);
+    EntityId duplicatePianoRollSequence(const EntityId& sequenceId);
+    bool removePianoRollSequence(const EntityId& sequenceId);
+
     AudioAsset& addAsset(AudioAsset asset);
     AudioClip& addClip(AudioClip clip);
     bool removeClip(const EntityId& clipId);
@@ -171,8 +194,12 @@ private:
     [[nodiscard]] std::string unusedPatternName() const;
     [[nodiscard]] std::string unusedDuplicateName(const std::string& sourceName) const;
     [[nodiscard]] bool nameInUse(const std::string& name) const;
+    [[nodiscard]] std::string unusedPianoRollName() const;
+    [[nodiscard]] std::string unusedPianoRollDuplicateName(const std::string& sourceName) const;
+    [[nodiscard]] bool pianoRollNameInUse(const std::string& name) const;
     void applySequencer(SequencerContents sequencer);
     void applyPlaylist(PlaylistContents playlist);
+    void applyPianoRoll(PianoRollContents pianoRoll);
 
     EntityId projectId;
     std::string projectName {"Untitled"};
@@ -183,6 +210,8 @@ private:
     EntityId selectedId;
     std::vector<Pattern> patternList;
     std::vector<PatternClip> patternClipList;
+    EntityId selectedPianoRollId;
+    std::vector<PianoRollSequence> pianoRollList;
 };
 
 struct ProjectExtentResult

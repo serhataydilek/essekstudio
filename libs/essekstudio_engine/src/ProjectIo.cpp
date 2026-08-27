@@ -715,6 +715,147 @@ bool parsePlaylist(const juce::DynamicObject& root, core::PlaylistContents& play
     return true;
 }
 
+bool parsePianoRollNote(const juce::var& value, core::PianoRollNote& note, std::string& error)
+{
+    auto* object = value.getDynamicObject();
+    if (object == nullptr)
+    {
+        error = "piano roll note must be an object";
+        return false;
+    }
+
+    std::string id;
+    std::int64_t startTick = 0;
+    std::int64_t lengthTicks = 0;
+    std::int64_t pitch = 0;
+    std::int64_t velocity = 0;
+    if (!readRequiredString(*object, "id", id, error)
+        || !readRequiredInt64(object->getProperty("startTick"), "startTick", startTick, error)
+        || !readRequiredInt64(object->getProperty("lengthTicks"), "lengthTicks", lengthTicks, error)
+        || !readRequiredInt64(object->getProperty("pitch"), "pitch", pitch, error)
+        || !readRequiredInt64(object->getProperty("velocity"), "velocity", velocity, error))
+    {
+        return false;
+    }
+
+    if (pitch < core::minNotePitch || pitch > core::maxNotePitch)
+    {
+        error = "invalid pitch";
+        return false;
+    }
+    if (velocity < core::minNoteVelocity || velocity > core::maxNoteVelocity)
+    {
+        error = "invalid velocity";
+        return false;
+    }
+
+    note.id.value = std::move(id);
+    note.startTick = startTick;
+    note.lengthTicks = lengthTicks;
+    note.pitch = static_cast<int>(pitch);
+    note.velocity = static_cast<int>(velocity);
+    return true;
+}
+
+bool parsePianoRollSequence(const juce::var& value, core::PianoRollSequence& sequence, std::string& error)
+{
+    auto* object = value.getDynamicObject();
+    if (object == nullptr)
+    {
+        error = "piano roll sequence must be an object";
+        return false;
+    }
+
+    std::string id;
+    std::string name;
+    std::string assetId;
+    std::int64_t rootPitch = 0;
+    if (!readRequiredString(*object, "id", id, error)
+        || !readRequiredString(*object, "name", name, error)
+        || !readRequiredString(*object, "assetId", assetId, error)
+        || !readRequiredInt64(object->getProperty("rootPitch"), "rootPitch", rootPitch, error))
+    {
+        return false;
+    }
+
+    if (rootPitch < core::minNotePitch || rootPitch > core::maxNotePitch)
+    {
+        error = "invalid root pitch";
+        return false;
+    }
+
+    juce::var notes;
+    if (!requireArray(*object, "notes", notes, error))
+        return false;
+    if (notes.size() > core::maxNotesPerSequence)
+    {
+        error = "too many notes";
+        return false;
+    }
+
+    std::vector<core::PianoRollNote> parsedNotes;
+    parsedNotes.reserve(static_cast<std::size_t>(notes.size()));
+    for (int i = 0; i < notes.size(); ++i)
+    {
+        core::PianoRollNote note;
+        if (!parsePianoRollNote(notes[i], note, error))
+            return false;
+        parsedNotes.push_back(std::move(note));
+    }
+
+    core::EntityId sequenceId;
+    sequenceId.value = std::move(id);
+    core::EntityId sourceId;
+    sourceId.value = std::move(assetId);
+    return sequence.adoptPersisted(std::move(sequenceId),
+                                   std::move(name),
+                                   std::move(sourceId),
+                                   static_cast<int>(rootPitch),
+                                   std::move(parsedNotes),
+                                   error);
+}
+
+bool parsePianoRoll(const juce::DynamicObject& root, core::PianoRollContents& pianoRoll, std::string& error)
+{
+    if (!root.hasProperty("pianoRoll"))
+    {
+        error = "missing pianoRoll";
+        return false;
+    }
+
+    auto* object = root.getProperty("pianoRoll").getDynamicObject();
+    if (object == nullptr)
+    {
+        error = "pianoRoll must be an object";
+        return false;
+    }
+
+    std::string selected;
+    if (!readRequiredString(*object, "selectedSequenceId", selected, error))
+        return false;
+    pianoRoll.selectedSequenceId.value = std::move(selected);
+
+    juce::var sequences;
+    if (!requireArray(*object, "sequences", sequences, error))
+        return false;
+    if (sequences.size() > core::maxProjectPianoRollSequences)
+    {
+        error = "too many piano roll sequences";
+        return false;
+    }
+
+    pianoRoll.sequences.clear();
+    pianoRoll.sequences.reserve(static_cast<std::size_t>(sequences.size()));
+    for (int i = 0; i < sequences.size(); ++i)
+    {
+        core::PianoRollSequence sequence;
+        if (!parsePianoRollSequence(sequences[i], sequence, error))
+            return false;
+        pianoRoll.sequences.push_back(std::move(sequence));
+    }
+    return true;
+}
+
 void applyMissingFlags(core::ProjectDocument& document, const std::string& projectDirectory)
 {
     for (const auto& asset : document.assets())
@@ -916,6 +1057,34 @@ std::string serializeProjectJson(const core::ProjectDocument& document, const st
     playlist->setProperty("patternClips", patternClips);
     root->setProperty("playlist", juce::var(playlist));
 
+    auto* pianoRoll = new juce::DynamicObject();
+    pianoRoll->setProperty("selectedSequenceId", utf8(document.selectedPianoRollSequenceId().value));
+    juce::Array<juce::var> sequences;
+    for (const auto& sequence : document.pianoRollSequences())
+    {
+        auto* sequenceObject = new juce::DynamicObject();
+        sequenceObject->setProperty("id", utf8(sequence.id().value));
+        sequenceObject->setProperty("name", utf8(sequence.name()));
+        sequenceObject->setProperty("assetId", utf8(sequence.assetId().value));
+        sequenceObject->setProperty("rootPitch", sequence.rootPitch());
+
+        juce::Array<juce::var> notes;
+        for (const auto& note : sequence.notes())
+        {
+            auto* noteObject = new juce::DynamicObject();
+            noteObject->setProperty("id", utf8(note.id.value));
+            noteObject->setProperty("startTick", static_cast<juce::int64>(note.startTick));
+            noteObject->setProperty("lengthTicks", static_cast<juce::int64>(note.lengthTicks));
+            noteObject->setProperty("pitch", note.pitch);
+            noteObject->setProperty("velocity", note.velocity);
+            notes.add(juce::var(noteObject));
+        }
+        sequenceObject->setProperty("notes", notes);
+        sequences.add(juce::var(sequenceObject));
+    }
+    pianoRoll->setProperty("sequences", sequences);
+    root->setProperty("pianoRoll", juce::var(pianoRoll));
+
     return toUtf8(juce::JSON::toString(juce::var(root), false));
 }
 
@@ -982,6 +1151,11 @@ ProjectIoResult parseProjectJson(const std::string& jsonText, const std::string&
     if (schemaVersion < 4)
         contents.playlist = {};
     else if (!parsePlaylist(*root, contents.playlist, result.error))
+        return result;
+
+    if (schemaVersion < 5)
+        contents.pianoRoll = core::makeDefaultPianoRollContents();
+    else if (!parsePianoRoll(*root, contents.pianoRoll, result.error))
         return result;
 
     if (!result.document.replaceValidated(std::move(contents), result.error))

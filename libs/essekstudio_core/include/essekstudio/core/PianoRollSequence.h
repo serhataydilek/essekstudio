@@ -5,12 +5,16 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace essekstudio::core {
 
 inline constexpr int maxNotesPerSequence = 65536;
 inline constexpr int maxSequenceNameBytes = 64;
+inline constexpr int maxProjectPianoRollSequences = 128;
+
+[[nodiscard]] bool isValidSequenceName(std::string_view name) noexcept;
 
 struct PianoRollNote
 {
@@ -22,7 +26,7 @@ struct PianoRollNote
     std::uint64_t insertionOrder {0};
 };
 
-// Session-only pitched-note sequence. Not persisted in Phase 4A.
+// Project-owned pitched-note sequence. Identity is EntityId, not name or index.
 class PianoRollSequence
 {
 public:
@@ -53,6 +57,15 @@ public:
                   int newPitch,
                   int newVelocity);
 
+    // Load helper. Storage order becomes insertionOrder 0..n-1.
+    bool adoptPersisted(EntityId id,
+                        std::string name,
+                        EntityId assetId,
+                        int rootPitch,
+                        std::vector<PianoRollNote> notes,
+                        std::string& error);
+    void assignFreshIdentities();
+
 private:
     EntityId sequenceId;
     std::string sequenceName {"Piano Roll"};
@@ -62,16 +75,25 @@ private:
     std::uint64_t nextInsertion {0};
 };
 
-// UI/editor session helper. Snap and selection are editor state, not musical authority.
+// UI/editor helper. Snap and selected note are session state. Musical data lives on ProjectDocument
+// when bound; otherwise a local sequence is used for domain tests.
+class ProjectDocument;
+
 class PianoRollEditor
 {
 public:
-    PianoRollSequence sequence;
+    PianoRollEditor() = default;
+    explicit PianoRollEditor(ProjectDocument& document);
+
+    void bind(ProjectDocument& document);
+    [[nodiscard]] PianoRollSequence& sequence();
+    [[nodiscard]] const PianoRollSequence& sequence() const;
 
     [[nodiscard]] const EntityId& selectedNoteId() const noexcept { return selectedId; }
     [[nodiscard]] MusicalTick snapTicks() const noexcept { return snap; }
-    [[nodiscard]] const PianoRollNote* selectedNote() const noexcept;
+    [[nodiscard]] const PianoRollNote* selectedNote() const;
 
+    void resetEditorState();
     void resetSession();
     void setSnapTicks(MusicalTick ticks) noexcept;
     bool selectNote(const EntityId& noteId);
@@ -87,6 +109,8 @@ public:
     bool setRootPitch(int pitch);
 
 private:
+    ProjectDocument* document {nullptr};
+    PianoRollSequence owned;
     EntityId selectedId;
     MusicalTick snap {ticksPerSixteenth};
 };

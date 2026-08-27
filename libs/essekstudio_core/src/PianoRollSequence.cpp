@@ -1,7 +1,9 @@
 #include <essekstudio/core/PianoRollSequence.h>
+#include <essekstudio/core/ProjectDocument.h>
 
 #include <algorithm>
 #include <cctype>
+#include <unordered_set>
 #include <utility>
 
 namespace essekstudio::core {
@@ -18,6 +20,11 @@ std::string trimName(std::string name)
 }
 
 } // namespace
+
+bool isValidSequenceName(std::string_view name) noexcept
+{
+    return !name.empty() && name.size() <= static_cast<std::size_t>(maxSequenceNameBytes);
+}
 
 PianoRollSequence::PianoRollSequence()
     : sequenceId(makeEntityId())
@@ -175,14 +182,123 @@ bool PianoRollSequence::editNote(const EntityId& noteId,
     return true;
 }
 
-const PianoRollNote* PianoRollEditor::selectedNote() const noexcept
+bool PianoRollSequence::adoptPersisted(EntityId id,
+                                       std::string name,
+                                       EntityId assetId,
+                                       int rootPitch,
+                                       std::vector<PianoRollNote> notes,
+                                       std::string& error)
 {
-    return sequence.findNote(selectedId);
+    if (id.empty())
+    {
+        error = "empty piano roll sequence id";
+        return false;
+    }
+
+    name = trimName(std::move(name));
+    if (!isValidSequenceName(name))
+    {
+        error = "invalid piano roll sequence name";
+        return false;
+    }
+    if (!isValidNotePitch(rootPitch))
+    {
+        error = "invalid root pitch";
+        return false;
+    }
+    if (static_cast<int>(notes.size()) > maxNotesPerSequence)
+    {
+        error = "too many notes";
+        return false;
+    }
+
+    std::unordered_set<std::string> noteIds;
+    for (const auto& note : notes)
+    {
+        if (note.id.empty())
+        {
+            error = "empty note id";
+            return false;
+        }
+        if (!noteIds.insert(note.id.value).second)
+        {
+            error = "duplicate note id";
+            return false;
+        }
+        if (!isValidNoteSpan(note.startTick, note.lengthTicks)
+            || !isValidNotePitch(note.pitch)
+            || !isValidNoteVelocity(note.velocity))
+        {
+            error = "invalid piano roll note";
+            return false;
+        }
+    }
+
+    sequenceId = std::move(id);
+    sequenceName = std::move(name);
+    sourceAssetId = std::move(assetId);
+    root = rootPitch;
+    noteList = std::move(notes);
+    for (std::size_t i = 0; i < noteList.size(); ++i)
+        noteList[i].insertionOrder = static_cast<std::uint64_t>(i);
+    nextInsertion = static_cast<std::uint64_t>(noteList.size());
+    error.clear();
+    return true;
+}
+
+void PianoRollSequence::assignFreshIdentities()
+{
+    sequenceId = makeEntityId();
+    for (auto& note : noteList)
+        note.id = makeEntityId();
+}
+
+PianoRollEditor::PianoRollEditor(ProjectDocument& projectDocument)
+{
+    bind(projectDocument);
+}
+
+void PianoRollEditor::bind(ProjectDocument& projectDocument)
+{
+    document = &projectDocument;
+    if (selectedNote() == nullptr)
+        selectedId = {};
+}
+
+PianoRollSequence& PianoRollEditor::sequence()
+{
+    if (document != nullptr)
+    {
+        if (auto* selected = document->selectedPianoRollSequence())
+            return *selected;
+    }
+    return owned;
+}
+
+const PianoRollSequence& PianoRollEditor::sequence() const
+{
+    if (document != nullptr)
+    {
+        if (const auto* selected = document->selectedPianoRollSequence())
+            return *selected;
+    }
+    return owned;
+}
+
+const PianoRollNote* PianoRollEditor::selectedNote() const
+{
+    return sequence().findNote(selectedId);
+}
+
+void PianoRollEditor::resetEditorState()
+{
+    selectedId = {};
 }
 
 void PianoRollEditor::resetSession()
 {
-    sequence = PianoRollSequence {};
+    if (document == nullptr)
+        owned = PianoRollSequence {};
     selectedId = {};
 }
 
@@ -195,7 +311,7 @@ void PianoRollEditor::setSnapTicks(MusicalTick ticks) noexcept
 
 bool PianoRollEditor::selectNote(const EntityId& noteId)
 {
-    if (sequence.findNote(noteId) == nullptr)
+    if (sequence().findNote(noteId) == nullptr)
         return false;
     selectedId = noteId;
     return true;
@@ -210,7 +326,7 @@ EntityId PianoRollEditor::addNoteAt(MusicalTick unsnappedStart, int pitch)
 {
     const auto start = snapMusicalTick(unsnappedStart < 0 ? 0 : unsnappedStart, snap);
     const auto length = snap > 0 ? snap : defaultNoteLengthTicks;
-    const auto id = sequence.addNote(start, length, pitch, defaultNoteVelocity);
+    const auto id = sequence().addNote(start, length, pitch, defaultNoteVelocity);
     if (!id.empty())
         selectedId = id;
     return id;
@@ -218,29 +334,29 @@ EntityId PianoRollEditor::addNoteAt(MusicalTick unsnappedStart, int pitch)
 
 bool PianoRollEditor::moveSelected(MusicalTick newStartTick, int newPitch)
 {
-    if (!sequence.moveNote(selectedId, newStartTick, newPitch))
+    if (!sequence().moveNote(selectedId, newStartTick, newPitch))
         return false;
     return true;
 }
 
 bool PianoRollEditor::resizeSelected(MusicalTick newLengthTicks)
 {
-    return sequence.resizeNote(selectedId, newLengthTicks);
+    return sequence().resizeNote(selectedId, newLengthTicks);
 }
 
 bool PianoRollEditor::setSelectedVelocity(int velocity)
 {
-    return sequence.setNoteVelocity(selectedId, velocity);
+    return sequence().setNoteVelocity(selectedId, velocity);
 }
 
 bool PianoRollEditor::editSelected(MusicalTick newStartTick, MusicalTick newLengthTicks, int newPitch, int newVelocity)
 {
-    return sequence.editNote(selectedId, newStartTick, newLengthTicks, newPitch, newVelocity);
+    return sequence().editNote(selectedId, newStartTick, newLengthTicks, newPitch, newVelocity);
 }
 
 bool PianoRollEditor::removeSelected()
 {
-    if (!sequence.removeNote(selectedId))
+    if (!sequence().removeNote(selectedId))
         return false;
     selectedId = {};
     return true;
@@ -248,12 +364,12 @@ bool PianoRollEditor::removeSelected()
 
 void PianoRollEditor::setAssetId(EntityId assetId)
 {
-    sequence.setAssetId(std::move(assetId));
+    sequence().setAssetId(std::move(assetId));
 }
 
 bool PianoRollEditor::setRootPitch(int pitch)
 {
-    return sequence.setRootPitch(pitch);
+    return sequence().setRootPitch(pitch);
 }
 
 }
