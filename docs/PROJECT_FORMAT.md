@@ -2,7 +2,7 @@
 
 A project is a directory whose name ends in `.essekstudio` and contains `project.json`. Audio files stay at their referenced paths; this phase does not copy, collect, or rewrite media.
 
-The current write format is **schemaVersion 5**. Schema 1, 2, 3, and 4 remain readable. Unknown, missing, or future (`> 5`) `schemaVersion` values are rejected and the currently open document is left unchanged. Opening a schema-1, schema-2, schema-3, or schema-4 file does not rewrite it; the migrated document exists only in memory until the user saves, which writes schema 5.
+The current write format is **schemaVersion 6**. Schema 1, 2, 3, 4, and 5 remain readable. Unknown, missing, or future (`> 6`) `schemaVersion` values are rejected and the currently open document is left unchanged. Opening a schema-1, schema-2, schema-3, schema-4, or schema-5 file does not rewrite it; the migrated document exists only in memory until the user saves, which writes schema 6.
 
 Saves write `project.json.tmp` in the project directory, flush that file, then replace `project.json` with `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`. If the temporary write fails, the existing `project.json` is not touched. If the replace fails, save reports failure.
 
@@ -78,7 +78,7 @@ Schema 2 has no sequencer object. On load it receives default in-memory sequence
 - `swingMilliPercent`: `50000`
 - `selectedPatternId` pointing at that Pattern
 
-Existing schema-2 assets, tracks, and clips are preserved exactly. Audio clips are not converted into Pattern channels. Opening the file does not rewrite it. An explicit save writes schema 5, including the default sequencer, an empty playlist, and a default Piano Roll sequence.
+Existing schema-2 assets, tracks, and clips are preserved exactly. Audio clips are not converted into Pattern channels. Opening the file does not rewrite it. An explicit save writes schema 6, including the default sequencer, an empty playlist, and a default Piano Roll sequence.
 
 Schema 1 still migrates clips as in Schema 1 → 2, then receives the same sequencer defaults.
 
@@ -126,7 +126,7 @@ Sequencer field notes:
 
 ## Schema 3 → 4
 
-Schema 3 has no playlist object. On load it receives an empty in-memory Pattern-clip playlist. Sequencer state, assets, tracks, and audio clips are preserved exactly. Opening the file does not rewrite it. An explicit save writes schema 5.
+Schema 3 has no playlist object. On load it receives an empty in-memory Pattern-clip playlist. Sequencer state, assets, tracks, and audio clips are preserved exactly. Opening the file does not rewrite it. An explicit save writes schema 6.
 
 Schema 1 and 2 still take their existing migrations, then receive the same empty playlist.
 
@@ -188,7 +188,7 @@ Schema 4 has no `pianoRoll` object. On load it receives default in-memory Piano 
 - zero notes
 - `selectedSequenceId` pointing at that sequence
 
-Existing schema-4 assets, tracks, audio clips, sequencer, and playlist are preserved exactly. Pattern steps, Pattern clips, and audio clips are not converted into Piano Roll notes. Opening the file does not rewrite it. An explicit save writes schema 5, including the default sequence.
+Existing schema-4 assets, tracks, audio clips, sequencer, and playlist are preserved exactly. Pattern steps, Pattern clips, and audio clips are not converted into Piano Roll notes. Opening the file does not rewrite it. An explicit save writes schema 6, including the default sequence.
 
 Schema 1, 2, and 3 still take their existing migrations, then receive the same default Piano Roll sequence.
 
@@ -252,6 +252,73 @@ Piano Roll field notes:
 - Empty sequences, zero sequences, more than 128 sequences, more than 65536 notes in a sequence, duplicate sequence or note IDs, dangling `selectedSequenceId`, invalid names, invalid root, negative start, length < 1, overflowing end, pitch/velocity out of range, and wrong JSON types are rejected. Identities are not silently repaired.
 - Sequence names are trimmed; empty names and names longer than 64 UTF-8 bytes are invalid. Duplicate names are allowed; identity is SequenceId.
 - Derived playback data is not written: `PreparedPianoRoll`, sample positions, 32.32 phase, voice state, PlaybackMode, selected note, snap, scroll, zoom, or workspace tab.
+
+## Schema 5 → 6
+
+Schema 5 has no `playlist.pianoRollClips` field. On load it receives an empty in-memory Piano Roll clip vector. Sequences, Pattern clips, audio clips, and sequencer state are preserved exactly. Opening the file does not rewrite it. An explicit save writes schema 6, including `"pianoRollClips": []` when none exist.
+
+Schema 1, 2, 3, and 4 still take their existing migrations, then receive the same empty Piano Roll clip vector.
+
+PlaybackMode remains session-only and is not written.
+
+## Schema 6
+
+```json
+{
+  "schemaVersion": 6,
+  "id": "0123456789abcdef0123456789abcdef",
+  "name": "Untitled",
+  "assets": [],
+  "tracks": [],
+  "sequencer": {
+    "tempoMilliBpm": 120000,
+    "swingMilliPercent": 50000,
+    "selectedPatternId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "patterns": [
+      {
+        "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "name": "Pattern 1",
+        "stepCount": 16,
+        "channels": []
+      }
+    ]
+  },
+  "playlist": {
+    "patternClips": [],
+    "pianoRollClips": [
+      {
+        "id": "cccccccccccccccccccccccccccccccc",
+        "sequenceId": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "startTick": 0,
+        "lengthTicks": 1920
+      }
+    ]
+  },
+  "pianoRoll": {
+    "selectedSequenceId": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "sequences": [
+      {
+        "id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "name": "Piano Roll 1",
+        "assetId": "",
+        "rootPitch": 60,
+        "notes": []
+      }
+    ]
+  }
+}
+```
+
+Piano Roll clip field notes:
+
+- `pianoRollClips` is an ordered array. Insertion order is the persistent identity order and the same-sample scheduling tie-break.
+- Each clip is a reference plus placement: stable clip `id`, `sequenceId`, `startTick`, `lengthTicks`. Sequence notes, assetId, root, PCM, and sample positions are not stored on the clip.
+- `startTick` is the absolute song MusicalTick (`>= 0`). `lengthTicks` is a positive duration. The clip is active on the half-open interval `[startTick, startTick + lengthTicks)`.
+- Clip length need not equal the referenced sequence `endTick()`. There is no automatic sequence looping inside the clip.
+- Bounds match notes: `isValidNoteSpan` (`startTick + lengthTicks` must not overflow `maxNoteEndTick`). At most 2048 Piano Roll clips.
+- Duplicate clip ids, empty ids, dangling `sequenceId` (not a sequence in the same project), negative start, zero/negative length, wrong JSON types, missing `pianoRollClips` on schema 6, and oversized collections are rejected. A missing **asset** inside a sequence remains allowed; a dangling SequenceId is not.
+- Tick values are JSON integers (not timeline-tick strings).
+- Derived playback data is not written: `PreparedPianoRollArrangement`, occurrence sample positions, 32.32 phase, or voice state.
 
 Device preferences remain at the JUCE user-application-data path (`essekstudio/audio-device.xml`) and are not part of the project.
 

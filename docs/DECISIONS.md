@@ -116,4 +116,14 @@ Schema 4 (and 1/2/3 after existing migrations) loads one default sequence (`Pian
 
 Create uses the smallest unused `Piano Roll N`. Duplicate copies musical content with new sequence and note IDs (`X Copy` / `X Copy N`) and becomes selected. The last sequence cannot be deleted. Selected-sequence deletion uses the same index-or-previous-last policy as Patterns.
 
-Compile in Piano Roll mode uses only `selectedPianoRollSequence()`. Live sequence switch is a snapshot generation change, not a seek: captured voices continue; past note-ons of the newly selected sequence do not retro-fire. PlaybackMode, selected note, snap, scroll, and zoom remain session-only. Playlist Piano Roll clips are Phase 4D.
+Compile in Piano Roll mode uses only `selectedPianoRollSequence()`. Live sequence switch is a snapshot generation change, not a seek: captured voices continue; past note-ons of the newly selected sequence do not retro-fire. PlaybackMode, selected note, snap, scroll, and zoom remain session-only. Playlist Piano Roll clips are Phase 4D (ADR-023).
+
+## ADR-023: Schema 6 persistent Piano Roll clips and Song arrangement
+
+Newly saved projects write schemaVersion 6. `ProjectDocument` owns an ordered `pianoRollClips` vector of `{ id, sequenceId, startTick, lengthTicks }`. A clip is a SequenceId reference plus a half-open 960-PPQ interval. It does not copy notes. Schema 5 (and 1/2/3/4 after their existing migrations) loads with an empty Piano Roll clip vector. Opening a legacy file does not rewrite disk; an explicit save writes schema 6.
+
+There is no automatic sequence looping inside a clip. Clip end hard-gates pitched notes (`globalOff = min(note end, clip end)`). Pattern clip tails still continue. Global on/off samples use `sampleForMusicalTick` on absolute ticks, never clip-local rounded samples. Pattern Swing does not move Piano Roll notes.
+
+Prepared clips are not pre-expanded. Unique referenced sequences compile once into `PreparedPianoRollArrangement`. The callback reads only the published arrangement. Live add/move/resize/remove publish a new snapshot without seek reconstruction. Transport discontinuities still reconstruct overlapping gated notes.
+
+A sequence referenced by any playlist Piano Roll clip cannot be deleted until those clips are removed. Duplicate sequence still copies sequence content only; it does not duplicate playlist clips. Pattern mode and Piano Roll mode ignore playlist Piano Roll clips. Song mode plays Pattern clips, Piano Roll clips, and existing audio clips together.

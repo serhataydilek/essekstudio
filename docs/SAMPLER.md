@@ -22,7 +22,7 @@ Phase 4B Piano Roll notes use the same pool as duration-gated pitched voices: `g
 
 Overlapping triggers or notes of the same source occupy distinct voices and **sum**, each at its captured gain. Same-pitch Piano Roll overlaps are independent; note-off does not key by pitch. There is no normalisation by voice count. Changing Pattern velocity, Piano Roll pitch/velocity/length, or root pitch after a voice has started does not change that voice.
 
-When a render block is not contiguous with the previous block, the pool resets. Triggers, pattern events, arrangement events, and Piano Roll notes whose voices still overlap the new block are reconstructed at the matching source frame or 32.32 phase so a nonzero offline start stays sample-accurate. A new snapshot generation (pattern/tempo/Piano Roll republish) does **not** reset voices: already-started voices continue and future events use the new prepared schedule.
+When a render block is not contiguous with the previous block, the pool resets. Triggers, pattern events, arrangement events, Piano Roll mode notes, and Piano Roll arrangement notes whose voices still overlap the new block are reconstructed at the matching source frame or 32.32 phase so a nonzero offline start stays sample-accurate. A new snapshot generation (pattern/tempo/Piano Roll/arrangement republish) does **not** reset voices: already-started voices continue and future events use the new prepared schedule.
 
 ## Capacity
 
@@ -42,7 +42,7 @@ clear → `mixPreparedClips` → `SamplerEngine::mix` → transport advance → 
 
 Offline export uses the same clip mixer and sampler mixer with a private snapshot and a `SamplerEngine` that lives for the job. Test tone stays live-only. Realtime-style block rendering and `renderOfflineToBuffers` match for identical snapshots.
 
-Sampler schedule state is **not** project data. Musical sequencer, playlist, and Piano Roll sequence state (Patterns, Tempo, Swing, selectedPatternId, Pattern clips, selectedPianoRollSequenceId, sequences, notes, per-sequence root) is schema **5**. Prepared event sample positions, phase increments, and PlaybackMode are never persisted.
+Sampler schedule state is **not** project data. Musical sequencer, playlist, and Piano Roll sequence state (Patterns, Tempo, Swing, selectedPatternId, Pattern clips, Piano Roll clips, selectedPianoRollSequenceId, sequences, notes, per-sequence root) is schema **6**. Prepared event sample positions, phase increments, and PlaybackMode are never persisted.
 
 ## Phase 3B / 3C / 3D / 3E / 3F
 
@@ -50,4 +50,4 @@ Phase 3B stores Patterns and steps. Phase 3C compiles `enumerateActiveSteps` plu
 
 The Phase 3A live `requestLiveTrigger` queue is **not** the sequencer path. It remains a development one-shot at the next mixed block start, always at unity gain.
 
-Phase 4C Piano Roll notes are project-owned sequence state compiled into `PreparedPianoRoll` only in Piano Roll playback mode, from the selected sequence. They are not Pattern events and are not Song arrangement events. See `docs/PIANO_ROLL.md`.
+Phase 4C Piano Roll notes are project-owned sequence state compiled into `PreparedPianoRoll` only in Piano Roll playback mode, from the selected sequence. Phase 4D compiles playlist Piano Roll clips into `PreparedPianoRollArrangement` only in Song mode. Sequence notes are not Pattern events. Piano Roll clip end hard-gates pitched voices; Pattern clip end does not mute one-shot tails. See `docs/PIANO_ROLL.md`.
