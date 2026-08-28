@@ -715,6 +715,60 @@ bool parsePlaylist(const juce::DynamicObject& root, core::PlaylistContents& play
     return true;
 }
 
+bool parsePianoRollClip(const juce::var& value, core::PianoRollClip& clip, std::string& error)
+{
+    auto* object = value.getDynamicObject();
+    if (object == nullptr)
+    {
+        error = "piano roll clip must be an object";
+        return false;
+    }
+
+    std::string id;
+    std::string sequenceId;
+    if (!readRequiredString(*object, "id", id, error)
+        || !readRequiredString(*object, "sequenceId", sequenceId, error)
+        || !readRequiredInt64(object->getProperty("startTick"), "startTick", clip.startTick, error)
+        || !readRequiredInt64(object->getProperty("lengthTicks"), "lengthTicks", clip.lengthTicks, error))
+    {
+        return false;
+    }
+
+    clip.id.value = std::move(id);
+    clip.sequenceId.value = std::move(sequenceId);
+    return true;
+}
+
+bool parsePianoRollClips(const juce::DynamicObject& root, core::PlaylistContents& playlist, std::string& error)
+{
+    auto* object = root.getProperty("playlist").getDynamicObject();
+    if (object == nullptr)
+    {
+        error = "playlist must be an object";
+        return false;
+    }
+
+    juce::var clips;
+    if (!requireArray(*object, "pianoRollClips", clips, error))
+        return false;
+    if (clips.size() > core::maxPianoRollClips)
+    {
+        error = "too many piano roll clips";
+        return false;
+    }
+
+    playlist.pianoRollClips.clear();
+    playlist.pianoRollClips.reserve(static_cast<std::size_t>(clips.size()));
+    for (int i = 0; i < clips.size(); ++i)
+    {
+        core::PianoRollClip clip;
+        if (!parsePianoRollClip(clips[i], clip, error))
+            return false;
+        playlist.pianoRollClips.push_back(std::move(clip));
+    }
+    return true;
+}
+
 bool parsePianoRollNote(const juce::var& value, core::PianoRollNote& note, std::string& error)
 {
     auto* object = value.getDynamicObject();
@@ -1055,6 +1109,18 @@ std::string serializeProjectJson(const core::ProjectDocument& document, const st
         patternClips.add(juce::var(clipObject));
     }
     playlist->setProperty("patternClips", patternClips);
+
+    juce::Array<juce::var> pianoRollClips;
+    for (const auto& clip : document.pianoRollClips())
+    {
+        auto* clipObject = new juce::DynamicObject();
+        clipObject->setProperty("id", utf8(clip.id.value));
+        clipObject->setProperty("sequenceId", utf8(clip.sequenceId.value));
+        clipObject->setProperty("startTick", static_cast<juce::int64>(clip.startTick));
+        clipObject->setProperty("lengthTicks", static_cast<juce::int64>(clip.lengthTicks));
+        pianoRollClips.add(juce::var(clipObject));
+    }
+    playlist->setProperty("pianoRollClips", pianoRollClips);
     root->setProperty("playlist", juce::var(playlist));
 
     auto* pianoRoll = new juce::DynamicObject();
@@ -1156,6 +1222,9 @@ ProjectIoResult parseProjectJson(const std::string& jsonText, const std::string&
     if (schemaVersion < 5)
         contents.pianoRoll = core::makeDefaultPianoRollContents();
     else if (!parsePianoRoll(*root, contents.pianoRoll, result.error))
+        return result;
+
+    if (schemaVersion >= 6 && !parsePianoRollClips(*root, contents.playlist, result.error))
         return result;
 
     if (!result.document.replaceValidated(std::move(contents), result.error))

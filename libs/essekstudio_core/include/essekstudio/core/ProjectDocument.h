@@ -14,7 +14,7 @@
 namespace essekstudio::core {
 
 inline constexpr int minimumProjectSchemaVersion = 1;
-inline constexpr int currentProjectSchemaVersion = 5;
+inline constexpr int currentProjectSchemaVersion = 6;
 inline constexpr const char* projectFileName = "project.json";
 inline constexpr const char* projectDirectoryExtension = ".essekstudio";
 inline constexpr const char* projectTempFileName = "project.json.tmp";
@@ -27,6 +27,7 @@ inline constexpr int maxPatternClips = 2048;
 inline constexpr std::int64_t maxPatternClipStartStep = 1000000;
 inline constexpr std::int64_t maxPatternClipLengthSteps = 1000000;
 inline constexpr std::int64_t maxPatternClipEndStep = 2000000;
+inline constexpr int maxPianoRollClips = 2048;
 
 struct AudioAsset
 {
@@ -78,9 +79,21 @@ struct PatternClip
     std::int64_t lengthSteps {1};
 };
 
+// Playlist Piano Roll clip. Placement is absolute 960-PPQ MusicalTick.
+// Interval is half-open: [startTick, startTick + lengthTicks).
+// The clip references a sequence; it does not copy notes.
+struct PianoRollClip
+{
+    EntityId id;
+    EntityId sequenceId;
+    MusicalTick startTick {0};
+    MusicalTick lengthTicks {1};
+};
+
 struct PlaylistContents
 {
     std::vector<PatternClip> patternClips;
+    std::vector<PianoRollClip> pianoRollClips;
 };
 
 struct PianoRollContents
@@ -107,6 +120,7 @@ void clipBalanceMultipliers(float linearGain, float pan, float& left, float& rig
 [[nodiscard]] SequencerContents makeDefaultSequencerContents();
 [[nodiscard]] PianoRollContents makeDefaultPianoRollContents();
 [[nodiscard]] bool isValidPatternClipPlacement(std::int64_t startStep, std::int64_t lengthSteps) noexcept;
+[[nodiscard]] bool isValidPianoRollClipPlacement(MusicalTick startTick, MusicalTick lengthTicks) noexcept;
 [[nodiscard]] std::string validateProjectContents(const ProjectContents& contents);
 
 class ProjectDocument
@@ -168,6 +182,18 @@ public:
     EntityId duplicatePianoRollSequence(const EntityId& sequenceId);
     bool removePianoRollSequence(const EntityId& sequenceId);
 
+    [[nodiscard]] const std::vector<PianoRollClip>& pianoRollClips() const noexcept { return pianoRollClipList; }
+    [[nodiscard]] PianoRollClip* findPianoRollClip(const EntityId& clipId) noexcept;
+    [[nodiscard]] const PianoRollClip* findPianoRollClip(const EntityId& clipId) const noexcept;
+    [[nodiscard]] bool sequenceHasPianoRollClips(const EntityId& sequenceId) const noexcept;
+    EntityId addPianoRollClip(const EntityId& sequenceId, MusicalTick startTick, MusicalTick lengthTicks);
+    bool removePianoRollClip(const EntityId& clipId);
+    bool movePianoRollClip(const EntityId& clipId, MusicalTick newStartTick);
+    bool resizePianoRollClip(const EntityId& clipId, MusicalTick newLengthTicks);
+    bool setPianoRollClipPlacement(const EntityId& clipId, MusicalTick newStartTick, MusicalTick newLengthTicks);
+    bool setPianoRollClipSequence(const EntityId& clipId, const EntityId& sequenceId);
+    EntityId duplicatePianoRollClip(const EntityId& clipId);
+
     AudioAsset& addAsset(AudioAsset asset);
     AudioClip& addClip(AudioClip clip);
     bool removeClip(const EntityId& clipId);
@@ -212,6 +238,7 @@ private:
     std::vector<PatternClip> patternClipList;
     EntityId selectedPianoRollId;
     std::vector<PianoRollSequence> pianoRollList;
+    std::vector<PianoRollClip> pianoRollClipList;
 };
 
 struct ProjectExtentResult

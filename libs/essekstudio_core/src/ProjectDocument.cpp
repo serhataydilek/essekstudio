@@ -1,4 +1,5 @@
 #include <essekstudio/core/ProjectDocument.h>
+#include <essekstudio/core/MusicalTime.h>
 
 #include <cmath>
 #include <limits>
@@ -267,6 +268,21 @@ std::string validateProjectContents(const ProjectContents& contents)
     if (!selectedSequenceFound)
         return "selectedSequenceId does not refer to a piano roll sequence";
 
+    if (static_cast<int>(contents.playlist.pianoRollClips.size()) > maxPianoRollClips)
+        return "too many piano roll clips";
+
+    std::unordered_set<std::string> pianoRollClipIds;
+    for (const auto& clip : contents.playlist.pianoRollClips)
+    {
+        std::string error;
+        if (!insertUniqueId(pianoRollClipIds, clip.id, "piano roll clip", error))
+            return error;
+        if (clip.sequenceId.empty() || sequenceIds.find(clip.sequenceId.value) == sequenceIds.end())
+            return "piano roll clip sequenceId does not refer to a piano roll sequence";
+        if (!isValidPianoRollClipPlacement(clip.startTick, clip.lengthTicks))
+            return "invalid piano roll clip placement";
+    }
+
     return {};
 }
 
@@ -300,6 +316,7 @@ ProjectContents ProjectDocument::contents() const
     sequencer.patterns = patternList;
     PlaylistContents playlist;
     playlist.patternClips = patternClipList;
+    playlist.pianoRollClips = pianoRollClipList;
     PianoRollContents pianoRoll;
     pianoRoll.selectedSequenceId = selectedPianoRollId;
     pianoRoll.sequences = pianoRollList;
@@ -530,6 +547,7 @@ void ProjectDocument::applySequencer(SequencerContents sequencer)
 void ProjectDocument::applyPlaylist(PlaylistContents playlist)
 {
     patternClipList = std::move(playlist.patternClips);
+    pianoRollClipList = std::move(playlist.pianoRollClips);
 }
 
 void ProjectDocument::applyPianoRoll(PianoRollContents pianoRoll)
@@ -547,6 +565,11 @@ bool isValidPatternClipPlacement(std::int64_t startStep, std::int64_t lengthStep
     if (lengthSteps > std::numeric_limits<std::int64_t>::max() - startStep)
         return false;
     return startStep + lengthSteps <= maxPatternClipEndStep;
+}
+
+bool isValidPianoRollClipPlacement(MusicalTick startTick, MusicalTick lengthTicks) noexcept
+{
+    return isValidNoteSpan(startTick, lengthTicks);
 }
 
 PatternClip* ProjectDocument::findPatternClip(const EntityId& clipId) noexcept
@@ -646,6 +669,120 @@ bool ProjectDocument::setPatternClipPattern(const EntityId& clipId, const Entity
         return false;
     clip->patternId = patternId;
     return true;
+}
+
+PianoRollClip* ProjectDocument::findPianoRollClip(const EntityId& clipId) noexcept
+{
+    if (clipId.empty())
+        return nullptr;
+    for (auto& clip : pianoRollClipList)
+    {
+        if (clip.id == clipId)
+            return &clip;
+    }
+    return nullptr;
+}
+
+const PianoRollClip* ProjectDocument::findPianoRollClip(const EntityId& clipId) const noexcept
+{
+    return const_cast<ProjectDocument*>(this)->findPianoRollClip(clipId);
+}
+
+bool ProjectDocument::sequenceHasPianoRollClips(const EntityId& sequenceId) const noexcept
+{
+    if (sequenceId.empty())
+        return false;
+    for (const auto& clip : pianoRollClipList)
+    {
+        if (clip.sequenceId == sequenceId)
+            return true;
+    }
+    return false;
+}
+
+EntityId ProjectDocument::addPianoRollClip(const EntityId& sequenceId, MusicalTick startTick, MusicalTick lengthTicks)
+{
+    if (findPianoRollSequence(sequenceId) == nullptr)
+        return {};
+    if (!isValidPianoRollClipPlacement(startTick, lengthTicks))
+        return {};
+    if (static_cast<int>(pianoRollClipList.size()) >= maxPianoRollClips)
+        return {};
+
+    PianoRollClip clip;
+    clip.id = makeEntityId();
+    clip.sequenceId = sequenceId;
+    clip.startTick = startTick;
+    clip.lengthTicks = lengthTicks;
+    pianoRollClipList.push_back(std::move(clip));
+    return pianoRollClipList.back().id;
+}
+
+bool ProjectDocument::removePianoRollClip(const EntityId& clipId)
+{
+    for (auto it = pianoRollClipList.begin(); it != pianoRollClipList.end(); ++it)
+    {
+        if (it->id == clipId)
+        {
+            pianoRollClipList.erase(it);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ProjectDocument::movePianoRollClip(const EntityId& clipId, MusicalTick newStartTick)
+{
+    auto* clip = findPianoRollClip(clipId);
+    if (clip == nullptr || !isValidPianoRollClipPlacement(newStartTick, clip->lengthTicks))
+        return false;
+    clip->startTick = newStartTick;
+    return true;
+}
+
+bool ProjectDocument::resizePianoRollClip(const EntityId& clipId, MusicalTick newLengthTicks)
+{
+    auto* clip = findPianoRollClip(clipId);
+    if (clip == nullptr || !isValidPianoRollClipPlacement(clip->startTick, newLengthTicks))
+        return false;
+    clip->lengthTicks = newLengthTicks;
+    return true;
+}
+
+bool ProjectDocument::setPianoRollClipPlacement(const EntityId& clipId,
+                                              MusicalTick newStartTick,
+                                              MusicalTick newLengthTicks)
+{
+    auto* clip = findPianoRollClip(clipId);
+    if (clip == nullptr || !isValidPianoRollClipPlacement(newStartTick, newLengthTicks))
+        return false;
+    clip->startTick = newStartTick;
+    clip->lengthTicks = newLengthTicks;
+    return true;
+}
+
+bool ProjectDocument::setPianoRollClipSequence(const EntityId& clipId, const EntityId& sequenceId)
+{
+    auto* clip = findPianoRollClip(clipId);
+    if (clip == nullptr || findPianoRollSequence(sequenceId) == nullptr)
+        return false;
+    clip->sequenceId = sequenceId;
+    return true;
+}
+
+EntityId ProjectDocument::duplicatePianoRollClip(const EntityId& clipId)
+{
+    const auto* source = findPianoRollClip(clipId);
+    if (source == nullptr || static_cast<int>(pianoRollClipList.size()) >= maxPianoRollClips)
+        return {};
+
+    PianoRollClip copy;
+    copy.id = makeEntityId();
+    copy.sequenceId = source->sequenceId;
+    copy.startTick = source->startTick;
+    copy.lengthTicks = source->lengthTicks;
+    pianoRollClipList.push_back(std::move(copy));
+    return pianoRollClipList.back().id;
 }
 
 Pattern* ProjectDocument::findPattern(const EntityId& patternId) noexcept
@@ -961,6 +1098,8 @@ bool ProjectDocument::removePianoRollSequence(const EntityId& sequenceId)
     const auto index = indexOfPianoRollSequence(sequenceId);
     if (index < 0 || pianoRollList.size() <= 1)
         return false;
+    if (sequenceHasPianoRollClips(sequenceId))
+        return false;
 
     const bool wasSelected = sequenceId == selectedPianoRollId;
     pianoRollList.erase(pianoRollList.begin() + index);
@@ -1017,6 +1156,7 @@ ProjectExtentResult projectEndTicks(const ProjectDocument& document)
 
 std::int64_t arrangementEndTicks(const ProjectDocument& document)
 {
+    std::int64_t endTimeline = 0;
     std::int64_t endStep = 0;
     for (const auto& clip : document.patternClips())
     {
@@ -1026,9 +1166,19 @@ std::int64_t arrangementEndTicks(const ProjectDocument& document)
         if (clipEnd > endStep)
             endStep = clipEnd;
     }
-    if (endStep <= 0 || endStep > std::numeric_limits<int>::max())
-        return 0;
-    return patternLengthTicks(1, document.tempo().milliBpm(), static_cast<int>(endStep));
+    if (endStep > 0 && endStep <= std::numeric_limits<int>::max())
+        endTimeline = patternLengthTicks(1, document.tempo().milliBpm(), static_cast<int>(endStep));
+
+    for (const auto& clip : document.pianoRollClips())
+    {
+        if (!isValidPianoRollClipPlacement(clip.startTick, clip.lengthTicks))
+            continue;
+        const auto clipEnd = clip.startTick + clip.lengthTicks;
+        const auto timeline = musicalTickToTimelineTicks(clipEnd, document.tempo().milliBpm());
+        if (timeline > endTimeline)
+            endTimeline = timeline;
+    }
+    return endTimeline;
 }
 
 }
