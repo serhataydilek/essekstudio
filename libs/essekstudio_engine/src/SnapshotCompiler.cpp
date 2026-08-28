@@ -396,6 +396,63 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
             preparedClip.lengthSteps = clip.lengthSteps;
             arrangement.clips.push_back(preparedClip);
         }
+
+        // Keep every Piano Roll sequence source so live clip remove cannot drop
+        // PCM that already-started pitched voices still need.
+        for (const auto& sequence : document.pianoRollSequences())
+        {
+            if (sequence.assetId().empty())
+                continue;
+            if (samplerIndexByAsset.find(sequence.assetId().value) != samplerIndexByAsset.end())
+                continue;
+            const auto* asset = document.findAsset(sequence.assetId());
+            const auto preparedIt = preparedAssets.find(sequence.assetId().value);
+            if (asset == nullptr
+                || asset->missing
+                || preparedIt == preparedAssets.end()
+                || !preparedIt->second.available)
+            {
+                continue;
+            }
+            PreparedSamplerSource source;
+            source.bufferIndex = ensureBuffer(preparedIt->second);
+            samplerIndexByAsset.emplace(sequence.assetId().value,
+                                        static_cast<int>(result.snapshot.samplerSources.size()));
+            result.snapshot.samplerSources.push_back(source);
+        }
+
+        auto& pianoArrangement = result.snapshot.pianoRollArrangement;
+        pianoArrangement.milliBpm = pattern.milliBpm;
+        pianoArrangement.sampleRate = rate;
+        std::unordered_map<std::string, int> sequenceIndexById;
+        for (const auto& clip : document.pianoRollClips())
+        {
+            const auto* referenced = document.findPianoRollSequence(clip.sequenceId);
+            if (referenced == nullptr)
+                continue;
+
+            auto indexIt = sequenceIndexById.find(clip.sequenceId.value);
+            if (indexIt == sequenceIndexById.end())
+            {
+                PreparedPianoRoll prepared;
+                compilePreparedPianoRoll(*referenced,
+                                          pattern.milliBpm,
+                                          rate,
+                                          samplerIndexByAsset,
+                                          prepared,
+                                          warning);
+                const auto index = static_cast<int>(pianoArrangement.sequences.size());
+                pianoArrangement.sequences.push_back(std::move(prepared));
+                indexIt = sequenceIndexById.emplace(clip.sequenceId.value, index).first;
+            }
+
+            PreparedPianoRollArrangementClip preparedClip;
+            preparedClip.orderIndex = static_cast<int>(pianoArrangement.clips.size());
+            preparedClip.sequenceIndex = indexIt->second;
+            preparedClip.startTick = clip.startTick;
+            preparedClip.lengthTicks = clip.lengthTicks;
+            pianoArrangement.clips.push_back(preparedClip);
+        }
     }
     else if (pattern.mode == PlaybackMode::PianoRoll)
     {

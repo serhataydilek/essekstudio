@@ -104,6 +104,8 @@ void compilePreparedPianoRoll(const core::PianoRollSequence& sequence,
         }
 
         PreparedPianoRollNote prepared;
+        prepared.startTick = note.startTick;
+        prepared.lengthTicks = note.lengthTicks;
         prepared.noteOnSample = on;
         prepared.noteOffSample = off;
         prepared.sourceIndex = sourceIt->second;
@@ -122,6 +124,33 @@ void compilePreparedPianoRoll(const core::PianoRollSequence& sequence,
                       return left.orderIndex < right.orderIndex;
                   return left.sourceIndex < right.sourceIndex;
               });
+}
+
+bool pianoRollArrangementOccurrence(core::MusicalTick clipStartTick,
+                                     core::MusicalTick clipLengthTicks,
+                                     const PreparedPianoRollNote& note,
+                                     std::int64_t sampleRate,
+                                     std::int64_t milliBpm,
+                                     std::int64_t& onSample,
+                                     std::int64_t& offSample) noexcept
+{
+    onSample = 0;
+    offSample = 0;
+    if (clipLengthTicks < 1 || note.startTick < 0 || note.startTick >= clipLengthTicks)
+        return false;
+    if (clipStartTick < 0 || clipStartTick > std::numeric_limits<core::MusicalTick>::max() - note.startTick)
+        return false;
+    const auto globalOn = clipStartTick + note.startTick;
+    if (note.lengthTicks < 1 || note.lengthTicks > std::numeric_limits<core::MusicalTick>::max() - globalOn)
+        return false;
+    const auto unclippedOff = globalOn + note.lengthTicks;
+    if (clipLengthTicks > std::numeric_limits<core::MusicalTick>::max() - clipStartTick)
+        return false;
+    const auto clipEnd = clipStartTick + clipLengthTicks;
+    const auto globalOff = unclippedOff < clipEnd ? unclippedOff : clipEnd;
+    onSample = core::sampleForMusicalTick(globalOn, sampleRate, milliBpm);
+    offSample = core::sampleForMusicalTick(globalOff, sampleRate, milliBpm);
+    return offSample > onSample;
 }
 
 }

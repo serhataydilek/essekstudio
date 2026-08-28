@@ -24,4 +24,15 @@ void compilePreparedPianoRoll(const core::PianoRollSequence& sequence,
                               PreparedPianoRoll& out,
                               std::string& warning);
 
+// Global on/off samples for sequence-relative note N in clip C.
+// Uses sampleForMusicalTick on absolute global ticks. No clip+local rounding.
+// Returns false if the note cannot start (start >= clip length) or off <= on.
+[[nodiscard]] bool pianoRollArrangementOccurrence(core::MusicalTick clipStartTick,
+                                                core::MusicalTick clipLengthTicks,
+                                                const PreparedPianoRollNote& note,
+                                                std::int64_t sampleRate,
+                                                std::int64_t milliBpm,
+                                                std::int64_t& onSample,
+                                                std::int64_t& offSample) noexcept;
+
 }

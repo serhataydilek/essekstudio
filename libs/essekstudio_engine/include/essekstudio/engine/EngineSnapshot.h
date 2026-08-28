@@ -1,5 +1,7 @@
 #pragma once
 
+#include <essekstudio/core/MusicalTime.h>
+
 #include <cstdint>
 #include <vector>
 
@@ -81,9 +83,13 @@ struct PreparedArrangement
     std::vector<PreparedArrangementClip> clips;
 };
 
-// Finite session Piano Roll. Notes play once from transport origin; no loop.
+// Finite Piano Roll. Notes play once from transport origin in Piano Roll mode.
+// startTick/lengthTicks are sequence-relative musical positions used by Song
+// arrangement; noteOn/Off samples are origin-relative for Piano Roll mode.
 struct PreparedPianoRollNote
 {
+    core::MusicalTick startTick {0};
+    core::MusicalTick lengthTicks {0};
     std::int64_t noteOnSample {0};
     std::int64_t noteOffSample {0};
     int sourceIndex {0};
@@ -100,6 +106,24 @@ struct PreparedPianoRoll
     std::vector<PreparedPianoRollNote> notes;
 };
 
+// One playlist Piano Roll clip. Sequence notes are offset by startTick and
+// gated at clip end. There is no automatic sequence repetition.
+struct PreparedPianoRollArrangementClip
+{
+    int orderIndex {0};
+    int sequenceIndex {0};
+    core::MusicalTick startTick {0};
+    core::MusicalTick lengthTicks {0};
+};
+
+struct PreparedPianoRollArrangement
+{
+    std::int64_t milliBpm {0};
+    std::int64_t sampleRate {0};
+    std::vector<PreparedPianoRoll> sequences;
+    std::vector<PreparedPianoRollArrangementClip> clips;
+};
+
 struct EngineSnapshot
 {
     std::uint64_t generation {0};
@@ -111,6 +135,7 @@ struct EngineSnapshot
     PreparedPattern preparedPattern;
     PreparedArrangement arrangement;
     PreparedPianoRoll pianoRoll;
+    PreparedPianoRollArrangement pianoRollArrangement;
 };
 
 [[nodiscard]] inline const float* snapshotChannel(const PreparedBuffer& buffer, int channel) noexcept
