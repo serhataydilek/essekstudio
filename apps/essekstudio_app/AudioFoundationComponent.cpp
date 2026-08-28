@@ -451,7 +451,7 @@ void AudioFoundationComponent::resized()
     {
         timeline.setBounds(bounds.removeFromTop(120));
         bounds.removeFromTop(10);
-        playlist.setBounds(bounds.removeFromTop(120));
+        playlist.setBounds(bounds.removeFromTop(168));
         bounds.removeFromTop(10);
         channelRack.setBounds(bounds.removeFromTop(280));
         bounds.removeFromTop(12);

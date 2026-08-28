@@ -25,23 +25,35 @@ public:
     std::function<void()> onPlaylistEdited;
 
 private:
+    enum class ClipKind
+    {
+        None,
+        Pattern,
+        PianoRoll
+    };
+
     void addSelectedPattern();
+    void addSelectedPianoRoll();
     void removeSelectedClip();
     void applyPlacement();
     void syncEditors();
+    [[nodiscard]] juce::Rectangle<int> patternLane() const;
+    [[nodiscard]] juce::Rectangle<int> pianoRollLane() const;
     [[nodiscard]] double pixelsPerSecond() const noexcept;
     [[nodiscard]] double sampleRate() const noexcept;
 
     engine::AudioEngine& engine;
     core::ProjectDocument& document;
     core::EntityId selectedClipId;
+    ClipKind selectedKind {ClipKind::None};
     double playheadSeconds {0.0};
     juce::Label headerLabel;
     juce::Label startCaption;
     juce::Label lengthCaption;
     juce::TextEditor startEditor;
     juce::TextEditor lengthEditor;
-    juce::TextButton addButton { "Add Pattern Clip" };
+    juce::TextButton addPatternButton { "Add Pattern Clip" };
+    juce::TextButton addPianoRollButton { "Add Piano Roll Clip" };
     juce::TextButton applyButton { "Apply" };
     juce::TextButton deleteButton { "Delete Clip" };
 

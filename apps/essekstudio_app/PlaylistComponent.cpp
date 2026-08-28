@@ -1,14 +1,17 @@
 #include "PlaylistComponent.h"
 
+#include <essekstudio/core/MusicalTime.h>
 #include <essekstudio/core/Swing.h>
 
 namespace essekstudio::app {
 namespace {
 
 const auto laneBackground = juce::Colour(0xff101010);
-const auto clipFill = juce::Colour(0xff2a4a6a);
+const auto patternFill = juce::Colour(0xff2a4a6a);
+const auto patternBorder = juce::Colour(0xff4a7a9a);
+const auto pianoFill = juce::Colour(0xff2a4a38);
+const auto pianoBorder = juce::Colour(0xff4a8a5a);
 const auto clipSelected = juce::Colour(0xffc4a35a);
-const auto clipBorder = juce::Colour(0xff4a7a9a);
 
 } // namespace
 
@@ -19,7 +22,7 @@ PlaylistComponent::PlaylistComponent(engine::AudioEngine& audioEngine, core::Pro
     headerLabel.setColour(juce::Label::textColourId, juce::Colours::white);
     startCaption.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
     lengthCaption.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
-    startCaption.setText("Start Step", juce::dontSendNotification);
+    startCaption.setText("Start", juce::dontSendNotification);
     lengthCaption.setText("Length", juce::dontSendNotification);
     headerLabel.setText("Playlist", juce::dontSendNotification);
 
@@ -35,11 +38,13 @@ PlaylistComponent::PlaylistComponent(engine::AudioEngine& audioEngine, core::Pro
     addAndMakeVisible(startEditor);
     addAndMakeVisible(lengthCaption);
     addAndMakeVisible(lengthEditor);
-    addAndMakeVisible(addButton);
+    addAndMakeVisible(addPatternButton);
+    addAndMakeVisible(addPianoRollButton);
     addAndMakeVisible(applyButton);
     addAndMakeVisible(deleteButton);
 
-    addButton.onClick = [this] { addSelectedPattern(); };
+    addPatternButton.onClick = [this] { addSelectedPattern(); };
+    addPianoRollButton.onClick = [this] { addSelectedPianoRoll(); };
     applyButton.onClick = [this] { applyPlacement(); };
     deleteButton.onClick = [this] { removeSelectedClip(); };
     refreshFromModel();
@@ -62,21 +67,38 @@ void PlaylistComponent::setPlayheadSeconds(double seconds)
     repaint();
 }
 
+juce::Rectangle<int> PlaylistComponent::patternLane() const
+{
+    auto lane = getLocalBounds().reduced(8, 6);
+    lane.removeFromTop(28);
+    return lane.removeFromTop(lane.getHeight() / 2).reduced(0, 1);
+}
+
+juce::Rectangle<int> PlaylistComponent::pianoRollLane() const
+{
+    auto lane = getLocalBounds().reduced(8, 6);
+    lane.removeFromTop(28);
+    lane.removeFromTop(lane.getHeight() / 2);
+    return lane.reduced(0, 1);
+}
+
 void PlaylistComponent::resized()
 {
     auto bounds = getLocalBounds().reduced(8, 6);
     auto row = bounds.removeFromTop(24);
-    headerLabel.setBounds(row.removeFromLeft(80));
-    row.removeFromLeft(8);
-    startCaption.setBounds(row.removeFromLeft(72));
-    startEditor.setBounds(row.removeFromLeft(64));
-    row.removeFromLeft(8);
-    lengthCaption.setBounds(row.removeFromLeft(52));
-    lengthEditor.setBounds(row.removeFromLeft(64));
-    row.removeFromLeft(8);
-    addButton.setBounds(row.removeFromLeft(130));
+    headerLabel.setBounds(row.removeFromLeft(64));
     row.removeFromLeft(6);
-    applyButton.setBounds(row.removeFromLeft(64));
+    startCaption.setBounds(row.removeFromLeft(40));
+    startEditor.setBounds(row.removeFromLeft(56));
+    row.removeFromLeft(6);
+    lengthCaption.setBounds(row.removeFromLeft(48));
+    lengthEditor.setBounds(row.removeFromLeft(56));
+    row.removeFromLeft(6);
+    addPatternButton.setBounds(row.removeFromLeft(120));
+    row.removeFromLeft(6);
+    addPianoRollButton.setBounds(row.removeFromLeft(140));
+    row.removeFromLeft(6);
+    applyButton.setBounds(row.removeFromLeft(56));
     row.removeFromLeft(6);
     deleteButton.setBounds(row.removeFromLeft(90));
 }
@@ -87,12 +109,33 @@ void PlaylistComponent::paint(juce::Graphics& graphics)
     graphics.setColour(juce::Colour(0xff2a2a2a));
     graphics.drawRect(getLocalBounds());
 
-    auto lane = getLocalBounds().reduced(8, 6);
-    lane.removeFromTop(28);
     const auto rate = static_cast<std::int64_t>(sampleRate());
     const auto milliBpm = document.tempo().milliBpm();
     const auto milliPercent = document.swing().milliPercent();
     const auto pps = pixelsPerSecond();
+    const auto patternBounds = patternLane();
+    const auto pianoBounds = pianoRollLane();
+
+    graphics.setColour(juce::Colour(0xff1a1a1a));
+    graphics.fillRect(patternBounds);
+    graphics.fillRect(pianoBounds);
+    graphics.setColour(juce::Colour(0xff888888));
+    graphics.setFont(11.0f);
+    graphics.drawText("Pattern", patternBounds.withWidth(52).reduced(2, 0), juce::Justification::centredLeft);
+    graphics.drawText("Piano Roll", pianoBounds.withWidth(64).reduced(2, 0), juce::Justification::centredLeft);
+
+    auto drawClip = [&](float x, float width, juce::Rectangle<int> lane, bool selected,
+                         juce::Colour fill, juce::Colour border, const juce::String& label)
+    {
+        auto bounds = juce::Rectangle<float>(x, static_cast<float>(lane.getY()), width,
+                                             static_cast<float>(lane.getHeight()));
+        graphics.setColour(selected ? clipSelected.withAlpha(0.35f) : fill);
+        graphics.fillRoundedRectangle(bounds, 3.0f);
+        graphics.setColour(selected ? clipSelected : border);
+        graphics.drawRoundedRectangle(bounds, 3.0f, 1.0f);
+        graphics.setColour(juce::Colours::white);
+        graphics.drawText(label, bounds.reduced(4.0f, 2.0f).toNearestInt(), juce::Justification::centredLeft);
+    };
 
     for (const auto& clip : document.patternClips())
     {
@@ -101,71 +144,123 @@ void PlaylistComponent::paint(juce::Graphics& graphics)
         const float x = 8.0f + static_cast<float>(static_cast<double>(startSample) / static_cast<double>(rate) * pps);
         const float width = juce::jmax(8.0f,
             static_cast<float>(static_cast<double>(endSample - startSample) / static_cast<double>(rate) * pps));
-        auto bounds = juce::Rectangle<float>(x, static_cast<float>(lane.getY()), width,
-                                             static_cast<float>(lane.getHeight()));
-        const bool selected = clip.id == selectedClipId;
-        graphics.setColour(selected ? clipSelected.withAlpha(0.35f) : clipFill);
-        graphics.fillRoundedRectangle(bounds, 3.0f);
-        graphics.setColour(selected ? clipSelected : clipBorder);
-        graphics.drawRoundedRectangle(bounds, 3.0f, 1.0f);
-
         juce::String label = "Pattern";
         if (const auto* pattern = document.findPattern(clip.patternId))
             label = juce::String::fromUTF8(pattern->name().c_str());
-        graphics.setColour(juce::Colours::white);
-        graphics.drawText(label, bounds.reduced(4.0f, 2.0f).toNearestInt(), juce::Justification::centredLeft);
+        const bool selected = selectedKind == ClipKind::Pattern && clip.id == selectedClipId;
+        drawClip(x, width, patternBounds, selected, patternFill, patternBorder, label);
+    }
+
+    for (const auto& clip : document.pianoRollClips())
+    {
+        const auto startSample = core::sampleForMusicalTick(clip.startTick, rate, milliBpm);
+        const auto endSample = core::sampleForMusicalTick(clip.startTick + clip.lengthTicks, rate, milliBpm);
+        const float x = 8.0f + static_cast<float>(static_cast<double>(startSample) / static_cast<double>(rate) * pps);
+        const float width = juce::jmax(8.0f,
+            static_cast<float>(static_cast<double>(endSample - startSample) / static_cast<double>(rate) * pps));
+        juce::String label = "Piano Roll";
+        if (const auto* sequence = document.findPianoRollSequence(clip.sequenceId))
+            label = juce::String::fromUTF8(sequence->name().c_str());
+        const bool selected = selectedKind == ClipKind::PianoRoll && clip.id == selectedClipId;
+        drawClip(x, width, pianoBounds, selected, pianoFill, pianoBorder, label);
     }
 
     const float playX = 8.0f + static_cast<float>(playheadSeconds * pps);
     graphics.setColour(juce::Colours::white);
-    graphics.drawLine(playX, static_cast<float>(lane.getY()), playX, static_cast<float>(lane.getBottom()), 1.2f);
+    graphics.drawLine(playX, static_cast<float>(patternBounds.getY()), playX,
+                       static_cast<float>(pianoBounds.getBottom()), 1.2f);
 }
 
 void PlaylistComponent::mouseDown(const juce::MouseEvent& event)
 {
-    auto lane = getLocalBounds().reduced(8, 6);
-    lane.removeFromTop(28);
-    if (!lane.contains(event.getPosition()))
-        return;
-
     const auto rate = static_cast<std::int64_t>(sampleRate());
     const auto milliBpm = document.tempo().milliBpm();
     const auto milliPercent = document.swing().milliPercent();
     const auto pps = pixelsPerSecond();
     const auto x = static_cast<float>(event.x);
     selectedClipId = {};
-    for (const auto& clip : document.patternClips())
+    selectedKind = ClipKind::None;
+
+    auto hit = [&](std::int64_t startSample, std::int64_t endSample) -> bool
     {
-        const auto startSample = core::sampleForPatternStep(clip.startStep, rate, milliBpm, milliPercent);
-        const auto endSample = core::sampleForPatternStep(clip.startStep + clip.lengthSteps, rate, milliBpm, milliPercent);
         const float clipX = 8.0f + static_cast<float>(static_cast<double>(startSample) / static_cast<double>(rate) * pps);
         const float width = juce::jmax(8.0f,
             static_cast<float>(static_cast<double>(endSample - startSample) / static_cast<double>(rate) * pps));
-        if (x >= clipX && x < clipX + width)
-            selectedClipId = clip.id;
+        return x >= clipX && x < clipX + width;
+    };
+
+    if (patternLane().contains(event.getPosition()))
+    {
+        for (const auto& clip : document.patternClips())
+        {
+            const auto startSample = core::sampleForPatternStep(clip.startStep, rate, milliBpm, milliPercent);
+            const auto endSample = core::sampleForPatternStep(clip.startStep + clip.lengthSteps, rate, milliBpm, milliPercent);
+            if (hit(startSample, endSample))
+            {
+                selectedClipId = clip.id;
+                selectedKind = ClipKind::Pattern;
+            }
+        }
     }
+    else if (pianoRollLane().contains(event.getPosition()))
+    {
+        for (const auto& clip : document.pianoRollClips())
+        {
+            const auto startSample = core::sampleForMusicalTick(clip.startTick, rate, milliBpm);
+            const auto endSample = core::sampleForMusicalTick(clip.startTick + clip.lengthTicks, rate, milliBpm);
+            if (hit(startSample, endSample))
+            {
+                selectedClipId = clip.id;
+                selectedKind = ClipKind::PianoRoll;
+            }
+        }
+    }
+
     syncEditors();
     repaint();
 }
 
 void PlaylistComponent::refreshFromModel()
 {
-    if (document.findPatternClip(selectedClipId) == nullptr)
+    if (selectedKind == ClipKind::Pattern && document.findPatternClip(selectedClipId) == nullptr)
+    {
         selectedClipId = {};
-    deleteButton.setEnabled(document.findPatternClip(selectedClipId) != nullptr);
+        selectedKind = ClipKind::None;
+    }
+    if (selectedKind == ClipKind::PianoRoll && document.findPianoRollClip(selectedClipId) == nullptr)
+    {
+        selectedClipId = {};
+        selectedKind = ClipKind::None;
+    }
+    deleteButton.setEnabled(selectedKind != ClipKind::None);
     syncEditors();
     repaint();
 }
 
 void PlaylistComponent::syncEditors()
 {
-    if (const auto* clip = document.findPatternClip(selectedClipId))
+    if (selectedKind == ClipKind::Pattern)
     {
-        startEditor.setText(juce::String(static_cast<juce::int64>(clip->startStep)), juce::dontSendNotification);
-        lengthEditor.setText(juce::String(static_cast<juce::int64>(clip->lengthSteps)), juce::dontSendNotification);
-        return;
+        if (const auto* clip = document.findPatternClip(selectedClipId))
+        {
+            startCaption.setText("Start Step", juce::dontSendNotification);
+            startEditor.setText(juce::String(static_cast<juce::int64>(clip->startStep)), juce::dontSendNotification);
+            lengthEditor.setText(juce::String(static_cast<juce::int64>(clip->lengthSteps)), juce::dontSendNotification);
+            return;
+        }
+    }
+    if (selectedKind == ClipKind::PianoRoll)
+    {
+        if (const auto* clip = document.findPianoRollClip(selectedClipId))
+        {
+            startCaption.setText("Start Tick", juce::dontSendNotification);
+            startEditor.setText(juce::String(static_cast<juce::int64>(clip->startTick)), juce::dontSendNotification);
+            lengthEditor.setText(juce::String(static_cast<juce::int64>(clip->lengthTicks)), juce::dontSendNotification);
+            return;
+        }
     }
 
+    startCaption.setText("Start", juce::dontSendNotification);
     if (const auto* pattern = document.selectedPattern())
         lengthEditor.setText(juce::String(pattern->stepCount()), juce::dontSendNotification);
 }
@@ -175,12 +270,32 @@ void PlaylistComponent::addSelectedPattern()
     const auto* pattern = document.selectedPattern();
     if (pattern == nullptr)
         return;
-    const auto start = juce::jmax(static_cast<std::int64_t>(0), static_cast<std::int64_t>(startEditor.getText().getLargeIntValue()));
+    const auto start = juce::jmax(static_cast<std::int64_t>(0),
+                                   static_cast<std::int64_t>(startEditor.getText().getLargeIntValue()));
     const auto length = pattern->stepCount();
     const auto id = document.addPatternClip(pattern->id(), start, length);
     if (id.empty())
         return;
     selectedClipId = id;
+    selectedKind = ClipKind::Pattern;
+    refreshFromModel();
+    if (onPlaylistEdited)
+        onPlaylistEdited();
+}
+
+void PlaylistComponent::addSelectedPianoRoll()
+{
+    const auto* sequence = document.selectedPianoRollSequence();
+    if (sequence == nullptr)
+        return;
+    const auto start = juce::jmax(static_cast<core::MusicalTick>(0),
+                                   static_cast<core::MusicalTick>(startEditor.getText().getLargeIntValue()));
+    const auto length = juce::jmax(sequence->endTick(), core::ticksPerSixteenth);
+    const auto id = document.addPianoRollClip(sequence->id(), start, length);
+    if (id.empty())
+        return;
+    selectedClipId = id;
+    selectedKind = ClipKind::PianoRoll;
     refreshFromModel();
     if (onPlaylistEdited)
         onPlaylistEdited();
@@ -188,9 +303,15 @@ void PlaylistComponent::addSelectedPattern()
 
 void PlaylistComponent::removeSelectedClip()
 {
-    if (!document.removePatternClip(selectedClipId))
+    bool removed = false;
+    if (selectedKind == ClipKind::Pattern)
+        removed = document.removePatternClip(selectedClipId);
+    else if (selectedKind == ClipKind::PianoRoll)
+        removed = document.removePianoRollClip(selectedClipId);
+    if (!removed)
         return;
     selectedClipId = {};
+    selectedKind = ClipKind::None;
     refreshFromModel();
     if (onPlaylistEdited)
         onPlaylistEdited();
@@ -198,12 +319,14 @@ void PlaylistComponent::removeSelectedClip()
 
 void PlaylistComponent::applyPlacement()
 {
-    auto* clip = document.findPatternClip(selectedClipId);
-    if (clip == nullptr)
-        return;
     const auto start = static_cast<std::int64_t>(startEditor.getText().getLargeIntValue());
     const auto length = static_cast<std::int64_t>(lengthEditor.getText().getLargeIntValue());
-    if (!document.setPatternClipPlacement(clip->id, start, length))
+    bool ok = false;
+    if (selectedKind == ClipKind::Pattern)
+        ok = document.setPatternClipPlacement(selectedClipId, start, length);
+    else if (selectedKind == ClipKind::PianoRoll)
+        ok = document.setPianoRollClipPlacement(selectedClipId, start, length);
+    if (!ok)
     {
         syncEditors();
         return;

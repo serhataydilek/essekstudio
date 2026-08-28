@@ -604,7 +604,8 @@ void PianoRollComponent::rebuildSequenceSelector()
         sequenceBox.setSelectedId(selectedItem, juce::dontSendNotification);
     if (const auto* sequence = document.selectedPianoRollSequence())
         sequenceNameEditor.setText(juce::String::fromUTF8(sequence->name().c_str()), juce::dontSendNotification);
-    deleteSequenceButton.setEnabled(document.pianoRollSequences().size() > 1);
+    deleteSequenceButton.setEnabled(document.pianoRollSequences().size() > 1
+                                     && !document.sequenceHasPianoRollClips(document.selectedPianoRollSequenceId()));
     rebuildingSelector = false;
 }
 
