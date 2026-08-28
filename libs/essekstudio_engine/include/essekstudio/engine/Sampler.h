@@ -59,6 +59,7 @@ private:
     void reconstructLatePatternVoices(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept;
     void reconstructLateArrangementVoices(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept;
     void reconstructLatePianoRollVoices(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept;
+    void reconstructLatePianoRollArrangementVoices(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept;
     void fireScheduledTriggers(const EngineSnapshot& snapshot,
                                std::int64_t blockStart,
                                std::int64_t blockEnd) noexcept;
@@ -71,6 +72,9 @@ private:
     void firePianoRollEvents(const EngineSnapshot& snapshot,
                              std::int64_t blockStart,
                              std::int64_t blockEnd) noexcept;
+    void firePianoRollArrangementEvents(const EngineSnapshot& snapshot,
+                                       std::int64_t blockStart,
+                                       std::int64_t blockEnd) noexcept;
     void startVoice(const EngineSnapshot& snapshot,
                     int sourceIndex,
                     std::int64_t startSample,

@@ -1,4 +1,5 @@
 #include <essekstudio/engine/Sampler.h>
+#include <essekstudio/core/MusicalTime.h>
 #include <essekstudio/core/Swing.h>
 #include <essekstudio/core/Tempo.h>
 #include <essekstudio/engine/PianoRollPlayback.h>
@@ -506,6 +507,85 @@ void SamplerEngine::firePianoRollEvents(const EngineSnapshot& snapshot,
     }
 }
 
+void forEachPianoRollArrangementNote(const EngineSnapshot& snapshot,
+                                      std::int64_t rangeStart,
+                                      std::int64_t rangeEnd,
+                                      bool requireStartInRange,
+                                      const auto& visitor) noexcept
+{
+    const auto& arrangement = snapshot.pianoRollArrangement;
+    if (arrangement.clips.empty()
+        || arrangement.sampleRate <= 0
+        || !core::isValidMilliBpm(arrangement.milliBpm)
+        || rangeEnd <= rangeStart)
+        return;
+
+    for (const auto& clip : arrangement.clips)
+    {
+        if (clip.sequenceIndex < 0 || clip.sequenceIndex >= static_cast<int>(arrangement.sequences.size()))
+            continue;
+        if (clip.lengthTicks < 1)
+            continue;
+
+        const auto clipStartSample = core::sampleForMusicalTick(clip.startTick,
+                                                                  arrangement.sampleRate,
+                                                                  arrangement.milliBpm);
+        if (clip.lengthTicks > std::numeric_limits<core::MusicalTick>::max() - clip.startTick)
+            continue;
+        const auto clipEndSample = core::sampleForMusicalTick(clip.startTick + clip.lengthTicks,
+                                                              arrangement.sampleRate,
+                                                              arrangement.milliBpm);
+        if (clipEndSample <= rangeStart || clipStartSample >= rangeEnd)
+            continue;
+
+        const auto& sequence = arrangement.sequences[static_cast<std::size_t>(clip.sequenceIndex)];
+        for (const auto& note : sequence.notes)
+        {
+            std::int64_t onSample = 0;
+            std::int64_t offSample = 0;
+            if (!pianoRollArrangementOccurrence(clip.startTick,
+                                             clip.lengthTicks,
+                                             note,
+                                             arrangement.sampleRate,
+                                             arrangement.milliBpm,
+                                             onSample,
+                                             offSample))
+                continue;
+
+            if (requireStartInRange)
+            {
+                if (onSample < rangeStart || onSample >= rangeEnd)
+                    continue;
+            }
+            else if (onSample >= rangeEnd)
+            {
+                continue;
+            }
+
+            visitor(note, onSample, offSample);
+        }
+    }
+}
+
+void SamplerEngine::firePianoRollArrangementEvents(const EngineSnapshot& snapshot,
+                                                 std::int64_t blockStart,
+                                                 std::int64_t blockEnd) noexcept
+{
+    forEachPianoRollArrangementNote(snapshot, blockStart, blockEnd, true,
+                                      [&](const PreparedPianoRollNote& note,
+                                          std::int64_t onSample,
+                                          std::int64_t offSample) noexcept
+                                      {
+                                          startPitchedVoice(snapshot,
+                                                            note.sourceIndex,
+                                                            onSample,
+                                                            0,
+                                                            note.phaseIncrementQ32,
+                                                            offSample,
+                                                            note.gain);
+                                      });
+}
+
 void SamplerEngine::reconstructLatePianoRollVoices(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept
 {
     for (const auto& note : snapshot.pianoRoll.notes)
@@ -529,6 +609,34 @@ void SamplerEngine::reconstructLatePianoRollVoices(const EngineSnapshot& snapsho
                           note.noteOffSample,
                           note.gain);
     }
+}
+
+void SamplerEngine::reconstructLatePianoRollArrangementVoices(const EngineSnapshot& snapshot,
+                                                             std::int64_t blockStart) noexcept
+{
+    forEachPianoRollArrangementNote(snapshot, 0, blockStart, false,
+                                      [&](const PreparedPianoRollNote& note,
+                                          std::int64_t onSample,
+                                          std::int64_t offSample) noexcept
+                                      {
+                                          if (onSample >= blockStart || offSample <= blockStart)
+                                              return;
+                                          const auto elapsed = blockStart - onSample;
+                                          if (elapsed <= 0)
+                                              return;
+                                          std::uint64_t phase = 0;
+                                          if (!multiplyCheckedU64(static_cast<std::uint64_t>(elapsed),
+                                                                     note.phaseIncrementQ32,
+                                                                     phase))
+                                              return;
+                                          startPitchedVoice(snapshot,
+                                                            note.sourceIndex,
+                                                            onSample,
+                                                            phase,
+                                                            note.phaseIncrementQ32,
+                                                            offSample,
+                                                            note.gain);
+                                      });
 }
 
 void SamplerEngine::mixVoices(const EngineSnapshot& snapshot,
@@ -672,6 +780,7 @@ void SamplerEngine::mix(const EngineSnapshot& snapshot,
         reconstructLatePatternVoices(snapshot, blockStart);
         reconstructLateArrangementVoices(snapshot, blockStart);
         reconstructLatePianoRollVoices(snapshot, blockStart);
+        reconstructLatePianoRollArrangementVoices(snapshot, blockStart);
         hasPosition = true;
     }
 
@@ -681,6 +790,7 @@ void SamplerEngine::mix(const EngineSnapshot& snapshot,
     fireScheduledTriggers(snapshot, blockStart, blockEnd);
     firePatternEvents(snapshot, blockStart, blockEnd);
     fireArrangementEvents(snapshot, blockStart, blockEnd);
+    firePianoRollArrangementEvents(snapshot, blockStart, blockEnd);
     firePianoRollEvents(snapshot, blockStart, blockEnd);
     mixVoices(snapshot, blockStart, sampleCount, channels, channelCount);
 
