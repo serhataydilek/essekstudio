@@ -9,10 +9,12 @@
 namespace essekstudio::engine {
 
 // Shared realtime/offline mixer graph.
-// Scratch is preallocated in the constructor: 64 channels * 2 * 512 frames.
-// Blocks larger than maxMixerScratchFrames are processed in chunks.
-// Process order: accumulate sources per channel, apply pan, volume, mute/solo
-// gate, sum to Master, apply Master volume/mute.
+// Scratch is preallocated in the constructor: 64 channels * 2 * 512 frames
+// plus a Master stereo bus of 2 * 512 frames. Effects process those buffers
+// in place. Blocks larger than maxMixerScratchFrames are processed in chunks.
+// Process order: accumulate sources per channel, channel insert FX (pre-pan /
+// pre-fader), apply pan/volume/mute/solo gate, sum to Master, Master insert FX,
+// apply Master volume/mute.
 class MixerEngine final
 {
 public:

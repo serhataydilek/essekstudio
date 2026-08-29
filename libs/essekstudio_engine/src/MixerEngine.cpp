@@ -4,11 +4,54 @@
 #include <algorithm>
 
 namespace essekstudio::engine {
+namespace {
+
+void processFxChain(const PreparedMixerFxSlot* slots,
+                    int count,
+                    float* left,
+                    float* right,
+                    int frames) noexcept
+{
+    for (int s = 0; s < count; ++s)
+    {
+        const auto& slot = slots[s];
+        if (slot.bypass)
+            continue;
+        if (slot.kind == PreparedFxKind::UtilityGain)
+        {
+            const float gain = slot.value;
+            for (int i = 0; i < frames; ++i)
+            {
+                left[i] *= gain;
+                right[i] *= gain;
+            }
+        }
+        else
+        {
+            const float threshold = slot.value;
+            const float negative = -threshold;
+            for (int i = 0; i < frames; ++i)
+            {
+                if (left[i] > threshold)
+                    left[i] = threshold;
+                else if (left[i] < negative)
+                    left[i] = negative;
+                if (right[i] > threshold)
+                    right[i] = threshold;
+                else if (right[i] < negative)
+                    right[i] = negative;
+            }
+        }
+    }
+}
+
+} // namespace
 
 MixerEngine::MixerEngine()
 {
     scratch.assign(static_cast<std::size_t>(maxPreparedMixerChannels) * 2u
-                        * static_cast<std::size_t>(maxMixerScratchFrames),
+                        * static_cast<std::size_t>(maxMixerScratchFrames)
+                        + 2u * static_cast<std::size_t>(maxMixerScratchFrames),
                     0.0f);
 }
 
@@ -33,6 +76,8 @@ void MixerEngine::mix(const EngineSnapshot& snapshot,
     const int preparedCount = static_cast<int>(mixer.channels.size());
     const int busCount = preparedCount < maxPreparedMixerChannels ? preparedCount : maxPreparedMixerChannels;
     const float masterGain = mixer.masterMute ? 0.0f : mixer.masterGain;
+    const std::size_t channelScratch = static_cast<std::size_t>(maxPreparedMixerChannels) * 2u
+                                        * static_cast<std::size_t>(maxMixerScratchFrames);
 
     float channelLeftGain[maxPreparedMixerChannels];
     float channelRightGain[maxPreparedMixerChannels];
@@ -70,21 +115,30 @@ void MixerEngine::mix(const EngineSnapshot& snapshot,
         mixPreparedClips(snapshot, chunkStart, chunk, output, channelCount, &accum);
         sampler.mix(snapshot, chunkStart, chunk, output, channelCount, &accum);
 
+        float* masterLeft = scratch.data() + channelScratch;
+        float* masterRight = masterLeft + maxMixerScratchFrames;
+        std::fill(masterLeft, masterLeft + chunk, 0.0f);
+        std::fill(masterRight, masterRight + chunk, 0.0f);
+
+        for (int c = 0; c < busCount; ++c)
+        {
+            const auto& channel = mixer.channels[static_cast<std::size_t>(c)];
+            processFxChain(channel.fx, channel.fxCount, accum.left[c], accum.right[c], chunk);
+            for (int i = 0; i < chunk; ++i)
+            {
+                masterLeft[i] += accum.left[c][i] * channelLeftGain[c];
+                masterRight[i] += accum.right[c][i] * channelRightGain[c];
+            }
+        }
+
+        processFxChain(mixer.masterFx, mixer.masterFxCount, masterLeft, masterRight, chunk);
+
         for (int i = 0; i < chunk; ++i)
         {
-            float left = 0.0f;
-            float right = 0.0f;
-            for (int c = 0; c < busCount; ++c)
-            {
-                left += accum.left[c][i] * channelLeftGain[c];
-                right += accum.right[c][i] * channelRightGain[c];
-            }
-            left *= masterGain;
-            right *= masterGain;
             if (output[0] != nullptr)
-                output[0][done + i] += left;
+                output[0][done + i] += masterLeft[i] * masterGain;
             if (channelCount > 1 && output[1] != nullptr)
-                output[1][done + i] += right;
+                output[1][done + i] += masterRight[i] * masterGain;
         }
 
         done += chunk;
