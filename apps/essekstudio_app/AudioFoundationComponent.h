@@ -20,7 +20,9 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <string>
 #include <thread>
+#include <vector>
 
 namespace essekstudio::app {
 
@@ -96,6 +98,8 @@ private:
     [[nodiscard]] bool isTextInputFocused() const;
     [[nodiscard]] core::EditorSurface currentEditorSurface() const noexcept;
     void suppressChromeKeyboardFocus();
+    void rebuildMidiDeviceChoices();
+    void applyMidiFromBox();
 
     engine::AudioEngine& engine;
     core::ProjectDocument document;
@@ -132,6 +136,12 @@ private:
     juce::TextEditor swingEditor;
     juce::Label modeCaption;
     juce::ComboBox modeBox;
+    juce::Label midiCaption;
+    juce::ComboBox midiBox;
+    juce::TextButton midiRefreshButton { "Refresh" };
+    juce::TextButton midiPanicButton { "Panic" };
+    juce::Label midiActivity;
+    juce::Label midiSourceLabel;
     juce::ToggleButton toneButton { "Test Tone" };
     juce::TextButton restartButton { "Restart Audio" };
     juce::TextButton closeAudioButton { "Close Audio" };
@@ -185,6 +195,10 @@ private:
     bool exportRateInitialised {false};
     bool exportRunning {false};
     bool rebuildingClipMixer {false};
+    bool rebuildingMidi {false};
+    std::vector<std::string> midiDeviceIdentifiers;
+    std::uint64_t lastMidiActivity {0};
+    float midiActivityLevel {0.0f};
     std::shared_ptr<std::atomic<bool>> exportCancel;
     std::thread exportThread;
 

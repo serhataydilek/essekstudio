@@ -200,7 +200,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
                          &projectPathLabel,                          &persistenceLabel, &importStatusLabel, &assetLabel, &samplerLabel, &meterCaption,
                          &startCaption, &offsetCaption, &durationCaption, &gainCaption,
                          &panCaption, &mixerCaption, &loopLengthCaption, &exportRateCaption, &exportStatusLabel,
-                         &bpmCaption, &swingCaption, &modeCaption })
+                         &bpmCaption, &swingCaption, &modeCaption, &midiCaption, &midiSourceLabel })
     {
         label->setColour(juce::Label::textColourId, juce::Colours::lightgrey);
         addAndMakeVisible(*label);
@@ -218,6 +218,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     bpmCaption.setText("BPM", juce::dontSendNotification);
     swingCaption.setText("Swing%", juce::dontSendNotification);
     modeCaption.setText("Mode", juce::dontSendNotification);
+    midiCaption.setText("MIDI Input", juce::dontSendNotification);
     errorLabel.setColour(juce::Label::textColourId, juce::Colour(0xffd08080));
     addAndMakeVisible(title);
     addAndMakeVisible(playButton);
@@ -227,6 +228,10 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     addAndMakeVisible(bpmEditor);
     addAndMakeVisible(swingEditor);
     addAndMakeVisible(modeBox);
+    addAndMakeVisible(midiBox);
+    addAndMakeVisible(midiRefreshButton);
+    addAndMakeVisible(midiPanicButton);
+    addAndMakeVisible(midiActivity);
     addAndMakeVisible(toneButton);
     addAndMakeVisible(restartButton);
     addAndMakeVisible(closeAudioButton);
@@ -308,6 +313,17 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
                                        : (id == 3 ? engine::PlaybackMode::PianoRoll
                                                   : engine::PlaybackMode::Pattern));
     };
+    midiRefreshButton.onClick = [this]
+    {
+        engine.refreshMidiInputs();
+        rebuildMidiDeviceChoices();
+    };
+    midiPanicButton.onClick = [this] { engine.panicLiveMidi(); };
+    midiBox.onChange = [this] { applyMidiFromBox(); };
+    midiActivity.setText(juce::CharPointer_UTF8("\xe2\x97\x8f"), juce::dontSendNotification);
+    midiActivity.setJustificationType(juce::Justification::centred);
+    midiActivity.setColour(juce::Label::textColourId, juce::Colour(0xff3a3a3a));
+    rebuildMidiDeviceChoices();
     restartButton.onClick = [this] { engine.restartAudio(); };
     closeAudioButton.onClick = [this] { engine.closeAudioOutput(); };
     reopenButton.onClick = [this] { engine.reopenAudioOutput(); };
@@ -550,6 +566,19 @@ void AudioFoundationComponent::resized()
     transportRow.removeFromLeft(8);
     modeCaption.setBounds(transportRow.removeFromLeft(40));
     modeBox.setBounds(transportRow.removeFromLeft(90));
+    bounds.removeFromTop(8);
+
+    auto midiRow = bounds.removeFromTop(28);
+    midiCaption.setBounds(midiRow.removeFromLeft(72));
+    midiBox.setBounds(midiRow.removeFromLeft(180));
+    midiRow.removeFromLeft(8);
+    midiRefreshButton.setBounds(midiRow.removeFromLeft(72));
+    midiRow.removeFromLeft(8);
+    midiPanicButton.setBounds(midiRow.removeFromLeft(64));
+    midiRow.removeFromLeft(8);
+    midiActivity.setBounds(midiRow.removeFromLeft(18));
+    midiRow.removeFromLeft(8);
+    midiSourceLabel.setBounds(midiRow);
     bounds.removeFromTop(8);
 
     auto deviceRow = bounds.removeFromTop(28);
@@ -1175,6 +1204,25 @@ void AudioFoundationComponent::refreshStatus()
     if (exportStatusLabel.getText().isEmpty())
         exportStatusLabel.setText(makeLine("Export", "-"), juce::dontSendNotification);
     toneButton.setToggleState(status.toneEnabled, juce::dontSendNotification);
+    if (status.liveMidiActivity != lastMidiActivity)
+    {
+        lastMidiActivity = status.liveMidiActivity;
+        midiActivityLevel = 1.0f;
+    }
+    else
+    {
+        midiActivityLevel *= 0.72f;
+        if (midiActivityLevel < 0.04f)
+            midiActivityLevel = 0.0f;
+    }
+    const auto activityColour = juce::Colour(0xff3a3a3a).interpolatedWith(juce::Colour(0xff6ee08a), midiActivityLevel);
+    midiActivity.setColour(juce::Label::textColourId, activityColour);
+    juce::String midiSource = "Live MIDI: selected Piano Roll sequence";
+    if (status.liveMidiInputUnavailable)
+        midiSource = "MIDI disconnected";
+    else if (!status.liveMidiPlayable)
+        midiSource = "No source — live MIDI silent";
+    midiSourceLabel.setText(midiSource, juce::dontSendNotification);
     timeline.setPlayheadSeconds(status.transport.elapsedSeconds);
     playlist.setPlayheadSeconds(status.transport.elapsedSeconds);
     timeline.repaint();
@@ -1385,11 +1433,58 @@ void AudioFoundationComponent::suppressChromeKeyboardFocus()
                           static_cast<juce::Component*>(&loopButton),
                           static_cast<juce::Component*>(&arrangementTab),
                           static_cast<juce::Component*>(&pianoRollTab),
+                          static_cast<juce::Component*>(&midiRefreshButton),
+                          static_cast<juce::Component*>(&midiPanicButton),
                           static_cast<juce::Component*>(&mixerTab),
                           static_cast<juce::Component*>(&showBrowserButton) })
     {
         button->setWantsKeyboardFocus(false);
     }
+    midiBox.setWantsKeyboardFocus(false);
+}
+
+void AudioFoundationComponent::rebuildMidiDeviceChoices()
+{
+    rebuildingMidi = true;
+    engine.refreshMidiInputs();
+    const auto midi = engine.midiInputStatus();
+    midiDeviceIdentifiers.clear();
+    midiBox.clear(juce::dontSendNotification);
+    midiBox.addItem("Off", 1);
+    int selected = 1;
+    int itemId = 2;
+    for (const auto& device : midi.devices)
+    {
+        midiDeviceIdentifiers.push_back(device.identifier);
+        auto label = juce::String::fromUTF8(device.name.c_str());
+        if (label.isEmpty())
+            label = juce::String::fromUTF8(device.identifier.c_str());
+        midiBox.addItem(label, itemId);
+        if (midi.enabled && device.identifier == midi.selectedIdentifier)
+            selected = itemId;
+        ++itemId;
+    }
+    if (midi.unavailable)
+        selected = 1;
+    midiBox.setSelectedId(selected, juce::dontSendNotification);
+    rebuildingMidi = false;
+}
+
+void AudioFoundationComponent::applyMidiFromBox()
+{
+    if (rebuildingMidi)
+        return;
+    const auto id = midiBox.getSelectedId();
+    if (id <= 1)
+    {
+        engine.disableMidiInput();
+        return;
+    }
+    const auto index = static_cast<std::size_t>(id - 2);
+    if (index >= midiDeviceIdentifiers.size())
+        return;
+    engine.selectMidiInput(midiDeviceIdentifiers[index]);
+    rebuildMidiDeviceChoices();
 }
 
 }

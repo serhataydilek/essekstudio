@@ -84,10 +84,12 @@ void AudioEngine::initialise()
     captureDeviceInfoOnMessageThread();
     applyOpenResult();
     compileAndPublish();
+    midiInput.refreshMidiInputs();
 }
 
 void AudioEngine::shutdown()
 {
+    midiInput.shutdown();
     persistDeviceSettings();
     persistEnabled.store(false, std::memory_order_relaxed);
     setRuntimeState(DeviceRuntimeState::stopping);
@@ -208,6 +210,31 @@ void AudioEngine::returnToStart() noexcept
 void AudioEngine::triggerSamplerNow() noexcept
 {
     sampler.requestLiveTrigger(0);
+}
+
+void AudioEngine::refreshMidiInputs()
+{
+    midiInput.refreshMidiInputs();
+}
+
+bool AudioEngine::selectMidiInput(const std::string& deviceIdentifier)
+{
+    return midiInput.selectMidiInput(juce::String::fromUTF8(deviceIdentifier.c_str()));
+}
+
+void AudioEngine::disableMidiInput()
+{
+    midiInput.disableMidiInput();
+}
+
+void AudioEngine::panicLiveMidi() noexcept
+{
+    midiInput.requestPanic();
+}
+
+LiveMidiSessionStatus AudioEngine::midiInputStatus() const
+{
+    return midiInput.status();
 }
 
 void AudioEngine::setPattern(const core::Pattern& pattern)
@@ -339,6 +366,16 @@ void AudioEngine::compileAndPublish()
             break;
         }
     }
+    if (!retainedLiveMidiAssetId.empty())
+        samplerInput.sourceAssetIds.push_back(retainedLiveMidiAssetId);
+    if (const auto* liveSequence = projectDocument.selectedPianoRollSequence())
+    {
+        if (!liveSequence->assetId().empty())
+        {
+            samplerInput.sourceAssetIds.push_back(liveSequence->assetId());
+            retainedLiveMidiAssetId = liveSequence->assetId();
+        }
+    }
 
     PatternCompileInput patternInput;
     patternInput.pattern = projectDocument.selectedPattern();
@@ -356,6 +393,7 @@ void AudioEngine::compileAndPublish()
 
     compileError.clear();
     compileWarning = compiled.warning;
+    liveMidiPlayable = compiled.snapshot.liveMidi.playable;
     mailbox.publish(std::make_unique<EngineSnapshot>(std::move(compiled.snapshot)));
 }
 
@@ -436,6 +474,14 @@ AudioStatus AudioEngine::snapshotStatus() const
         status.samplerSourceCount = static_cast<int>(snapshot->samplerSources.size());
     }
     status.samplerVoiceCount = sampler.activeVoiceCount();
+    status.liveMidiPlayable = liveMidiPlayable;
+    const auto midi = midiInput.status();
+    status.liveMidiInputEnabled = midi.enabled;
+    status.liveMidiInputUnavailable = midi.unavailable;
+    status.liveMidiActivity = sampler.liveMidiQueue().activityCount();
+    status.liveMidiDeviceName = midi.unavailable
+                                    ? std::string("Disconnected")
+                                    : (midi.enabled ? midi.selectedName : std::string("Off"));
     status.transport = transport.snapshot();
     return status;
 }
@@ -537,16 +583,19 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const*,
 
     clearOutputs(outputChannelData, numOutputChannels, numSamples);
 
-    if (playing)
+    const auto* snapshot = mailbox.loadForAudio();
+    const auto deviceRate = sampleRate.load(std::memory_order_relaxed);
+    if (snapshot != nullptr
+        && snapshot->renderSampleRate > 0.0
+        && std::abs(snapshot->renderSampleRate - deviceRate) < 0.5)
     {
-        const auto* snapshot = mailbox.loadForAudio();
-        const auto deviceRate = sampleRate.load(std::memory_order_relaxed);
-        if (snapshot != nullptr
-            && snapshot->renderSampleRate > 0.0
-            && std::abs(snapshot->renderSampleRate - deviceRate) < 0.5)
-        {
-            mixerGraph.mix(*snapshot, sampler, blockStart, numSamples, outputChannelData, numOutputChannels);
-        }
+        mixerGraph.mix(*snapshot,
+                       sampler,
+                       blockStart,
+                       numSamples,
+                       outputChannelData,
+                       numOutputChannels,
+                       playing);
     }
 
     transport.advance(numSamples);

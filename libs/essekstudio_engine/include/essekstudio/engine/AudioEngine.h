@@ -7,6 +7,7 @@
 #include <essekstudio/core/Tempo.h>
 #include <essekstudio/engine/AudioStatus.h>
 #include <essekstudio/engine/EngineSnapshot.h>
+#include <essekstudio/engine/LiveMidi.h>
 #include <essekstudio/engine/PreparedAsset.h>
 #include <essekstudio/engine/Sampler.h>
 #include <essekstudio/engine/SnapshotCompiler.h>
@@ -54,6 +55,12 @@ public:
     void stop() noexcept;
     void returnToStart() noexcept;
     void triggerSamplerNow() noexcept;
+
+    void refreshMidiInputs();
+    bool selectMidiInput(const std::string& deviceIdentifier);
+    void disableMidiInput();
+    void panicLiveMidi() noexcept;
+    [[nodiscard]] LiveMidiSessionStatus midiInputStatus() const;
 
     void setPattern(const core::Pattern& pattern);
     bool setBpm(double bpm);
@@ -118,6 +125,7 @@ private:
     TestToneRenderer toneRenderer;
     TransportClock transport;
     SamplerEngine sampler;
+    LiveMidiInputController midiInput {sampler.liveMidiQueue()};
     MixerEngine mixerGraph;
     SnapshotMailbox mailbox;
     core::ProjectDocument projectDocument;
@@ -141,6 +149,8 @@ private:
     std::uint64_t snapshotGeneration {1};
     PlaybackMode transportMode {PlaybackMode::Pattern};
     bool callbackRegistered {false};
+    bool liveMidiPlayable {false};
+    core::EntityId retainedLiveMidiAssetId;
 
     std::mutex prepareMutex;
     std::condition_variable prepareCv;

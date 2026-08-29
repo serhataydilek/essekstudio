@@ -51,7 +51,9 @@ bool DevicePreferences::save(const juce::XmlElement& xml, const juce::File& file
     if (!file.getParentDirectory().createDirectory())
         return false;
 
-    return xml.writeTo(file);
+    juce::XmlElement copy(xml);
+    stripMidi(copy);
+    return copy.writeTo(file);
 }
 
 }

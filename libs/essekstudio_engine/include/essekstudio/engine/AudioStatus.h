@@ -36,6 +36,11 @@ struct AudioStatus
     int preparedClipCount {0};
     int samplerSourceCount {0};
     int samplerVoiceCount {0};
+    bool liveMidiPlayable {false};
+    bool liveMidiInputEnabled {false};
+    bool liveMidiInputUnavailable {false};
+    std::uint64_t liveMidiActivity {0};
+    std::string liveMidiDeviceName;
     TransportSnapshot transport {};
 };
 
