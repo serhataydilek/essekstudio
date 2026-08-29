@@ -7,6 +7,7 @@
 namespace essekstudio::app {
 
 inline constexpr const char* sampleDragTypeId = "essekstudio.sample";
+inline constexpr const char* midiDragTypeId = "essekstudio.midi";
 
 [[nodiscard]] inline juce::var makeSampleDragDescription(const engine::SampleSource& source)
 {
@@ -46,6 +47,28 @@ inline constexpr const char* sampleDragTypeId = "essekstudio.sample";
         return !source.filesystemPath.empty();
     }
     return false;
+}
+
+[[nodiscard]] inline juce::var makeMidiFileDragDescription(const std::string& path)
+{
+    auto* object = new juce::DynamicObject();
+    object->setProperty("type", midiDragTypeId);
+    object->setProperty("kind", "file");
+    object->setProperty("path", juce::String::fromUTF8(path.c_str()));
+    return juce::var(object);
+}
+
+[[nodiscard]] inline bool parseMidiFileDragDescription(const juce::var& description, std::string& path)
+{
+    auto* object = description.getDynamicObject();
+    if (object == nullptr)
+        return false;
+    if (object->getProperty("type").toString() != midiDragTypeId)
+        return false;
+    if (object->getProperty("kind").toString() != "file")
+        return false;
+    path = object->getProperty("path").toString().toStdString();
+    return !path.empty();
 }
 
 } // namespace essekstudio::app

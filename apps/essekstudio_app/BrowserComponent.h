@@ -79,7 +79,7 @@ private:
 
     core::ProjectDocument& document;
     juce::TimeSliceThread directoryThread {"Browser files"};
-    juce::WildcardFileFilter wavFilter {"*.wav", "*", "WAV"};
+    juce::WildcardFileFilter mediaFilter {"*.wav;*.mid;*.midi", "*", "WAV and MIDI"};
     juce::DirectoryContentsList directoryList;
     juce::Label headerLabel;
     juce::TextButton collapseButton { "Hide" };

@@ -1,6 +1,8 @@
 #include "BrowserComponent.h"
 #include "SampleDrag.h"
 
+#include <essekstudio/engine/MidiImport.h>
+
 #include <memory>
 
 namespace essekstudio::app {
@@ -101,11 +103,18 @@ void BrowserComponent::FileListModel::paintListBoxItem(int row,
         return;
     const auto& item = visible[static_cast<std::size_t>(row)];
     graphics.fillAll(selected ? juce::Colour(0xff2a4a3a) : sectionFill);
-    graphics.setColour(item.directory ? juce::Colour(0xffc4a35a) : juce::Colours::white);
+    juce::Colour colour = juce::Colours::white;
+    if (item.directory)
+        colour = juce::Colour(0xffc4a35a);
+    else if (engine::isSupportedMidiPath(item.file.getFullPathName().toStdString()))
+        colour = juce::Colour(0xff8fb4d4);
+    graphics.setColour(colour);
     graphics.setFont(12.0f);
     auto name = item.file.getFileName();
     if (item.directory)
         name = "[ " + name + " ]";
+    else if (engine::isSupportedMidiFileName(name.toStdString()))
+        name += "  MIDI";
     graphics.drawText(name, 6, 0, width - 12, height, juce::Justification::centredLeft);
 }
 
@@ -117,9 +126,14 @@ juce::var BrowserComponent::FileListModel::getDragSourceDescription(const juce::
     if (row < 0 || row >= static_cast<int>(visible.size()))
         return {};
     const auto& item = visible[static_cast<std::size_t>(row)];
-    if (item.directory || !engine::isSupportedAudioPath(item.file.getFullPathName().toStdString()))
+    if (item.directory)
         return {};
-    return makeSampleDragDescription(engine::filesystemSampleSource(item.file.getFullPathName().toStdString()));
+    const auto path = item.file.getFullPathName().toStdString();
+    if (engine::isSupportedMidiPath(path))
+        return makeMidiFileDragDescription(path);
+    if (!engine::isSupportedAudioPath(path))
+        return {};
+    return makeSampleDragDescription(engine::filesystemSampleSource(path));
 }
 
 void BrowserComponent::FileListModel::listBoxItemDoubleClicked(int row, const juce::MouseEvent&)
@@ -142,7 +156,9 @@ void BrowserComponent::FileListModel::rebuild()
         const auto file = owner.directoryList.getFile(i);
         if (!owner.matchesSearch(info.filename))
             continue;
-        if (!info.isDirectory && !engine::isSupportedAudioFileName(info.filename.toStdString()))
+        if (!info.isDirectory
+            && !engine::isSupportedAudioFileName(info.filename.toStdString())
+            && !engine::isSupportedMidiFileName(info.filename.toStdString()))
             continue;
         visible.push_back(Row {file, info.isDirectory});
     }
@@ -157,7 +173,7 @@ void BrowserComponent::FileListModel::changeListenerCallback(juce::ChangeBroadca
 
 BrowserComponent::BrowserComponent(core::ProjectDocument& projectDocument)
     : document(projectDocument),
-      directoryList(&wavFilter, directoryThread),
+      directoryList(&mediaFilter, directoryThread),
       assetModel(*this),
       fileModel(*this)
 {
