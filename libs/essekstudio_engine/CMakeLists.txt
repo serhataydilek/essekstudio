@@ -17,7 +17,10 @@ add_library(essekstudio_engine STATIC
     src/SampleWorkflow.cpp
     src/MidiImport.cpp
     src/LiveMidi.cpp
+    src/HostedProcessor.cpp
+    src/PluginRuntimeHost.cpp
     src/PluginCatalog.cpp
+    src/Vst3HostedProcessor.cpp
 )
 
 target_include_directories(essekstudio_engine
