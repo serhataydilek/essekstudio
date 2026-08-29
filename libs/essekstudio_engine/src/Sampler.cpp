@@ -243,15 +243,24 @@ void SamplerEngine::reset() noexcept
     for (auto& voice : voices)
         voice = Voice {};
     activeCount = 0;
+    liveMidiCount = 0;
     hasPosition = false;
     nextSample = 0;
+    liveAuditionSample = 0;
     snapshotGeneration = 0;
+    liveMidi.drain();
+    (void) liveMidi.consumePanic();
     publishActiveCount();
 }
 
 int SamplerEngine::activeVoiceCount() const noexcept
 {
     return publishedActiveCount.load(std::memory_order_relaxed);
+}
+
+int SamplerEngine::activeLiveMidiVoiceCount() const noexcept
+{
+    return publishedLiveMidiCount.load(std::memory_order_relaxed);
 }
 
 int SamplerEngine::pendingLiveTriggerCount() const noexcept
@@ -261,15 +270,51 @@ int SamplerEngine::pendingLiveTriggerCount() const noexcept
     return static_cast<int>(write - read);
 }
 
+std::uint32_t SamplerEngine::pendingLiveMidiCount() const noexcept
+{
+    return liveMidi.size();
+}
+
 bool SamplerEngine::liveQueueIsLockFree() noexcept
 {
     return std::atomic<std::uint32_t>::is_always_lock_free
         && std::atomic<int>::is_always_lock_free;
 }
 
+bool SamplerEngine::liveMidiQueueIsLockFree() noexcept
+{
+    return LiveMidiQueue::isLockFree();
+}
+
+bool SamplerEngine::pushLiveMidi(const LiveMidiEvent& event) noexcept
+{
+    return liveMidi.push(event);
+}
+
+bool SamplerEngine::pushLiveMidiMessage(const juce::MidiMessage& message) noexcept
+{
+    LiveMidiEvent event;
+    if (!tryMakeLiveMidiEvent(message, event))
+        return true;
+    return liveMidi.push(event);
+}
+
+void SamplerEngine::requestLiveMidiPanic() noexcept
+{
+    liveMidi.requestPanic();
+}
+
 void SamplerEngine::publishActiveCount() noexcept
 {
     publishedActiveCount.store(activeCount, std::memory_order_relaxed);
+    int live = 0;
+    for (const auto& voice : voices)
+    {
+        if (voice.active && voice.isLiveMidi)
+            ++live;
+    }
+    liveMidiCount = live;
+    publishedLiveMidiCount.store(live, std::memory_order_relaxed);
 }
 
 int SamplerEngine::allocateVoice() noexcept
@@ -290,6 +335,14 @@ int SamplerEngine::allocateVoice() noexcept
     voices[steal].active = false;
     --activeCount;
     return steal;
+}
+
+void SamplerEngine::clearLiveMidiMetadata(Voice& voice) noexcept
+{
+    voice.isLiveMidi = false;
+    voice.midiChannel = 0;
+    voice.midiPitch = 0;
+    voice.liveSequenceNumber = 0;
 }
 
 void SamplerEngine::startVoice(const EngineSnapshot& snapshot,
@@ -322,6 +375,7 @@ void SamplerEngine::startVoice(const EngineSnapshot& snapshot,
     voice.sourcePhaseQ32 = static_cast<std::uint64_t>(sourceFrame) << 32;
     voice.gain = gain;
     voice.mixerChannelIndex = mixerChannelIndex < 0 ? 0 : mixerChannelIndex;
+    clearLiveMidiMetadata(voice);
     ++activeCount;
 }
 
@@ -358,7 +412,45 @@ void SamplerEngine::startPitchedVoice(const EngineSnapshot& snapshot,
     voice.phaseIncrementQ32 = phaseIncrementQ32;
     voice.gain = gain;
     voice.mixerChannelIndex = mixerChannelIndex < 0 ? 0 : mixerChannelIndex;
+    clearLiveMidiMetadata(voice);
     ++activeCount;
+}
+
+void SamplerEngine::startLiveMidiVoice(const EngineSnapshot& snapshot,
+                                       int sourceIndex,
+                                       std::int64_t startSample,
+                                       std::uint64_t phaseIncrementQ32,
+                                       float gain,
+                                       int mixerChannelIndex,
+                                       const LiveMidiEvent& event) noexcept
+{
+    if (sourceIndex < 0 || phaseIncrementQ32 == 0 || !(gain > 0.0f))
+        return;
+
+    const auto* buffer = sourceBuffer(snapshot, sourceIndex);
+    if (buffer == nullptr || buffer->frameCount <= 0)
+        return;
+
+    const int index = allocateVoice();
+    auto& voice = voices[index];
+    voice.active = true;
+    voice.gated = false;
+    voice.pitched = true;
+    voice.isLiveMidi = true;
+    voice.sourceIndex = sourceIndex;
+    voice.bufferIndex = snapshot.samplerSources[static_cast<std::size_t>(sourceIndex)].bufferIndex;
+    voice.sourceFrame = 0;
+    voice.startSample = startSample;
+    voice.noteOffSample = 0;
+    voice.sourcePhaseQ32 = 0;
+    voice.phaseIncrementQ32 = phaseIncrementQ32;
+    voice.gain = gain;
+    voice.mixerChannelIndex = mixerChannelIndex < 0 ? 0 : mixerChannelIndex;
+    voice.midiChannel = event.channel;
+    voice.midiPitch = event.pitch;
+    voice.liveSequenceNumber = event.sequenceNumber;
+    ++activeCount;
+    ++liveMidiCount;
 }
 
 void SamplerEngine::drainLiveTriggers(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept
@@ -376,6 +468,75 @@ void SamplerEngine::drainLiveTriggers(const EngineSnapshot& snapshot, std::int64
     }
 
     readIndex.store(read, std::memory_order_release);
+}
+
+void SamplerEngine::consumeLiveMidi(const EngineSnapshot& snapshot, std::int64_t liveBlockStart) noexcept
+{
+    LiveMidiEvent event;
+    while (liveMidi.pop(event))
+    {
+        if (event.kind == LiveMidiKind::NoteOn)
+            startLiveMidiNote(snapshot, event, liveBlockStart);
+        else
+            stopLiveMidiNote(event);
+    }
+}
+
+void SamplerEngine::startLiveMidiNote(const EngineSnapshot& snapshot,
+                                      const LiveMidiEvent& event,
+                                      std::int64_t liveBlockStart) noexcept
+{
+    const auto& instrument = snapshot.liveMidi;
+    if (!instrument.playable || event.pitch >= liveMidiPitchCount || event.velocity == 0)
+        return;
+
+    const auto increment = instrument.phaseIncrementQ32[event.pitch];
+    if (increment == 0)
+        return;
+
+    const float gain = instrument.velocityGain[event.velocity];
+    if (!(gain > 0.0f))
+        return;
+
+    startLiveMidiVoice(snapshot,
+                       instrument.sourceIndex,
+                       liveBlockStart,
+                       increment,
+                       gain,
+                       instrument.mixerChannelIndex,
+                       event);
+}
+
+void SamplerEngine::stopLiveMidiNote(const LiveMidiEvent& event) noexcept
+{
+    int oldest = -1;
+    for (int i = 0; i < maxSamplerVoices; ++i)
+    {
+        const auto& voice = voices[i];
+        if (!voice.active || !voice.isLiveMidi)
+            continue;
+        if (voice.midiChannel != event.channel || voice.midiPitch != event.pitch)
+            continue;
+        if (oldest < 0 || voice.liveSequenceNumber < voices[oldest].liveSequenceNumber)
+            oldest = i;
+    }
+
+    if (oldest < 0)
+        return;
+
+    voices[oldest].active = false;
+    --activeCount;
+}
+
+void SamplerEngine::stopAllLiveMidiVoices() noexcept
+{
+    for (auto& voice : voices)
+    {
+        if (!voice.active || !voice.isLiveMidi)
+            continue;
+        voice.active = false;
+        --activeCount;
+    }
 }
 
 void SamplerEngine::reconstructLateVoices(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept
@@ -655,16 +816,21 @@ void SamplerEngine::reconstructLatePianoRollArrangementVoices(const EngineSnapsh
 
 void SamplerEngine::mixVoices(const EngineSnapshot& snapshot,
                               std::int64_t blockStart,
+                              std::int64_t liveBlockStart,
                               int sampleCount,
                               float* const* channels,
                               int channelCount,
-                              const MixerAccum* mixer) noexcept
+                              const MixerAccum* mixer,
+                              bool mixNonLive) noexcept
 {
     const auto blockEnd = blockStart + static_cast<std::int64_t>(sampleCount);
+    const auto liveBlockEnd = liveBlockStart + static_cast<std::int64_t>(sampleCount);
 
     for (auto& voice : voices)
     {
         if (!voice.active)
+            continue;
+        if (!mixNonLive && !voice.isLiveMidi)
             continue;
 
         const auto* buffer = voiceBuffer(snapshot, voice.bufferIndex);
@@ -694,13 +860,15 @@ void SamplerEngine::mixVoices(const EngineSnapshot& snapshot,
             }
         }
 
+        const auto clock = voice.isLiveMidi ? liveBlockStart : blockStart;
+        const auto clockEnd = voice.isLiveMidi ? liveBlockEnd : blockEnd;
         int destOffset = 0;
-        const bool startsThisBlock = voice.startSample >= blockStart
-                                     && voice.startSample < blockEnd
+        const bool startsThisBlock = voice.startSample >= clock
+                                     && voice.startSample < clockEnd
                                      && voice.sourceFrame == 0
                                      && voice.sourcePhaseQ32 == 0;
         if (startsThisBlock)
-            destOffset = static_cast<int>(voice.startSample - blockStart);
+            destOffset = static_cast<int>(voice.startSample - clock);
 
         const auto destRemaining = static_cast<std::int64_t>(sampleCount) - static_cast<std::int64_t>(destOffset);
         if (destRemaining <= 0)
@@ -714,7 +882,8 @@ void SamplerEngine::mixVoices(const EngineSnapshot& snapshot,
             auto count = sourceRemaining < destRemaining ? sourceRemaining : destRemaining;
             if (voice.gated)
             {
-                const auto absStart = blockStart + static_cast<std::int64_t>(destOffset);
+                const auto absStart = (voice.isLiveMidi ? liveBlockStart : blockStart)
+                                      + static_cast<std::int64_t>(destOffset);
                 const auto untilOff = voice.noteOffSample - absStart;
                 if (untilOff <= 0)
                 {
@@ -735,8 +904,10 @@ void SamplerEngine::mixVoices(const EngineSnapshot& snapshot,
             mixVoiceSpan(*buffer, voice.sourceFrame, count, dest, destOffset, destCount, voice.gain);
             voice.sourceFrame += count;
             voice.sourcePhaseQ32 = static_cast<std::uint64_t>(voice.sourceFrame) << 32;
+            const auto mixedStart = (voice.isLiveMidi ? liveBlockStart : blockStart)
+                                    + static_cast<std::int64_t>(destOffset);
             if (voice.sourceFrame >= buffer->frameCount
-                || (voice.gated && blockStart + static_cast<std::int64_t>(destOffset) + count >= voice.noteOffSample))
+                || (voice.gated && mixedStart + count >= voice.noteOffSample))
             {
                 voice.active = false;
                 --activeCount;
@@ -748,7 +919,7 @@ void SamplerEngine::mixVoices(const EngineSnapshot& snapshot,
         const float fracScale = 1.0f / 4294967296.0f;
         for (int i = destOffset; i < sampleCount; ++i)
         {
-            const auto absSample = blockStart + static_cast<std::int64_t>(i);
+            const auto absSample = (voice.isLiveMidi ? liveBlockStart : blockStart) + static_cast<std::int64_t>(i);
             if (voice.gated && absSample >= voice.noteOffSample)
             {
                 voice.active = false;
@@ -795,43 +966,65 @@ void SamplerEngine::mix(const EngineSnapshot& snapshot,
                         int sampleCount,
                         float* const* channels,
                         int channelCount,
-                        const MixerAccum* mixer) noexcept
+                        const MixerAccum* mixer,
+                        bool playing) noexcept
 {
     if (sampleCount <= 0 || channelCount <= 0 || blockStart < 0)
         return;
     if (mixer == nullptr && channels == nullptr)
         return;
 
-    // Reset only on a position discontinuity. A new snapshot generation (pattern
-    // selection, arrangement edit, velocity/swing, tempo, or Pattern/Song mode)
-    // keeps already-started voices and does not reconstruct past events from the
-    // newly published snapshot. Future triggers come from the snapshot that is
-    // active for this block.
-    const bool seek = !hasPosition || nextSample != blockStart;
-    if (seek)
+    if (liveMidi.consumePanic())
     {
-        for (auto& voice : voices)
-            voice = Voice {};
-        activeCount = 0;
-        reconstructLateVoices(snapshot, blockStart);
-        reconstructLatePatternVoices(snapshot, blockStart);
-        reconstructLateArrangementVoices(snapshot, blockStart);
-        reconstructLatePianoRollVoices(snapshot, blockStart);
-        reconstructLatePianoRollArrangementVoices(snapshot, blockStart);
-        hasPosition = true;
+        stopAllLiveMidiVoices();
+        liveMidi.drain();
     }
 
-    snapshotGeneration = snapshot.generation;
-    drainLiveTriggers(snapshot, blockStart);
-    const auto blockEnd = blockStart + static_cast<std::int64_t>(sampleCount);
-    fireScheduledTriggers(snapshot, blockStart, blockEnd);
-    firePatternEvents(snapshot, blockStart, blockEnd);
-    fireArrangementEvents(snapshot, blockStart, blockEnd);
-    firePianoRollArrangementEvents(snapshot, blockStart, blockEnd);
-    firePianoRollEvents(snapshot, blockStart, blockEnd);
-    mixVoices(snapshot, blockStart, sampleCount, channels, channelCount, mixer);
+    if (playing)
+    {
+        // Reset only on a position discontinuity. A new snapshot generation (pattern
+        // selection, arrangement edit, velocity/swing, tempo, or Pattern/Song mode)
+        // keeps already-started voices and does not reconstruct past events from the
+        // newly published snapshot. Future triggers come from the snapshot that is
+        // active for this block. Live MIDI voices survive transport seeks.
+        const bool seek = !hasPosition || nextSample != blockStart;
+        if (seek)
+        {
+            for (auto& voice : voices)
+            {
+                if (voice.active && voice.isLiveMidi)
+                    continue;
+                if (voice.active)
+                    --activeCount;
+                voice = Voice {};
+            }
+            reconstructLateVoices(snapshot, blockStart);
+            reconstructLatePatternVoices(snapshot, blockStart);
+            reconstructLateArrangementVoices(snapshot, blockStart);
+            reconstructLatePianoRollVoices(snapshot, blockStart);
+            reconstructLatePianoRollArrangementVoices(snapshot, blockStart);
+            hasPosition = true;
+        }
 
-    nextSample = blockEnd;
+        snapshotGeneration = snapshot.generation;
+        drainLiveTriggers(snapshot, blockStart);
+        const auto blockEnd = blockStart + static_cast<std::int64_t>(sampleCount);
+        fireScheduledTriggers(snapshot, blockStart, blockEnd);
+        firePatternEvents(snapshot, blockStart, blockEnd);
+        fireArrangementEvents(snapshot, blockStart, blockEnd);
+        firePianoRollArrangementEvents(snapshot, blockStart, blockEnd);
+        firePianoRollEvents(snapshot, blockStart, blockEnd);
+        consumeLiveMidi(snapshot, liveAuditionSample);
+        mixVoices(snapshot, blockStart, liveAuditionSample, sampleCount, channels, channelCount, mixer, true);
+        nextSample = blockEnd;
+    }
+    else
+    {
+        consumeLiveMidi(snapshot, liveAuditionSample);
+        mixVoices(snapshot, blockStart, liveAuditionSample, sampleCount, channels, channelCount, mixer, false);
+    }
+
+    liveAuditionSample += static_cast<std::int64_t>(sampleCount);
     publishActiveCount();
 }
 

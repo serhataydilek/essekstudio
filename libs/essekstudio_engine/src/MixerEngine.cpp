@@ -60,7 +60,8 @@ void MixerEngine::mix(const EngineSnapshot& snapshot,
                         std::int64_t blockStart,
                         int sampleCount,
                         float* const* output,
-                        int channelCount) noexcept
+                        int channelCount,
+                        bool playing) noexcept
 {
     if (output == nullptr || sampleCount <= 0 || channelCount <= 0 || blockStart < 0)
         return;
@@ -68,8 +69,9 @@ void MixerEngine::mix(const EngineSnapshot& snapshot,
     const auto& mixer = snapshot.mixer;
     if (mixer.channels.empty())
     {
-        mixPreparedClips(snapshot, blockStart, sampleCount, output, channelCount);
-        sampler.mix(snapshot, blockStart, sampleCount, output, channelCount);
+        if (playing)
+            mixPreparedClips(snapshot, blockStart, sampleCount, output, channelCount);
+        sampler.mix(snapshot, blockStart, sampleCount, output, channelCount, nullptr, playing);
         return;
     }
 
@@ -112,8 +114,9 @@ void MixerEngine::mix(const EngineSnapshot& snapshot,
             std::fill(accum.right[c], accum.right[c] + chunk, 0.0f);
         }
 
-        mixPreparedClips(snapshot, chunkStart, chunk, output, channelCount, &accum);
-        sampler.mix(snapshot, chunkStart, chunk, output, channelCount, &accum);
+        if (playing)
+            mixPreparedClips(snapshot, chunkStart, chunk, output, channelCount, &accum);
+        sampler.mix(snapshot, chunkStart, chunk, output, channelCount, &accum, playing);
 
         float* masterLeft = scratch.data() + channelScratch;
         float* masterRight = masterLeft + maxMixerScratchFrames;

@@ -28,7 +28,8 @@ public:
              std::int64_t blockStart,
              int sampleCount,
              float* const* output,
-             int channelCount) noexcept;
+             int channelCount,
+             bool playing = true) noexcept;
 
 private:
     std::vector<float> scratch;
