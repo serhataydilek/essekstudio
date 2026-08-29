@@ -2,7 +2,10 @@
 
 #include <essekstudio/core/TimelineTime.h>
 #include <essekstudio/engine/ClipMixer.h>
+#include <essekstudio/engine/HostedProcessor.h>
+#include <essekstudio/engine/HostPlayHead.h>
 #include <essekstudio/engine/MixerEngine.h>
+#include <essekstudio/engine/PluginRuntimeHost.h>
 #include <essekstudio/engine/ProjectIo.h>
 #include <essekstudio/engine/Sampler.h>
 #include <essekstudio/engine/SnapshotCompiler.h>
@@ -158,7 +161,8 @@ using BlockConsumer = std::function<bool(float* const* channels, int sampleCount
                                                int blockSize,
                                                const std::atomic<bool>* cancelFlag,
                                                const OfflineProgressCallback& progress,
-                                               const BlockConsumer& consume)
+                                               const BlockConsumer& consume,
+                                               PluginRuntimeHost* hosted = nullptr)
 {
     OfflineRenderResult result;
     result.sampleRate = snapshot.renderSampleRate;
@@ -194,7 +198,8 @@ using BlockConsumer = std::function<bool(float* const* channels, int sampleCount
 
         std::fill(left.begin(), left.begin() + count, 0.0f);
         std::fill(right.begin(), right.begin() + count, 0.0f);
-        mixer.mix(snapshot, sampler, startSample + done, count, channels, exportChannelCount);
+        const auto playhead = makeHostPlayHead(true, startSample + done, snapshot.renderSampleRate, snapshot.milliBpm);
+        mixer.mix(snapshot, sampler, startSample + done, count, channels, exportChannelCount, true, hosted, &playhead);
 
         if (consume != nullptr && !consume(channels, count))
         {
@@ -283,7 +288,8 @@ OfflineRenderResult renderOfflineToBuffers(const EngineSnapshot& snapshot,
                                            int blockSize,
                                            OfflineRenderBuffers& out,
                                            const std::atomic<bool>* cancelFlag,
-                                           OfflineProgressCallback progress)
+                                           OfflineProgressCallback progress,
+                                           PluginRuntimeHost* hosted)
 {
     out.left.assign(static_cast<std::size_t>(std::max<std::int64_t>(frameCount, 0)), 0.0f);
     out.right.assign(static_cast<std::size_t>(std::max<std::int64_t>(frameCount, 0)), 0.0f);
@@ -296,7 +302,8 @@ OfflineRenderResult renderOfflineToBuffers(const EngineSnapshot& snapshot,
             std::copy(channels[1], channels[1] + sampleCount, out.right.begin() + static_cast<std::ptrdiff_t>(written));
             written += sampleCount;
             return true;
-        });
+        },
+        hosted);
 
     if (!result.ok)
     {
@@ -312,7 +319,8 @@ OfflineRenderResult renderProjectOffline(const core::ProjectDocument& document,
                                          const OfflineRenderConfig& config,
                                          OfflineRenderBuffers& out,
                                          const std::atomic<bool>* cancelFlag,
-                                         OfflineProgressCallback progress)
+                                         OfflineProgressCallback progress,
+                                         HostedProcessorFactory* hostedFactory)
 {
     OfflineRenderResult result;
     std::string error;
@@ -331,6 +339,11 @@ OfflineRenderResult renderProjectOffline(const core::ProjectDocument& document,
         return result;
     }
 
+    PluginRuntimeHost offlineHost;
+    if (hostedFactory != nullptr)
+        offlineHost.reconcile(document, *hostedFactory, config.sampleRate, maxMixerScratchFrames);
+    offlineHost.applyPending();
+
     auto compiled = compileSnapshot(document, preparedAssets, config.sampleRate, 1, {},
                                     PatternCompileInput {
                                         (config.mode == PlaybackMode::Song
@@ -343,7 +356,8 @@ OfflineRenderResult renderProjectOffline(const core::ProjectDocument& document,
                                         config.milliPercent,
                                         config.mode,
                                         config.pianoRoll.has_value() ? &*config.pianoRoll : nullptr
-                                    });
+                                    },
+                                    &offlineHost);
     if (!compiled.ok)
     {
         failResult(result, compiled.error.empty() ? "Snapshot compilation failed." : compiled.error.c_str());
@@ -351,7 +365,7 @@ OfflineRenderResult renderProjectOffline(const core::ProjectDocument& document,
     }
 
     result = renderOfflineToBuffers(compiled.snapshot, startSample, frameCount, config.blockSize, out,
-                                    cancelFlag, std::move(progress));
+                                    cancelFlag, std::move(progress), &offlineHost);
     result.warning = compiled.warning;
     result.sampleRate = config.sampleRate;
     result.channelCount = exportChannelCount;
@@ -366,7 +380,8 @@ OfflineRenderResult exportOfflineWav(const core::ProjectDocument& document,
                                      const std::string& destinationPath,
                                      const std::atomic<bool>* cancelFlag,
                                      OfflineProgressCallback progress,
-                                     OfflineExportFault fault)
+                                     OfflineExportFault fault,
+                                     HostedProcessorFactory* hostedFactory)
 {
     OfflineRenderResult result;
     result.channelCount = exportChannelCount;
@@ -420,6 +435,11 @@ OfflineRenderResult exportOfflineWav(const core::ProjectDocument& document,
     std::string warning;
     prepareFrozenAssets(frozen, projectDirectory, prepared, warning);
 
+    PluginRuntimeHost offlineHost;
+    if (hostedFactory != nullptr)
+        offlineHost.reconcile(frozen, *hostedFactory, config.sampleRate, maxMixerScratchFrames);
+    offlineHost.applyPending();
+
     auto compiled = compileSnapshot(frozen, prepared, config.sampleRate, 1, {},
                                     PatternCompileInput {
                                         (config.mode == PlaybackMode::Song
@@ -432,7 +452,8 @@ OfflineRenderResult exportOfflineWav(const core::ProjectDocument& document,
                                         config.milliPercent,
                                         config.mode,
                                         config.pianoRoll.has_value() ? &*config.pianoRoll : nullptr
-                                    });
+                                    },
+                                    &offlineHost);
     if (!compiled.ok)
     {
         failResult(result, compiled.error.empty() ? "Snapshot compilation failed." : compiled.error.c_str());
@@ -494,7 +515,8 @@ OfflineRenderResult exportOfflineWav(const core::ProjectDocument& document,
                     dest[i] = saturateForPcm(channels[channel][i]);
             }
             return writer->writeFromAudioSampleBuffer(pcm, 0, sampleCount);
-        });
+        },
+        &offlineHost);
 
     writer.reset();
 

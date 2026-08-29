@@ -88,11 +88,13 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
                               double renderSampleRate,
                               std::uint64_t generation,
                               const SamplerCompileInput& sampler,
-                              const PatternCompileInput& pattern)
+                              const PatternCompileInput& pattern,
+                              PluginRuntimeHost* hosted)
 {
     CompileResult result;
     result.snapshot.generation = generation;
     result.snapshot.renderSampleRate = renderSampleRate;
+    result.snapshot.milliBpm = pattern.milliBpm;
 
     const auto rate = integerSampleRate(renderSampleRate);
     if (rate <= 0)
@@ -109,7 +111,7 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
             anySolo = true;
     }
 
-    auto compileFxChain = [](const std::vector<core::MixerFxSlot>& slots,
+    auto compileFxChain = [hosted](const std::vector<core::MixerFxSlot>& slots,
                               PreparedMixerFxSlot* out,
                               int& count)
     {
@@ -125,10 +127,16 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
                 prepared.kind = PreparedFxKind::UtilityGain;
                 prepared.value = core::utilityGainMilliDbToLinear(slot.gainMilliDb);
             }
-            else
+            else if (slot.type == core::MixerFxType::HardClip)
             {
                 prepared.kind = PreparedFxKind::HardClip;
                 prepared.value = core::hardClipThreshold(slot.thresholdMilli);
+            }
+            else
+            {
+                prepared.kind = PreparedFxKind::ExternalPlugin;
+                prepared.hostedIndex = hosted != nullptr ? hosted->indexOf(slot.id) : -1;
+                prepared.missing = hosted == nullptr || hosted->isMissing(slot.id) || prepared.hostedIndex < 0;
             }
             out[count++] = prepared;
         }

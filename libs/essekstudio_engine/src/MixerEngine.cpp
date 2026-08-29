@@ -1,5 +1,6 @@
 #include <essekstudio/engine/MixerEngine.h>
 #include <essekstudio/engine/ClipMixer.h>
+#include <essekstudio/engine/HostPlayHead.h>
 
 #include <algorithm>
 
@@ -10,7 +11,9 @@ void processFxChain(const PreparedMixerFxSlot* slots,
                     int count,
                     float* left,
                     float* right,
-                    int frames) noexcept
+                    int frames,
+                    PluginRuntimeHost* hosted,
+                    const HostPlayHeadState* playhead) noexcept
 {
     for (int s = 0; s < count; ++s)
     {
@@ -26,7 +29,7 @@ void processFxChain(const PreparedMixerFxSlot* slots,
                 right[i] *= gain;
             }
         }
-        else
+        else if (slot.kind == PreparedFxKind::HardClip)
         {
             const float threshold = slot.value;
             const float negative = -threshold;
@@ -41,6 +44,15 @@ void processFxChain(const PreparedMixerFxSlot* slots,
                 else if (right[i] < negative)
                     right[i] = negative;
             }
+        }
+        else if (slot.kind == PreparedFxKind::ExternalPlugin)
+        {
+            if (slot.missing || hosted == nullptr || slot.hostedIndex < 0)
+                continue;
+            HostPlayHeadState head {};
+            if (playhead != nullptr)
+                head = *playhead;
+            hosted->process(slot.hostedIndex, left, right, frames, head);
         }
     }
 }
@@ -61,8 +73,11 @@ void MixerEngine::mix(const EngineSnapshot& snapshot,
                         int sampleCount,
                         float* const* output,
                         int channelCount,
-                        bool playing) noexcept
+                        bool playing,
+                        PluginRuntimeHost* hosted,
+                        const HostPlayHeadState* playhead) noexcept
 {
+    (void)playhead;
     if (output == nullptr || sampleCount <= 0 || channelCount <= 0 || blockStart < 0)
         return;
 
@@ -126,7 +141,8 @@ void MixerEngine::mix(const EngineSnapshot& snapshot,
         for (int c = 0; c < busCount; ++c)
         {
             const auto& channel = mixer.channels[static_cast<std::size_t>(c)];
-            processFxChain(channel.fx, channel.fxCount, accum.left[c], accum.right[c], chunk);
+            const auto chunkHead = makeHostPlayHead(playing, chunkStart, snapshot.renderSampleRate, snapshot.milliBpm);
+            processFxChain(channel.fx, channel.fxCount, accum.left[c], accum.right[c], chunk, hosted, &chunkHead);
             for (int i = 0; i < chunk; ++i)
             {
                 masterLeft[i] += accum.left[c][i] * channelLeftGain[c];
@@ -134,7 +150,8 @@ void MixerEngine::mix(const EngineSnapshot& snapshot,
             }
         }
 
-        processFxChain(mixer.masterFx, mixer.masterFxCount, masterLeft, masterRight, chunk);
+        const auto masterHead = makeHostPlayHead(playing, chunkStart, snapshot.renderSampleRate, snapshot.milliBpm);
+        processFxChain(mixer.masterFx, mixer.masterFxCount, masterLeft, masterRight, chunk, hosted, &masterHead);
 
         for (int i = 0; i < chunk; ++i)
         {

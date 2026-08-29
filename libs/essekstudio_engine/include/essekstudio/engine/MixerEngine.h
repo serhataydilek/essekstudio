@@ -1,6 +1,8 @@
 #pragma once
 
 #include <essekstudio/engine/EngineSnapshot.h>
+#include <essekstudio/engine/HostPlayHead.h>
+#include <essekstudio/engine/PluginRuntimeHost.h>
 #include <essekstudio/engine/Sampler.h>
 
 #include <cstdint>
@@ -29,7 +31,9 @@ public:
              int sampleCount,
              float* const* output,
              int channelCount,
-             bool playing = true) noexcept;
+             bool playing = true,
+             PluginRuntimeHost* hosted = nullptr,
+             const HostPlayHeadState* playhead = nullptr) noexcept;
 
 private:
     std::vector<float> scratch;

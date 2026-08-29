@@ -13,6 +13,10 @@
 #include <essekstudio/engine/SnapshotCompiler.h>
 #include <essekstudio/engine/SnapshotMailbox.h>
 #include <essekstudio/engine/MixerEngine.h>
+#include <essekstudio/engine/PluginCatalog.h>
+#include <essekstudio/engine/PluginRuntimeHost.h>
+#include <essekstudio/engine/Vst3HostedProcessor.h>
+#include <essekstudio/engine/HostPlayHead.h>
 #include <essekstudio/engine/TestToneRenderer.h>
 #include <essekstudio/engine/TransportClock.h>
 
@@ -78,6 +82,14 @@ public:
     void openProject(const core::ProjectDocument& document, const std::string& projectDirectory);
     void prepareAsset(const core::EntityId& assetId, const std::string& path);
     void compileAndPublish();
+    [[nodiscard]] bool captureHostedPluginState(core::ProjectDocument& document, std::string& error);
+    bool recoverMissingPlugin(const core::EntityId& slotId, std::string& error);
+    void drainHostedPlugins();
+    [[nodiscard]] PluginCatalog& pluginCatalog() noexcept { return catalog; }
+    [[nodiscard]] PluginRuntimeHost& hostedPlugins() noexcept { return hosted; }
+    [[nodiscard]] HostedProcessorFactory& hostedFactory() noexcept { return vst3Factory; }
+    void setPluginDirtyCallback(std::function<void()> callback);
+    [[nodiscard]] bool consumePluginDirty() noexcept;
     [[nodiscard]] const std::string& projectDirectory() const noexcept { return openProjectDirectory; }
 
     using AssetPreparedCallback = std::function<void(core::EntityId, bool, std::string)>;
@@ -127,6 +139,9 @@ private:
     SamplerEngine sampler;
     LiveMidiInputController midiInput {sampler.liveMidiQueue()};
     MixerEngine mixerGraph;
+    PluginCatalog catalog;
+    Vst3HostedProcessorFactory vst3Factory {catalog};
+    PluginRuntimeHost hosted;
     SnapshotMailbox mailbox;
     core::ProjectDocument projectDocument;
     std::string openProjectDirectory;
@@ -148,6 +163,10 @@ private:
     std::string prepareStatus;
     std::uint64_t snapshotGeneration {1};
     PlaybackMode transportMode {PlaybackMode::Pattern};
+    double lastHostedRate {0.0};
+    int lastHostedBlock {0};
+    std::function<void()> pluginDirtyCallback;
+    std::atomic<bool> pluginDirtyFlag {false};
     bool callbackRegistered {false};
     bool liveMidiPlayable {false};
     core::EntityId retainedLiveMidiAssetId;

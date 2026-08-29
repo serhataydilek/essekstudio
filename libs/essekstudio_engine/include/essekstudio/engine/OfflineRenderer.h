@@ -4,8 +4,10 @@
 #include <essekstudio/core/PianoRollSequence.h>
 #include <essekstudio/core/ProjectDocument.h>
 #include <essekstudio/core/Swing.h>
-#include <essekstudio/core/Tempo.h>
 #include <essekstudio/engine/EngineSnapshot.h>
+#include <essekstudio/engine/HostedProcessor.h>
+#include <essekstudio/engine/HostPlayHead.h>
+#include <essekstudio/engine/PluginRuntimeHost.h>
 #include <essekstudio/engine/PreparedAsset.h>
 
 #include <atomic>
@@ -80,14 +82,16 @@ using OfflineProgressCallback = std::function<void(std::int64_t renderedFrames, 
                                                          int blockSize,
                                                          OfflineRenderBuffers& out,
                                                          const std::atomic<bool>* cancelFlag = nullptr,
-                                                         OfflineProgressCallback progress = {});
+                                                         OfflineProgressCallback progress = {},
+                                                         PluginRuntimeHost* hosted = nullptr);
 
 [[nodiscard]] OfflineRenderResult renderProjectOffline(const core::ProjectDocument& document,
                                                        const std::unordered_map<std::string, PreparedAsset>& preparedAssets,
                                                        const OfflineRenderConfig& config,
                                                        OfflineRenderBuffers& out,
                                                        const std::atomic<bool>* cancelFlag = nullptr,
-                                                       OfflineProgressCallback progress = {});
+                                                       OfflineProgressCallback progress = {},
+                                                       HostedProcessorFactory* hostedFactory = nullptr);
 
 [[nodiscard]] OfflineRenderResult exportOfflineWav(const core::ProjectDocument& document,
                                                    const std::string& projectDirectory,
@@ -95,6 +99,7 @@ using OfflineProgressCallback = std::function<void(std::int64_t renderedFrames, 
                                                    const std::string& destinationPath,
                                                    const std::atomic<bool>* cancelFlag = nullptr,
                                                    OfflineProgressCallback progress = {},
-                                                   OfflineExportFault fault = OfflineExportFault::none);
+                                                   OfflineExportFault fault = OfflineExportFault::none,
+                                                   HostedProcessorFactory* hostedFactory = nullptr);
 
 }

@@ -8,6 +8,7 @@
 #include <essekstudio/engine/EngineSnapshot.h>
 #include <essekstudio/engine/PreparedAsset.h>
 
+#include <essekstudio/engine/PluginRuntimeHost.h>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -49,6 +50,7 @@ struct CompileResult
                                             double renderSampleRate,
                                             std::uint64_t generation,
                                             const SamplerCompileInput& sampler = {},
-                                            const PatternCompileInput& pattern = {});
+                                            const PatternCompileInput& pattern = {},
+                                            PluginRuntimeHost* hosted = nullptr);
 
 }

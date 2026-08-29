@@ -1,11 +1,14 @@
 #include <essekstudio/engine/AudioEngine.h>
 #include <essekstudio/engine/DevicePreferences.h>
+#include <essekstudio/engine/HostedProcessor.h>
+#include <essekstudio/engine/HostPlayHead.h>
 #include <essekstudio/engine/ProjectIo.h>
 #include <essekstudio/engine/WavDecoder.h>
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
 #include <cmath>
+#include <thread>
 
 namespace essekstudio::engine {
 namespace {
@@ -41,6 +44,12 @@ float measurePeak(float* const* outputChannelData, int numOutputChannels, int nu
 AudioEngine::AudioEngine()
     : alive(std::make_shared<std::atomic<bool>>(true))
 {
+    vst3Factory.setDirtyCallback([this]
+    {
+        pluginDirtyFlag.store(true, std::memory_order_release);
+        if (pluginDirtyCallback)
+            pluginDirtyCallback();
+    });
     prepareThread = std::thread([this] { workerLoop(); });
 }
 
@@ -102,6 +111,10 @@ void AudioEngine::shutdown()
 
     devices.removeChangeListener(this);
     devices.closeAudioDevice();
+    hosted.setAudioCallbackActive(false);
+    hosted.applyPending();
+    hosted.drainRetired();
+    hosted.shutdown();
     running.store(false, std::memory_order_relaxed);
     sampleRate.store(0.0, std::memory_order_relaxed);
     bufferSize.store(0, std::memory_order_relaxed);
@@ -352,9 +365,18 @@ void AudioEngine::prepareAsset(const core::EntityId& assetId, const std::string&
 void AudioEngine::compileAndPublish()
 {
     mailbox.reclaimRetired();
+    hosted.drainRetired();
     auto rate = sampleRate.load(std::memory_order_relaxed);
     if (!(rate > 0.0))
         rate = 48000.0;
+
+    hosted.reconcile(projectDocument, vst3Factory, rate, maxMixerScratchFrames);
+    if (std::abs(lastHostedRate - rate) > 0.5 || lastHostedBlock != maxMixerScratchFrames)
+    {
+        hosted.reprepareAll(rate, maxMixerScratchFrames);
+        lastHostedRate = rate;
+        lastHostedBlock = maxMixerScratchFrames;
+    }
 
     SamplerCompileInput samplerInput;
     for (const auto& asset : projectDocument.assets())
@@ -384,7 +406,7 @@ void AudioEngine::compileAndPublish()
     patternInput.mode = transportMode;
     patternInput.pianoRoll = projectDocument.selectedPianoRollSequence();
 
-    auto compiled = compileSnapshot(projectDocument, preparedAssets, rate, snapshotGeneration++, samplerInput, patternInput);
+    auto compiled = compileSnapshot(projectDocument, preparedAssets, rate, snapshotGeneration++, samplerInput, patternInput, &hosted);
     if (!compiled.ok)
     {
         compileError = compiled.error;
@@ -395,6 +417,67 @@ void AudioEngine::compileAndPublish()
     compileWarning = compiled.warning;
     liveMidiPlayable = compiled.snapshot.liveMidi.playable;
     mailbox.publish(std::make_unique<EngineSnapshot>(std::move(compiled.snapshot)));
+}
+
+void AudioEngine::setPluginDirtyCallback(std::function<void()> callback)
+{
+    pluginDirtyCallback = std::move(callback);
+}
+
+bool AudioEngine::consumePluginDirty() noexcept
+{
+    return pluginDirtyFlag.exchange(false, std::memory_order_acq_rel);
+}
+
+void AudioEngine::drainHostedPlugins()
+{
+    hosted.drainRetired();
+}
+
+bool AudioEngine::captureHostedPluginState(core::ProjectDocument& document, std::string& error)
+{
+    const auto ids = externalPluginSlotIds(document);
+    if (ids.empty())
+        return true;
+    std::unordered_map<std::string, std::vector<std::uint8_t>> captured;
+    if (!hosted.captureAll(ids, captured, error))
+        return false;
+    for (const auto& id : ids)
+    {
+        const auto it = captured.find(id.value);
+        if (it == captured.end())
+            continue;
+        if (!document.setMixerFxPluginState(id, it->second))
+        {
+            error = "failed to store captured plugin state";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool AudioEngine::recoverMissingPlugin(const core::EntityId& slotId, std::string& error)
+{
+    const auto* slot = projectDocument.findMixerFxSlot(slotId);
+    if (slot == nullptr || slot->type != core::MixerFxType::ExternalPlugin)
+    {
+        error = "slot is not an external plugin";
+        return false;
+    }
+    if (!vst3Factory.isAvailable(slot->plugin))
+    {
+        error = "plugin is still unavailable";
+        return false;
+    }
+    auto rate = sampleRate.load(std::memory_order_relaxed);
+    if (!(rate > 0.0))
+        rate = 48000.0;
+    auto processor = vst3Factory.create(slot->plugin, slot->pluginState, rate, maxMixerScratchFrames, error);
+    if (processor == nullptr)
+        return false;
+    hosted.activate(slotId, std::move(processor), false);
+    compileAndPublish();
+    return true;
 }
 
 void AudioEngine::workerLoop()
@@ -557,12 +640,14 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
     sampleRate.store(newRate, std::memory_order_relaxed);
     bufferSize.store(newBuffer, std::memory_order_relaxed);
     running.store(true, std::memory_order_relaxed);
+    hosted.setAudioCallbackActive(true);
     setRuntimeState(DeviceRuntimeState::running);
     triggerAsyncUpdate();
 }
 
 void AudioEngine::audioDeviceStopped()
 {
+    hosted.setAudioCallbackActive(false);
     running.store(false, std::memory_order_relaxed);
     outputPeak.store(0.0f, std::memory_order_relaxed);
     const auto state = runtimeState.load(std::memory_order_relaxed);
@@ -578,6 +663,8 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const*,
                                                    const juce::AudioIODeviceCallbackContext&)
 {
     transport.applyPendingCommands();
+    hosted.applyPending();
+    hosted.setAudioThreadId(std::this_thread::get_id());
     const auto blockStart = transport.samplePosition();
     const bool playing = transport.isPlaying();
 
@@ -589,13 +676,16 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const*,
         && snapshot->renderSampleRate > 0.0
         && std::abs(snapshot->renderSampleRate - deviceRate) < 0.5)
     {
+        const auto playhead = makeHostPlayHead(playing, blockStart, snapshot->renderSampleRate, snapshot->milliBpm);
         mixerGraph.mix(*snapshot,
                        sampler,
                        blockStart,
                        numSamples,
                        outputChannelData,
                        numOutputChannels,
-                       playing);
+                       playing,
+                       &hosted,
+                       &playhead);
     }
 
     transport.advance(numSamples);

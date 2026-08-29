@@ -2,6 +2,7 @@
 
 #include <essekstudio/core/Mixer.h>
 #include <essekstudio/core/MusicalTime.h>
+#include <essekstudio/core/Tempo.h>
 
 #include <cstdint>
 #include <vector>
@@ -27,7 +28,8 @@ struct MixerAccum
 enum class PreparedFxKind : std::uint8_t
 {
     UtilityGain,
-    HardClip
+    HardClip,
+    ExternalPlugin
 };
 
 struct PreparedMixerFxSlot
@@ -35,6 +37,8 @@ struct PreparedMixerFxSlot
     PreparedFxKind kind {PreparedFxKind::UtilityGain};
     bool bypass {false};
     float value {1.0f};
+    int hostedIndex {-1};
+    bool missing {false};
 };
 
 struct PreparedMixerChannel
@@ -195,6 +199,7 @@ struct EngineSnapshot
 {
     std::uint64_t generation {0};
     double renderSampleRate {0.0};
+    std::int64_t milliBpm {core::defaultMilliBpm};
     std::vector<PreparedBuffer> buffers;
     std::vector<PreparedClip> clips;
     std::vector<PreparedSamplerSource> samplerSources;
