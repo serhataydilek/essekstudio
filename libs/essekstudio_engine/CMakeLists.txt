@@ -17,6 +17,7 @@ add_library(essekstudio_engine STATIC
     src/SampleWorkflow.cpp
     src/MidiImport.cpp
     src/LiveMidi.cpp
+    src/PluginCatalog.cpp
 )
 
 target_include_directories(essekstudio_engine
@@ -31,6 +32,11 @@ target_compile_definitions(essekstudio_engine
         JUCE_ASIO=0
         JUCE_WASAPI=1
         JUCE_DIRECTSOUND=1
+        JUCE_PLUGINHOST_VST=0
+        JUCE_PLUGINHOST_VST3=1
+        JUCE_PLUGINHOST_AU=0
+        JUCE_PLUGINHOST_LADSPA=0
+        JUCE_PLUGINHOST_LV2=0
 )
 
 target_link_libraries(essekstudio_engine
@@ -39,6 +45,7 @@ target_link_libraries(essekstudio_engine
         juce::juce_audio_devices
         juce::juce_audio_formats
         juce::juce_audio_basics
+        juce::juce_audio_processors
         juce::juce_recommended_config_flags
 )
 

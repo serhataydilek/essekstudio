@@ -32,7 +32,7 @@ target_compile_definitions(essekstudio_app
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_PLUGINHOST_VST=0
-        JUCE_PLUGINHOST_VST3=0
+        JUCE_PLUGINHOST_VST3=1
         JUCE_PLUGINHOST_AU=0
         JUCE_PLUGINHOST_LADSPA=0
         JUCE_PLUGINHOST_LV2=0
