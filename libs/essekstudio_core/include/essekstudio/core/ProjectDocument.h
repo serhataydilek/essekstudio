@@ -15,7 +15,7 @@
 namespace essekstudio::core {
 
 inline constexpr int minimumProjectSchemaVersion = 1;
-inline constexpr int currentProjectSchemaVersion = 8;
+inline constexpr int currentProjectSchemaVersion = 9;
 inline constexpr const char* projectFileName = "project.json";
 inline constexpr const char* projectDirectoryExtension = ".essekstudio";
 inline constexpr const char* projectTempFileName = "project.json.tmp";
@@ -219,7 +219,9 @@ public:
 
     [[nodiscard]] const MixerFxSlot* findMixerFxSlot(const EntityId& slotId) const noexcept;
     EntityId addMixerFxSlot(const EntityId& mixerChannelId, MixerFxType type);
+    EntityId addMixerFxSlot(const EntityId& mixerChannelId, MixerFxSlot slot);
     EntityId addMasterFxSlot(MixerFxType type);
+    EntityId addMasterFxSlot(MixerFxSlot slot);
     bool removeMixerFxSlot(const EntityId& mixerChannelId, const EntityId& slotId);
     bool removeMasterFxSlot(const EntityId& slotId);
     bool setMixerFxBypass(const EntityId& mixerChannelId, const EntityId& slotId, bool bypass);
@@ -228,6 +230,7 @@ public:
     bool moveMasterFxSlot(const EntityId& slotId, int newIndex);
     bool setUtilityGainMilliDb(const EntityId& slotId, std::int32_t milliDb);
     bool setHardClipThresholdMilli(const EntityId& slotId, int thresholdMilli);
+    bool setMixerFxPluginState(const EntityId& slotId, std::vector<std::uint8_t> pluginState);
 
     bool setAudioClipMixerChannel(const EntityId& clipId, const EntityId& mixerChannelId);
     bool setPatternChannelMixerChannel(const EntityId& patternId,

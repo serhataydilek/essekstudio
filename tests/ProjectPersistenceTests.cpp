@@ -155,7 +155,7 @@ TEST_CASE("parser accepts exact integer ticks and rejects invalid documents")
     REQUIRE_FALSE(parseProjectJson("{]", {}).ok);
     REQUIRE_FALSE(parseProjectJson("{ \"schemaVersion\": 1, \"id\": \"abc\"", {}).ok);
     REQUIRE_FALSE(parseProjectJson("{ \"id\": \"abc\", \"assets\": [], \"tracks\": [] }", {}).ok);
-    REQUIRE_FALSE(parseProjectJson("{ \"schemaVersion\": 9, \"id\": \"abc\", \"assets\": [], \"tracks\": [] }", {}).ok);
+    REQUIRE_FALSE(parseProjectJson("{ \"schemaVersion\": 10, \"id\": \"abc\", \"assets\": [], \"tracks\": [] }", {}).ok);
     REQUIRE_FALSE(parseProjectJson("{ \"schemaVersion\": 0, \"id\": \"abc\", \"assets\": [], \"tracks\": [] }", {}).ok);
     REQUIRE_FALSE(parseProjectJson("{ \"schemaVersion\": true, \"id\": \"abc\", \"assets\": [], \"tracks\": [] }", {}).ok);
     REQUIRE_FALSE(parseProjectJson("{ \"schemaVersion\": 1, \"id\": \"abc\", \"assets\": [], \"tracks\": [] }", {}).ok);

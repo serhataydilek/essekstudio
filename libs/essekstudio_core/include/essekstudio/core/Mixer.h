@@ -20,11 +20,26 @@ inline constexpr int maxMixerPanMilli = 1000;
 inline constexpr int mixerNameMaxBytes = maxPatternNameBytes;
 
 inline constexpr int maxMixerFxSlots = 8;
+inline constexpr std::size_t maxPluginStateBytes = 16u * 1024u * 1024u;
+inline constexpr const char* pluginFormatVst3 = "VST3";
 
 enum class MixerFxType
 {
     UtilityGain,
-    HardClip
+    HardClip,
+    ExternalPlugin
+};
+
+struct MixerFxPluginDescriptor
+{
+    std::string format {pluginFormatVst3};
+    std::string name;
+    std::string manufacturer;
+    std::string uniqueId;
+    std::string fileOrIdentifier;
+    std::string identifierString;
+    std::string version;
+    std::string descriptiveName;
 };
 
 inline constexpr std::int32_t minUtilityGainMilliDb = -24000;
@@ -43,6 +58,8 @@ struct MixerFxSlot
     bool bypass {false};
     std::int32_t gainMilliDb {unityUtilityGainMilliDb};
     int thresholdMilli {defaultHardClipThresholdMilli};
+    MixerFxPluginDescriptor plugin;
+    std::vector<std::uint8_t> pluginState;
 };
 
 // Persistent regular mixer insert. Identity is EntityId, not name or index.
@@ -80,8 +97,13 @@ struct MixerContents
 [[nodiscard]] bool isValidMixerFxType(MixerFxType type) noexcept;
 [[nodiscard]] bool isValidUtilityGainMilliDb(std::int32_t milliDb) noexcept;
 [[nodiscard]] bool isValidHardClipThresholdMilli(int thresholdMilli) noexcept;
+[[nodiscard]] bool isValidMixerFxPluginDescriptor(const MixerFxPluginDescriptor& descriptor) noexcept;
+[[nodiscard]] bool pluginDescriptorsMatch(const MixerFxPluginDescriptor& left,
+                                          const MixerFxPluginDescriptor& right) noexcept;
 [[nodiscard]] bool isValidMixerFxSlot(const MixerFxSlot& slot) noexcept;
 [[nodiscard]] MixerFxSlot makeDefaultMixerFxSlot(MixerFxType type);
+[[nodiscard]] MixerFxSlot makeExternalPluginFxSlot(MixerFxPluginDescriptor descriptor,
+                                                   std::vector<std::uint8_t> pluginState = {});
 
 [[nodiscard]] const char* mixerFxTypeName(MixerFxType type) noexcept;
 [[nodiscard]] bool mixerFxTypeFromName(std::string_view name, MixerFxType& type) noexcept;

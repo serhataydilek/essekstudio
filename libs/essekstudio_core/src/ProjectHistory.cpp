@@ -144,7 +144,16 @@ namespace {
         && left.type == right.type
         && left.bypass == right.bypass
         && left.gainMilliDb == right.gainMilliDb
-        && left.thresholdMilli == right.thresholdMilli;
+        && left.thresholdMilli == right.thresholdMilli
+        && left.plugin.format == right.plugin.format
+        && left.plugin.name == right.plugin.name
+        && left.plugin.manufacturer == right.plugin.manufacturer
+        && left.plugin.uniqueId == right.plugin.uniqueId
+        && left.plugin.fileOrIdentifier == right.plugin.fileOrIdentifier
+        && left.plugin.identifierString == right.plugin.identifierString
+        && left.plugin.version == right.plugin.version
+        && left.plugin.descriptiveName == right.plugin.descriptiveName
+        && left.pluginState == right.pluginState;
 }
 
 [[nodiscard]] bool mixerChannelsEqual(const MixerChannel& left, const MixerChannel& right)
@@ -368,6 +377,14 @@ void ProjectHistory::markSaved()
     if (gestureActiveFlag)
         return;
     savedToken = currentToken;
+}
+
+void ProjectHistory::markUnsaved()
+{
+    if (gestureActiveFlag)
+        return;
+    if (currentToken == savedToken)
+        currentToken = nextId++;
 }
 
 bool ProjectHistory::isDirty() const noexcept

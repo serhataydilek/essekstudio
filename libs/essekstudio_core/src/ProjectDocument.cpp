@@ -1486,6 +1486,18 @@ EntityId appendFxSlot(std::vector<MixerFxSlot>& slots, MixerFxType type)
     return slots.back().id;
 }
 
+EntityId appendFxSlot(std::vector<MixerFxSlot>& slots, MixerFxSlot slot)
+{
+    if (static_cast<int>(slots.size()) >= maxMixerFxSlots)
+        return {};
+    if (slot.id.empty())
+        slot.id = makeEntityId();
+    if (!isValidMixerFxSlot(slot))
+        return {};
+    slots.push_back(std::move(slot));
+    return slots.back().id;
+}
+
 bool removeFxSlotAt(std::vector<MixerFxSlot>& slots, const EntityId& slotId)
 {
     const auto index = indexOfFxSlot(slots, slotId);
@@ -1547,9 +1559,22 @@ EntityId ProjectDocument::addMixerFxSlot(const EntityId& mixerChannelId, MixerFx
     return appendFxSlot(channel->fxSlots, type);
 }
 
+EntityId ProjectDocument::addMixerFxSlot(const EntityId& mixerChannelId, MixerFxSlot slot)
+{
+    auto* channel = findMixerChannel(mixerChannelId);
+    if (channel == nullptr)
+        return {};
+    return appendFxSlot(channel->fxSlots, std::move(slot));
+}
+
 EntityId ProjectDocument::addMasterFxSlot(MixerFxType type)
 {
     return appendFxSlot(mixerState.master.fxSlots, type);
+}
+
+EntityId ProjectDocument::addMasterFxSlot(MixerFxSlot slot)
+{
+    return appendFxSlot(mixerState.master.fxSlots, std::move(slot));
 }
 
 bool ProjectDocument::removeMixerFxSlot(const EntityId& mixerChannelId, const EntityId& slotId)
@@ -1626,6 +1651,30 @@ bool ProjectDocument::setHardClipThresholdMilli(const EntityId& slotId, int thre
         if (slot == nullptr || slot->type != MixerFxType::HardClip)
             return false;
         slot->thresholdMilli = thresholdMilli;
+        return true;
+    };
+
+    if (apply(mixerState.master.fxSlots))
+        return true;
+    for (auto& channel : mixerState.channels)
+    {
+        if (apply(channel.fxSlots))
+            return true;
+    }
+    return false;
+}
+
+bool ProjectDocument::setMixerFxPluginState(const EntityId& slotId, std::vector<std::uint8_t> pluginState)
+{
+    if (pluginState.size() > maxPluginStateBytes)
+        return false;
+
+    auto apply = [&](std::vector<MixerFxSlot>& slots) -> bool
+    {
+        auto* slot = findFxSlotIn(slots, slotId);
+        if (slot == nullptr || slot->type != MixerFxType::ExternalPlugin)
+            return false;
+        slot->pluginState = std::move(pluginState);
         return true;
     };
 

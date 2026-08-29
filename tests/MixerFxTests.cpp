@@ -228,7 +228,7 @@ TEST_CASE("schema 7 migrates empty fx chains without rewriting disk")
 
     REQUIRE(saveProject(directory.getFullPathName().toStdString(), loaded.document).ok);
     const auto saved = directory.getChildFile("project.json").loadFileAsString();
-    REQUIRE(saved.contains("\"schemaVersion\": 8"));
+    REQUIRE(saved.contains("\"schemaVersion\": 9"));
     REQUIRE(saved.contains("\"fxSlots\""));
     const auto reloaded = loadProject(directory.getFullPathName().toStdString());
     REQUIRE(reloaded.ok);
@@ -337,7 +337,7 @@ TEST_CASE("fx chain identity order and parameters round-trip")
     REQUIRE(document.setMixerFxBypass(insert, clip, true));
 
     const auto json = serializeProjectJson(document);
-    REQUIRE(json.find("\"schemaVersion\": 8") != std::string::npos);
+    REQUIRE(json.find("\"schemaVersion\": 9") != std::string::npos);
     const auto loaded = parseProjectJson(json, {});
     REQUIRE(loaded.ok);
     REQUIRE(loaded.document.mixerChannels().front().fxSlots.size() == 2);
@@ -716,7 +716,7 @@ TEST_CASE("malformed schema 8 fx state is rejected")
                                           "\"bypass\": false, \"parameters\": { \"thresholdMilli\": 0 } }] } } }",
                                     {})
                       .ok);
-    REQUIRE_FALSE(parseProjectJson("{ \"schemaVersion\": 9, \"id\": \"abc\", \"assets\": [], \"tracks\": [] }", {}).ok);
+    REQUIRE_FALSE(parseProjectJson("{ \"schemaVersion\": 10, \"id\": \"abc\", \"assets\": [], \"tracks\": [] }", {}).ok);
 
     std::string nine = "[";
     for (int i = 0; i < 9; ++i)

@@ -627,7 +627,7 @@ TEST_CASE("imported midi save reload stays schema 8 without the source file")
         sequence->setAssetId(fixture.assetId);
     }
     const auto json = serializeProjectJson(fixture.document);
-    REQUIRE(json.find("\"schemaVersion\": 8") != std::string::npos);
+    REQUIRE(json.find("\"schemaVersion\": 9") != std::string::npos);
     REQUIRE(json.find(midi.getFileName().toStdString()) == std::string::npos);
     REQUIRE(json.find(".mid") == std::string::npos);
     midi.deleteFile();

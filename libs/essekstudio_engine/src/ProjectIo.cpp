@@ -937,7 +937,7 @@ bool parsePianoRoll(const juce::DynamicObject& root, core::PianoRollContents& pi
     return true;
 }
 
-bool parseFxSlots(const juce::DynamicObject& object, std::vector<core::MixerFxSlot>& slots, std::string& error)
+bool parseFxSlots(const juce::DynamicObject& object, std::vector<core::MixerFxSlot>& slots, int schemaVersion, std::string& error)
 {
     juce::var array;
     if (!requireArray(object, "fxSlots", array, error))
@@ -973,6 +973,11 @@ bool parseFxSlots(const juce::DynamicObject& object, std::vector<core::MixerFxSl
             error = "unknown mixer fx type";
             return false;
         }
+        if (slot.type == core::MixerFxType::ExternalPlugin && schemaVersion < 9)
+        {
+            error = "unknown mixer fx type";
+            return false;
+        }
 
         auto* parameters = slotObject->getProperty("parameters").getDynamicObject();
         if (parameters == nullptr)
@@ -983,7 +988,8 @@ bool parseFxSlots(const juce::DynamicObject& object, std::vector<core::MixerFxSl
 
         if (slot.type == core::MixerFxType::UtilityGain)
         {
-            if (parameters->hasProperty("thresholdMilli"))
+            if (parameters->hasProperty("thresholdMilli") || parameters->hasProperty("format")
+                || parameters->hasProperty("state"))
             {
                 error = "utilityGain parameters must not include thresholdMilli";
                 return false;
@@ -999,9 +1005,10 @@ bool parseFxSlots(const juce::DynamicObject& object, std::vector<core::MixerFxSl
             }
             slot.gainMilliDb = static_cast<std::int32_t>(gain);
         }
-        else
+        else if (slot.type == core::MixerFxType::HardClip)
         {
-            if (parameters->hasProperty("gainMilliDb"))
+            if (parameters->hasProperty("gainMilliDb") || parameters->hasProperty("format")
+                || parameters->hasProperty("state"))
             {
                 error = "hardClip parameters must not include gainMilliDb";
                 return false;
@@ -1015,6 +1022,63 @@ bool parseFxSlots(const juce::DynamicObject& object, std::vector<core::MixerFxSl
                 return false;
             }
             slot.thresholdMilli = static_cast<int>(threshold);
+        }
+        else
+        {
+            if (parameters->hasProperty("gainMilliDb") || parameters->hasProperty("thresholdMilli"))
+            {
+                error = "externalPlugin parameters must not include built-in fields";
+                return false;
+            }
+            if (!readRequiredString(*parameters, "format", slot.plugin.format, error)
+                || !readRequiredString(*parameters, "name", slot.plugin.name, error)
+                || !readRequiredString(*parameters, "manufacturer", slot.plugin.manufacturer, error)
+                || !readRequiredString(*parameters, "uniqueId", slot.plugin.uniqueId, error)
+                || !readRequiredString(*parameters, "fileOrIdentifier", slot.plugin.fileOrIdentifier, error))
+            {
+                return false;
+            }
+            if (!readOptionalString(*parameters, "identifierString", slot.plugin.identifierString, error)
+                || !readOptionalString(*parameters, "version", slot.plugin.version, error)
+                || !readOptionalString(*parameters, "descriptiveName", slot.plugin.descriptiveName, error))
+            {
+                return false;
+            }
+            if (slot.plugin.format != core::pluginFormatVst3)
+            {
+                error = "unsupported plugin format";
+                return false;
+            }
+            if (!core::isValidMixerFxPluginDescriptor(slot.plugin))
+            {
+                error = "malformed plugin descriptor";
+                return false;
+            }
+
+            std::string stateText;
+            if (!readOptionalString(*parameters, "state", stateText, error))
+                return false;
+            if (!stateText.empty())
+            {
+                if (stateText.size() > core::maxPluginStateBytes * 2u)
+                {
+                    error = "plugin state exceeds 16 MiB limit";
+                    return false;
+                }
+                juce::MemoryOutputStream decoded;
+                if (!juce::Base64::convertFromBase64(decoded, juce::String::fromUTF8(stateText.c_str())))
+                {
+                    error = "invalid plugin state encoding";
+                    return false;
+                }
+                if (decoded.getDataSize() > core::maxPluginStateBytes)
+                {
+                    error = "plugin state exceeds 16 MiB limit";
+                    return false;
+                }
+                const auto* data = static_cast<const std::uint8_t*>(decoded.getData());
+                slot.pluginState.assign(data, data + decoded.getDataSize());
+            }
         }
 
         slot.id.value = std::move(id);
@@ -1061,7 +1125,7 @@ bool parseMixerChannel(const juce::var& value, core::MixerChannel& channel, int 
     channel.name = std::move(name);
     channel.volumeMilliDb = static_cast<std::int32_t>(volume);
     channel.panMilli = static_cast<int>(pan);
-    if (schemaVersion >= 8 && !parseFxSlots(*object, channel.fxSlots, error))
+    if (schemaVersion >= 8 && !parseFxSlots(*object, channel.fxSlots, schemaVersion, error))
         return false;
     return true;
 }
@@ -1101,7 +1165,7 @@ bool parseMixer(const juce::DynamicObject& root, core::MixerContents& mixer, int
         return false;
     }
     mixer.master.volumeMilliDb = static_cast<std::int32_t>(masterVolume);
-    if (schemaVersion >= 8 && !parseFxSlots(*masterObject, mixer.master.fxSlots, error))
+    if (schemaVersion >= 8 && !parseFxSlots(*masterObject, mixer.master.fxSlots, schemaVersion, error))
         return false;
 
     juce::var channels;
@@ -1389,9 +1453,33 @@ std::string serializeProjectJson(const core::ProjectDocument& document, const st
             slotObject->setProperty("bypass", slot.bypass);
             auto* parameters = new juce::DynamicObject();
             if (slot.type == core::MixerFxType::UtilityGain)
+            {
                 parameters->setProperty("gainMilliDb", static_cast<juce::int64>(slot.gainMilliDb));
-            else
+            }
+            else if (slot.type == core::MixerFxType::HardClip)
+            {
                 parameters->setProperty("thresholdMilli", slot.thresholdMilli);
+            }
+            else
+            {
+                parameters->setProperty("format", utf8(slot.plugin.format));
+                parameters->setProperty("name", utf8(slot.plugin.name));
+                parameters->setProperty("manufacturer", utf8(slot.plugin.manufacturer));
+                parameters->setProperty("uniqueId", utf8(slot.plugin.uniqueId));
+                parameters->setProperty("fileOrIdentifier", utf8(slot.plugin.fileOrIdentifier));
+                parameters->setProperty("identifierString", utf8(slot.plugin.identifierString));
+                parameters->setProperty("version", utf8(slot.plugin.version));
+                parameters->setProperty("descriptiveName", utf8(slot.plugin.descriptiveName));
+                if (!slot.pluginState.empty())
+                {
+                    const auto encoded = juce::Base64::toBase64(slot.pluginState.data(), slot.pluginState.size());
+                    parameters->setProperty("state", encoded);
+                }
+                else
+                {
+                    parameters->setProperty("state", "");
+                }
+            }
             slotObject->setProperty("parameters", juce::var(parameters));
             array.add(juce::var(slotObject));
         }

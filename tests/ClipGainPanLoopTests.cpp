@@ -446,14 +446,14 @@ TEST_CASE("schema 1 migrates to unity centre and no loop then saves as schema 7"
     REQUIRE(renderChannel(compiled.snapshot, 0, 1, 0)[0] == Catch::Approx(0.01f).margin(0.0005f));
 
     const auto saved = serializeProjectJson(loaded.document);
-    REQUIRE(saved.find("\"schemaVersion\": 8") != std::string::npos);
+    REQUIRE(saved.find("\"schemaVersion\": 9") != std::string::npos);
     REQUIRE(saved.find("\"gainDb\"") != std::string::npos);
 
     auto directory = juce::File::getSpecialLocation(juce::File::tempDirectory)
                          .getNonexistentChildFile("essek-schema1-migrate", ".essekstudio");
     directory.createDirectory();
     REQUIRE(saveProject(directory.getFullPathName().toStdString(), loaded.document).ok);
-    REQUIRE(directory.getChildFile("project.json").loadFileAsString().contains("\"schemaVersion\": 8"));
+    REQUIRE(directory.getChildFile("project.json").loadFileAsString().contains("\"schemaVersion\": 9"));
     directory.deleteRecursively();
     file.deleteFile();
 }
@@ -523,7 +523,7 @@ TEST_CASE("schema 2 gain pan and loop round-trip and invalid values fail transac
     REQUIRE_FALSE(parseProjectJson(
         "{ \"schemaVersion\": 2, \"id\": \"abc\", \"assets\": [], \"tracks\": [] }", {}).ok);
     REQUIRE_FALSE(parseProjectJson(
-        "{ \"schemaVersion\": 9, \"id\": \"abc\", \"assets\": [], \"tracks\": [] }", {}).ok);
+        "{ \"schemaVersion\": 10, \"id\": \"abc\", \"assets\": [], \"tracks\": [] }", {}).ok);
 
     directory.deleteRecursively();
     file.deleteFile();

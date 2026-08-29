@@ -275,7 +275,7 @@ TEST_CASE("schema 6 migrates mixer routing without rewriting disk")
 
     REQUIRE(saveProject(directory.getFullPathName().toStdString(), loaded.document).ok);
     const auto saved = directory.getChildFile("project.json").loadFileAsString();
-    REQUIRE(saved.contains("\"schemaVersion\": 8"));
+    REQUIRE(saved.contains("\"schemaVersion\": 9"));
     REQUIRE(saved.contains("\"mixer\""));
     REQUIRE(saved.contains("\"mixerChannelId\""));
     const auto reloaded = loadProject(directory.getFullPathName().toStdString());
@@ -638,5 +638,5 @@ TEST_CASE("malformed schema 7 mixer state is rejected")
                                           "\"mute\": false, \"solo\": false }] } }",
                                     {})
                       .ok);
-    REQUIRE_FALSE(parseProjectJson("{ \"schemaVersion\": 9, \"id\": \"abc\", \"assets\": [], \"tracks\": [] }", {}).ok);
+    REQUIRE_FALSE(parseProjectJson("{ \"schemaVersion\": 10, \"id\": \"abc\", \"assets\": [], \"tracks\": [] }", {}).ok);
 }

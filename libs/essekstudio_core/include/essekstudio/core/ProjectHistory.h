@@ -31,6 +31,7 @@ public:
     bool redo(ProjectDocument& document);
     void clear();
     void markSaved();
+    void markUnsaved();
 
     [[nodiscard]] bool canUndo() const noexcept { return !undoStack.empty(); }
     [[nodiscard]] bool canRedo() const noexcept { return !redoStack.empty(); }

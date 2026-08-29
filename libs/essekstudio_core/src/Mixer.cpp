@@ -27,7 +27,9 @@ bool isValidMixerName(std::string_view name) noexcept
 
 bool isValidMixerFxType(MixerFxType type) noexcept
 {
-    return type == MixerFxType::UtilityGain || type == MixerFxType::HardClip;
+    return type == MixerFxType::UtilityGain
+        || type == MixerFxType::HardClip
+        || type == MixerFxType::ExternalPlugin;
 }
 
 bool isValidUtilityGainMilliDb(std::int32_t milliDb) noexcept
@@ -40,13 +42,34 @@ bool isValidHardClipThresholdMilli(int thresholdMilli) noexcept
     return thresholdMilli >= minHardClipThresholdMilli && thresholdMilli <= maxHardClipThresholdMilli;
 }
 
+bool isValidMixerFxPluginDescriptor(const MixerFxPluginDescriptor& descriptor) noexcept
+{
+    return descriptor.format == pluginFormatVst3
+        && !descriptor.name.empty()
+        && !descriptor.uniqueId.empty()
+        && !descriptor.fileOrIdentifier.empty();
+}
+
+bool pluginDescriptorsMatch(const MixerFxPluginDescriptor& left, const MixerFxPluginDescriptor& right) noexcept
+{
+    if (left.format != right.format || left.uniqueId != right.uniqueId)
+        return false;
+    if (!left.identifierString.empty() && !right.identifierString.empty())
+        return left.identifierString == right.identifierString;
+    return left.fileOrIdentifier == right.fileOrIdentifier;
+}
+
 bool isValidMixerFxSlot(const MixerFxSlot& slot) noexcept
 {
     if (slot.id.empty() || !isValidMixerFxType(slot.type))
         return false;
+    if (slot.pluginState.size() > maxPluginStateBytes)
+        return false;
     if (slot.type == MixerFxType::UtilityGain)
         return isValidUtilityGainMilliDb(slot.gainMilliDb);
-    return isValidHardClipThresholdMilli(slot.thresholdMilli);
+    if (slot.type == MixerFxType::HardClip)
+        return isValidHardClipThresholdMilli(slot.thresholdMilli);
+    return isValidMixerFxPluginDescriptor(slot.plugin);
 }
 
 MixerFxSlot makeDefaultMixerFxSlot(MixerFxType type)
@@ -60,6 +83,14 @@ MixerFxSlot makeDefaultMixerFxSlot(MixerFxType type)
     return slot;
 }
 
+MixerFxSlot makeExternalPluginFxSlot(MixerFxPluginDescriptor descriptor, std::vector<std::uint8_t> pluginState)
+{
+    MixerFxSlot slot = makeDefaultMixerFxSlot(MixerFxType::ExternalPlugin);
+    slot.plugin = std::move(descriptor);
+    slot.pluginState = std::move(pluginState);
+    return slot;
+}
+
 const char* mixerFxTypeName(MixerFxType type) noexcept
 {
     switch (type)
@@ -68,6 +99,8 @@ const char* mixerFxTypeName(MixerFxType type) noexcept
             return "utilityGain";
         case MixerFxType::HardClip:
             return "hardClip";
+        case MixerFxType::ExternalPlugin:
+            return "externalPlugin";
     }
     return "";
 }
@@ -82,6 +115,11 @@ bool mixerFxTypeFromName(std::string_view name, MixerFxType& type) noexcept
     if (name == "hardClip")
     {
         type = MixerFxType::HardClip;
+        return true;
+    }
+    if (name == "externalPlugin")
+    {
+        type = MixerFxType::ExternalPlugin;
         return true;
     }
     return false;

@@ -541,13 +541,13 @@ TEST_CASE("shortcut router mappings and text focus")
             == MusicalDeleteAction::None);
 }
 
-TEST_CASE("history is not serialized and schema stays 8")
+TEST_CASE("history is not serialized and schema stays 9")
 {
     ProjectDocument document;
     ProjectHistory history;
     REQUIRE(history.perform(document, "Change Tempo", [&] { return document.setBpm(111.0); }));
     const auto json = serializeProjectJson(document);
-    REQUIRE(json.find("\"schemaVersion\": 8") != std::string::npos);
+    REQUIRE(json.find("\"schemaVersion\": 9") != std::string::npos);
     REQUIRE(json.find("\"undo\"") == std::string::npos);
     REQUIRE(json.find("\"history\"") == std::string::npos);
     REQUIRE(json.find("\"browser\"") == std::string::npos);
