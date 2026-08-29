@@ -22,6 +22,9 @@ target_sources(essekstudio_app
         PianoRollComponent.h
         MixerComponent.cpp
         MixerComponent.h
+        BrowserComponent.cpp
+        BrowserComponent.h
+        SampleDrag.h
 )
 
 target_compile_definitions(essekstudio_app
