@@ -1,4 +1,5 @@
 #include <essekstudio/engine/ProjectIo.h>
+#include <essekstudio/core/Mixer.h>
 
 #include <juce_core/juce_core.h>
 
@@ -454,6 +455,14 @@ bool parseClip(const juce::var& value, core::AudioClip& clip, int schemaVersion,
         return false;
     }
 
+    if (schemaVersion >= 7)
+    {
+        std::string mixerId;
+        if (!readRequiredString(*object, "mixerChannelId", mixerId, error))
+            return false;
+        clip.mixerChannelId.value = std::move(mixerId);
+    }
+
     return true;
 }
 
@@ -524,7 +533,7 @@ bool parseStep(const juce::var& value, core::PatternStep& step, std::string& err
     return true;
 }
 
-bool parsePatternChannel(const juce::var& value, core::PatternChannel& channel, std::string& error)
+bool parsePatternChannel(const juce::var& value, core::PatternChannel& channel, int schemaVersion, std::string& error)
 {
     auto* object = value.getDynamicObject();
     if (object == nullptr)
@@ -542,6 +551,14 @@ bool parsePatternChannel(const juce::var& value, core::PatternChannel& channel, 
     }
     channel.id.value = std::move(id);
     channel.assetId.value = std::move(assetId);
+
+    if (schemaVersion >= 7)
+    {
+        std::string mixerId;
+        if (!readRequiredString(*object, "mixerChannelId", mixerId, error))
+            return false;
+        channel.mixerChannelId.value = std::move(mixerId);
+    }
 
     juce::var steps;
     if (!requireArray(*object, "steps", steps, error))
@@ -564,7 +581,7 @@ bool parsePatternChannel(const juce::var& value, core::PatternChannel& channel, 
     return true;
 }
 
-bool parsePattern(const juce::var& value, core::Pattern& pattern, std::string& error)
+bool parsePattern(const juce::var& value, core::Pattern& pattern, int schemaVersion, std::string& error)
 {
     auto* object = value.getDynamicObject();
     if (object == nullptr)
@@ -597,7 +614,7 @@ bool parsePattern(const juce::var& value, core::Pattern& pattern, std::string& e
     for (int i = 0; i < channels.size(); ++i)
     {
         core::PatternChannel channel;
-        if (!parsePatternChannel(channels[i], channel, error))
+        if (!parsePatternChannel(channels[i], channel, schemaVersion, error))
             return false;
         parsedChannels.push_back(std::move(channel));
     }
@@ -607,7 +624,7 @@ bool parsePattern(const juce::var& value, core::Pattern& pattern, std::string& e
     return pattern.adoptPersisted(std::move(patternId), std::move(name), stepCount, std::move(parsedChannels), error);
 }
 
-bool parseSequencer(const juce::DynamicObject& root, core::SequencerContents& sequencer, std::string& error)
+bool parseSequencer(const juce::DynamicObject& root, core::SequencerContents& sequencer, int schemaVersion, std::string& error)
 {
     if (!root.hasProperty("sequencer"))
     {
@@ -648,7 +665,7 @@ bool parseSequencer(const juce::DynamicObject& root, core::SequencerContents& se
     for (int i = 0; i < patterns.size(); ++i)
     {
         core::Pattern pattern;
-        if (!parsePattern(patterns[i], pattern, error))
+        if (!parsePattern(patterns[i], pattern, schemaVersion, error))
             return false;
         sequencer.patterns.push_back(std::move(pattern));
     }
@@ -811,7 +828,7 @@ bool parsePianoRollNote(const juce::var& value, core::PianoRollNote& note, std::
     return true;
 }
 
-bool parsePianoRollSequence(const juce::var& value, core::PianoRollSequence& sequence, std::string& error)
+bool parsePianoRollSequence(const juce::var& value, core::PianoRollSequence& sequence, int schemaVersion, std::string& error)
 {
     auto* object = value.getDynamicObject();
     if (object == nullptr)
@@ -838,6 +855,13 @@ bool parsePianoRollSequence(const juce::var& value, core::PianoRollSequence& seq
         return false;
     }
 
+    std::string mixerId;
+    if (schemaVersion >= 7)
+    {
+        if (!readRequiredString(*object, "mixerChannelId", mixerId, error))
+            return false;
+    }
+
     juce::var notes;
     if (!requireArray(*object, "notes", notes, error))
         return false;
@@ -861,15 +885,18 @@ bool parsePianoRollSequence(const juce::var& value, core::PianoRollSequence& seq
     sequenceId.value = std::move(id);
     core::EntityId sourceId;
     sourceId.value = std::move(assetId);
+    core::EntityId mixerChannelId;
+    mixerChannelId.value = std::move(mixerId);
     return sequence.adoptPersisted(std::move(sequenceId),
                                    std::move(name),
                                    std::move(sourceId),
+                                   std::move(mixerChannelId),
                                    static_cast<int>(rootPitch),
                                    std::move(parsedNotes),
                                    error);
 }
 
-bool parsePianoRoll(const juce::DynamicObject& root, core::PianoRollContents& pianoRoll, std::string& error)
+bool parsePianoRoll(const juce::DynamicObject& root, core::PianoRollContents& pianoRoll, int schemaVersion, std::string& error)
 {
     if (!root.hasProperty("pianoRoll"))
     {
@@ -903,9 +930,107 @@ bool parsePianoRoll(const juce::DynamicObject& root, core::PianoRollContents& pi
     for (int i = 0; i < sequences.size(); ++i)
     {
         core::PianoRollSequence sequence;
-        if (!parsePianoRollSequence(sequences[i], sequence, error))
+        if (!parsePianoRollSequence(sequences[i], sequence, schemaVersion, error))
             return false;
         pianoRoll.sequences.push_back(std::move(sequence));
+    }
+    return true;
+}
+
+bool parseMixerChannel(const juce::var& value, core::MixerChannel& channel, std::string& error)
+{
+    auto* object = value.getDynamicObject();
+    if (object == nullptr)
+    {
+        error = "mixer channel must be an object";
+        return false;
+    }
+
+    std::string id;
+    std::string name;
+    std::int64_t volume = 0;
+    std::int64_t pan = 0;
+    if (!readRequiredString(*object, "id", id, error)
+        || !readRequiredString(*object, "name", name, error)
+        || !readRequiredInt64(object->getProperty("volumeMilliDb"), "volumeMilliDb", volume, error)
+        || !readRequiredInt64(object->getProperty("pan"), "pan", pan, error)
+        || !readRequiredBool(object->getProperty("mute"), "mute", channel.mute, error)
+        || !readRequiredBool(object->getProperty("solo"), "solo", channel.solo, error))
+    {
+        return false;
+    }
+
+    if (volume < std::numeric_limits<std::int32_t>::min() || volume > std::numeric_limits<std::int32_t>::max())
+    {
+        error = "volumeMilliDb is out of range";
+        return false;
+    }
+    if (pan < std::numeric_limits<int>::min() || pan > std::numeric_limits<int>::max())
+    {
+        error = "pan is out of range";
+        return false;
+    }
+
+    channel.id.value = std::move(id);
+    channel.name = std::move(name);
+    channel.volumeMilliDb = static_cast<std::int32_t>(volume);
+    channel.panMilli = static_cast<int>(pan);
+    return true;
+}
+
+bool parseMixer(const juce::DynamicObject& root, core::MixerContents& mixer, std::string& error)
+{
+    if (!root.hasProperty("mixer"))
+    {
+        error = "missing mixer";
+        return false;
+    }
+
+    auto* object = root.getProperty("mixer").getDynamicObject();
+    if (object == nullptr)
+    {
+        error = "mixer must be an object";
+        return false;
+    }
+
+    auto* masterObject = object->getProperty("master").getDynamicObject();
+    if (masterObject == nullptr)
+    {
+        error = "mixer master must be an object";
+        return false;
+    }
+
+    std::int64_t masterVolume = 0;
+    if (!readRequiredInt64(masterObject->getProperty("volumeMilliDb"), "volumeMilliDb", masterVolume, error)
+        || !readRequiredBool(masterObject->getProperty("mute"), "mute", mixer.master.mute, error))
+    {
+        return false;
+    }
+    if (masterVolume < std::numeric_limits<std::int32_t>::min()
+        || masterVolume > std::numeric_limits<std::int32_t>::max())
+    {
+        error = "volumeMilliDb is out of range";
+        return false;
+    }
+    mixer.master.volumeMilliDb = static_cast<std::int32_t>(masterVolume);
+
+    juce::var channels;
+    if (!requireArray(*object, "channels", channels, error))
+        return false;
+    if (channels.size() > core::maxMixerChannels)
+    {
+        error = "too many mixer channels";
+        return false;
+    }
+
+    mixer.channels.clear();
+    mixer.channels.reserve(static_cast<std::size_t>(channels.size()));
+    for (int i = 0; i < channels.size(); ++i)
+    {
+        core::MixerChannel channel;
+        if (!parseMixerChannel(channels[i], channel, error))
+            return false;
+        mixer.channels.push_back(std::move(channel));
     }
     return true;
 }
@@ -1053,6 +1178,10 @@ std::string serializeProjectJson(const core::ProjectDocument& document, const st
             clipObject->setProperty("pan", clip.pan);
             clipObject->setProperty("loopEnabled", clip.loopEnabled);
             clipObject->setProperty("loopLengthTicks", juce::String(clip.loopLengthTicks));
+            const auto mixerId = clip.mixerChannelId.empty()
+                                     ? document.defaultMixerChannelId()
+                                     : clip.mixerChannelId;
+            clipObject->setProperty("mixerChannelId", utf8(mixerId.value));
             clips.add(juce::var(clipObject));
         }
         object->setProperty("clips", clips);
@@ -1079,6 +1208,10 @@ std::string serializeProjectJson(const core::ProjectDocument& document, const st
             auto* channelObject = new juce::DynamicObject();
             channelObject->setProperty("id", utf8(channel.id.value));
             channelObject->setProperty("assetId", utf8(channel.assetId.value));
+            const auto mixerId = channel.mixerChannelId.empty()
+                                     ? document.defaultMixerChannelId()
+                                     : channel.mixerChannelId;
+            channelObject->setProperty("mixerChannelId", utf8(mixerId.value));
 
             juce::Array<juce::var> steps;
             for (const auto& step : channel.steps)
@@ -1132,6 +1265,10 @@ std::string serializeProjectJson(const core::ProjectDocument& document, const st
         sequenceObject->setProperty("id", utf8(sequence.id().value));
         sequenceObject->setProperty("name", utf8(sequence.name()));
         sequenceObject->setProperty("assetId", utf8(sequence.assetId().value));
+        const auto mixerId = sequence.mixerChannelId().empty()
+                                 ? document.defaultMixerChannelId()
+                                 : sequence.mixerChannelId();
+        sequenceObject->setProperty("mixerChannelId", utf8(mixerId.value));
         sequenceObject->setProperty("rootPitch", sequence.rootPitch());
 
         juce::Array<juce::var> notes;
@@ -1150,6 +1287,26 @@ std::string serializeProjectJson(const core::ProjectDocument& document, const st
     }
     pianoRoll->setProperty("sequences", sequences);
     root->setProperty("pianoRoll", juce::var(pianoRoll));
+
+    auto* mixer = new juce::DynamicObject();
+    auto* master = new juce::DynamicObject();
+    master->setProperty("volumeMilliDb", static_cast<juce::int64>(document.mixerMaster().volumeMilliDb));
+    master->setProperty("mute", document.mixerMaster().mute);
+    mixer->setProperty("master", juce::var(master));
+    juce::Array<juce::var> mixerChannels;
+    for (const auto& channel : document.mixerChannels())
+    {
+        auto* channelObject = new juce::DynamicObject();
+        channelObject->setProperty("id", utf8(channel.id.value));
+        channelObject->setProperty("name", utf8(channel.name));
+        channelObject->setProperty("volumeMilliDb", static_cast<juce::int64>(channel.volumeMilliDb));
+        channelObject->setProperty("pan", channel.panMilli);
+        channelObject->setProperty("mute", channel.mute);
+        channelObject->setProperty("solo", channel.solo);
+        mixerChannels.add(juce::var(channelObject));
+    }
+    mixer->setProperty("channels", mixerChannels);
+    root->setProperty("mixer", juce::var(mixer));
 
     return toUtf8(juce::JSON::toString(juce::var(root), false));
 }
@@ -1211,7 +1368,7 @@ ProjectIoResult parseProjectJson(const std::string& jsonText, const std::string&
 
     if (schemaVersion < 3)
         contents.sequencer = core::makeDefaultSequencerContents();
-    else if (!parseSequencer(*root, contents.sequencer, result.error))
+    else if (!parseSequencer(*root, contents.sequencer, schemaVersion, result.error))
         return result;
 
     if (schemaVersion < 4)
@@ -1219,13 +1376,29 @@ ProjectIoResult parseProjectJson(const std::string& jsonText, const std::string&
     else if (!parsePlaylist(*root, contents.playlist, result.error))
         return result;
 
-    if (schemaVersion < 5)
-        contents.pianoRoll = core::makeDefaultPianoRollContents();
-    else if (!parsePianoRoll(*root, contents.pianoRoll, result.error))
-        return result;
+    if (schemaVersion < 7)
+    {
+        contents.mixer = core::makeDefaultMixerContents();
+        const auto defaultMixer = contents.mixer.channels.front().id;
+        if (schemaVersion < 5)
+            contents.pianoRoll = core::makeDefaultPianoRollContents(defaultMixer);
+        else if (!parsePianoRoll(*root, contents.pianoRoll, schemaVersion, result.error))
+            return result;
 
-    if (schemaVersion >= 6 && !parsePianoRollClips(*root, contents.playlist, result.error))
-        return result;
+        if (schemaVersion >= 6 && !parsePianoRollClips(*root, contents.playlist, result.error))
+            return result;
+
+        core::routeLegacySourcesToMixer(contents, defaultMixer);
+    }
+    else
+    {
+        if (!parsePianoRoll(*root, contents.pianoRoll, schemaVersion, result.error))
+            return result;
+        if (!parsePianoRollClips(*root, contents.playlist, result.error))
+            return result;
+        if (!parseMixer(*root, contents.mixer, result.error))
+            return result;
+    }
 
     if (!result.document.replaceValidated(std::move(contents), result.error))
         return result;

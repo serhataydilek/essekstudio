@@ -149,7 +149,7 @@ std::string schema2Minimal(const std::string& id, const std::string& trackId)
 
 } // namespace
 
-TEST_CASE("new project has schema 6 default sequencer playlist and piano roll")
+TEST_CASE("new project has schema 7 default sequencer playlist piano roll and mixer")
 {
     ProjectDocument document;
     REQUIRE(document.patterns().size() == 1);
@@ -165,11 +165,12 @@ TEST_CASE("new project has schema 6 default sequencer playlist and piano roll")
     REQUIRE(document.pianoRollSequences().front().notes().empty());
     REQUIRE(document.selectedPianoRollSequenceId() == document.pianoRollSequences().front().id());
     const auto json = serializeProjectJson(document);
-    REQUIRE(json.find("\"schemaVersion\": 6") != std::string::npos);
+    REQUIRE(json.find("\"schemaVersion\": 7") != std::string::npos);
     REQUIRE(json.find("\"sequencer\"") != std::string::npos);
     REQUIRE(json.find("\"playlist\"") != std::string::npos);
     REQUIRE(json.find("\"pianoRoll\"") != std::string::npos);
     REQUIRE(json.find("\"pianoRollClips\"") != std::string::npos);
+    REQUIRE(json.find("\"mixer\"") != std::string::npos);
     REQUIRE(document.patternClips().empty());
     REQUIRE(document.pianoRollClips().empty());
 }
@@ -260,7 +261,7 @@ TEST_CASE("schema 2 loads default sequencer without rewriting the file")
 
     REQUIRE(saveProject(directory.getFullPathName().toStdString(), loaded.document).ok);
     const auto saved = directory.getChildFile("project.json").loadFileAsString();
-    REQUIRE(saved.contains("\"schemaVersion\": 6"));
+    REQUIRE(saved.contains("\"schemaVersion\": 7"));
     REQUIRE(saved.contains("\"sequencer\""));
     REQUIRE(saved.contains("\"playlist\""));
     REQUIRE(saved.contains("\"pianoRoll\""));
