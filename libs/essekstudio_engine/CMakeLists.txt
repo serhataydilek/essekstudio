@@ -15,6 +15,7 @@ add_library(essekstudio_engine STATIC
     src/AudioEngine.cpp
     src/OfflineRenderer.cpp
     src/SampleWorkflow.cpp
+    src/MidiImport.cpp
 )
 
 target_include_directories(essekstudio_engine
@@ -36,6 +37,7 @@ target_link_libraries(essekstudio_engine
         essekstudio_core
         juce::juce_audio_devices
         juce::juce_audio_formats
+        juce::juce_audio_basics
         juce::juce_recommended_config_flags
 )
 

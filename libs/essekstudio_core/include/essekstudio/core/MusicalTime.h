@@ -36,6 +36,14 @@ inline constexpr std::int64_t musicalTickSampleNumerator = 60000;
 // song step n -> n * 240. Fails on negative or overflow/bound violation.
 [[nodiscard]] bool tickForSongStep(std::int64_t songStep, MusicalTick& out) noexcept;
 
+// MIDI file tick -> internal 960-PPQ MusicalTick.
+// internal = round_half_up(fileTick * 960 / filePpq)
+// Each absolute file tick converts independently. Fails on invalid PPQ, negative
+// ticks, or overflow. Does not clamp to maxMusicalTick; callers validate spans.
+[[nodiscard]] bool convertMidiTickToInternal(MusicalTick fileTick,
+                                             std::int64_t filePpq,
+                                             MusicalTick& out) noexcept;
+
 // Absolute 960-PPQ tick to engine sample. Pattern Swing is not applied.
 // sample = round_half_up(tick * sampleRate * 60000 / (960 * milliBpm))
 // Returns 0 on invalid/overflow inputs. Never a running sum of rounded durations.

@@ -54,6 +54,24 @@ bool tickForSongStep(std::int64_t songStep, MusicalTick& out) noexcept
     return true;
 }
 
+bool convertMidiTickToInternal(MusicalTick fileTick, std::int64_t filePpq, MusicalTick& out) noexcept
+{
+    out = 0;
+    if (fileTick < 0 || filePpq <= 0)
+        return false;
+    if (fileTick == 0)
+        return true;
+
+    MusicalTick scaled = 0;
+    if (!multiplyChecked(fileTick, ticksPerQuarter, scaled))
+        return false;
+    const auto half = filePpq / 2;
+    if (scaled > std::numeric_limits<MusicalTick>::max() - half)
+        return false;
+    out = (scaled + half) / filePpq;
+    return true;
+}
+
 std::int64_t sampleForMusicalTick(MusicalTick tick, std::int64_t sampleRate, std::int64_t milliBpm) noexcept
 {
     if (tick < 0 || sampleRate <= 0 || !isValidMilliBpm(milliBpm))
