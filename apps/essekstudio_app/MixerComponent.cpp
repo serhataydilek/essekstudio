@@ -8,20 +8,25 @@ namespace {
 constexpr int insertStripWidth = 76;
 constexpr int masterStripWidth = 92;
 constexpr int stripGap = 2;
+constexpr int fxRackHeight = 168;
+constexpr int fxRowHeight = 26;
 
 const auto mixerBackground = juce::Colour(0xff101214);
 const auto insertFace = juce::Colour(0xff1a1d22);
 const auto masterFace = juce::Colour(0xff1c2118);
 const auto stripBorder = juce::Colour(0xff2c3138);
 const auto masterBorder = juce::Colour(0xffc4a35a);
+const auto selectedBorder = juce::Colour(0xff5aa070);
 const auto muteOn = juce::Colour(0xff8a3a3a);
 const auto soloOn = juce::Colour(0xffc4a35a);
 const auto faderTrack = juce::Colour(0xff3d9a6a);
+const auto rackFace = juce::Colour(0xff14171b);
+const auto bypassedSlot = juce::Colour(0xff2a2d31);
 
-[[nodiscard]] std::int32_t sliderDbToMilli(double db) noexcept
+[[nodiscard]] std::int32_t sliderDbToMilli(double db, std::int32_t minMilli, std::int32_t maxMilli) noexcept
 {
     const auto milli = static_cast<std::int32_t>(std::lround(db * 1000.0));
-    return juce::jlimit(core::minMixerMilliDb, core::maxMixerMilliDb, milli);
+    return juce::jlimit(minMilli, maxMilli, milli);
 }
 
 } // namespace
@@ -30,13 +35,16 @@ MixerComponent::ChannelStrip::ChannelStrip(core::ProjectDocument& projectDocumen
                                           core::EntityId id,
                                           bool master,
                                           std::function<void()> edited,
-                                          std::function<void()> deleted)
+                                          std::function<void()> deleted,
+                                          std::function<void()> selectedCallback)
     : document(projectDocument),
       channelId(std::move(id)),
       isMaster(master),
       onEdited(std::move(edited)),
-      onDeleted(std::move(deleted))
+      onDeleted(std::move(deleted)),
+      onSelected(std::move(selectedCallback))
 {
+    addMouseListener(this, true);
     nameEditor.setFont(juce::FontOptions(11.0f));
     nameEditor.setJustification(juce::Justification::centred);
     nameEditor.setInputRestrictions(core::mixerNameMaxBytes);
@@ -66,6 +74,7 @@ MixerComponent::ChannelStrip::ChannelStrip(core::ProjectDocument& projectDocumen
         addAndMakeVisible(deleteButton);
         deleteButton.onClick = [this]
         {
+            notifySelected();
             if (onDeleted)
                 onDeleted();
         };
@@ -118,8 +127,25 @@ void MixerComponent::ChannelStrip::resized()
 void MixerComponent::ChannelStrip::paint(juce::Graphics& graphics)
 {
     graphics.fillAll(isMaster ? masterFace : insertFace);
-    graphics.setColour(isMaster ? masterBorder : stripBorder);
-    graphics.drawRect(getLocalBounds(), isMaster ? 2 : 1);
+    graphics.setColour(selected ? selectedBorder : (isMaster ? masterBorder : stripBorder));
+    graphics.drawRect(getLocalBounds(), selected || isMaster ? 2 : 1);
+}
+
+void MixerComponent::ChannelStrip::mouseDown(const juce::MouseEvent&)
+{
+    notifySelected();
+}
+
+void MixerComponent::ChannelStrip::setSelected(bool isSelected)
+{
+    selected = isSelected;
+    repaint();
+}
+
+void MixerComponent::ChannelStrip::notifySelected()
+{
+    if (onSelected)
+        onSelected();
 }
 
 void MixerComponent::ChannelStrip::refresh()
@@ -152,6 +178,7 @@ void MixerComponent::ChannelStrip::applyName()
 {
     if (syncing || isMaster)
         return;
+    notifySelected();
     if (!document.renameMixerChannel(channelId, nameEditor.getText().toStdString()))
         refresh();
     else if (onEdited)
@@ -162,7 +189,8 @@ void MixerComponent::ChannelStrip::applyVolume()
 {
     if (syncing)
         return;
-    const auto milli = sliderDbToMilli(fader.getValue());
+    notifySelected();
+    const auto milli = sliderDbToMilli(fader.getValue(), core::minMixerMilliDb, core::maxMixerMilliDb);
     const bool ok = isMaster ? document.setMasterVolume(milli) : document.setMixerVolume(channelId, milli);
     if (!ok)
         refresh();
@@ -174,6 +202,7 @@ void MixerComponent::ChannelStrip::applyPan()
 {
     if (syncing || isMaster)
         return;
+    notifySelected();
     if (!document.setMixerPan(channelId, static_cast<int>(std::lround(panSlider.getValue()))))
         refresh();
     else if (onEdited)
@@ -184,6 +213,7 @@ void MixerComponent::ChannelStrip::applyMute()
 {
     if (syncing)
         return;
+    notifySelected();
     const bool mute = muteButton.getToggleState();
     const bool ok = isMaster ? document.setMasterMute(mute) : document.setMixerMute(channelId, mute);
     if (!ok)
@@ -196,9 +226,165 @@ void MixerComponent::ChannelStrip::applySolo()
 {
     if (syncing || isMaster)
         return;
+    notifySelected();
     if (!document.setMixerSolo(channelId, soloButton.getToggleState()))
         refresh();
     else if (onEdited)
+        onEdited();
+}
+
+MixerComponent::FxSlotRow::FxSlotRow(core::ProjectDocument& projectDocument,
+                                     core::EntityId ownerId,
+                                     bool master,
+                                     core::EntityId id,
+                                     int slotOrder,
+                                     int length,
+                                     std::function<void()> edited)
+    : document(projectDocument),
+      channelId(std::move(ownerId)),
+      slotId(std::move(id)),
+      isMaster(master),
+      order(slotOrder),
+      chainLength(length),
+      onEdited(std::move(edited))
+{
+    orderLabel.setFont(juce::FontOptions(11.0f));
+    orderLabel.setJustificationType(juce::Justification::centred);
+    addAndMakeVisible(orderLabel);
+
+    typeLabel.setFont(juce::FontOptions(11.0f));
+    typeLabel.setColour(juce::Label::textColourId, juce::Colours::white);
+    addAndMakeVisible(typeLabel);
+
+    bypassButton.setClickingTogglesState(true);
+    bypassButton.onClick = [this] { applyBypass(); };
+    addAndMakeVisible(bypassButton);
+
+    parameter.setSliderStyle(juce::Slider::LinearHorizontal);
+    parameter.setTextBoxStyle(juce::Slider::TextBoxRight, false, 56, 16);
+    parameter.onValueChange = [this] { applyParameter(); };
+    addAndMakeVisible(parameter);
+
+    upButton.onClick = [this] { move(order - 1); };
+    downButton.onClick = [this] { move(order + 1); };
+    removeButton.onClick = [this] { removeSlot(); };
+    addAndMakeVisible(upButton);
+    addAndMakeVisible(downButton);
+    addAndMakeVisible(removeButton);
+    refresh();
+}
+
+void MixerComponent::FxSlotRow::resized()
+{
+    auto bounds = getLocalBounds().reduced(2, 2);
+    orderLabel.setBounds(bounds.removeFromLeft(18));
+    typeLabel.setBounds(bounds.removeFromLeft(78));
+    bypassButton.setBounds(bounds.removeFromLeft(28));
+    removeButton.setBounds(bounds.removeFromRight(22));
+    downButton.setBounds(bounds.removeFromRight(22));
+    upButton.setBounds(bounds.removeFromRight(22));
+    parameter.setBounds(bounds.reduced(4, 0));
+}
+
+void MixerComponent::FxSlotRow::paint(juce::Graphics& graphics)
+{
+    const auto* slot = document.findMixerFxSlot(slotId);
+    graphics.fillAll(slot != nullptr && slot->bypass ? bypassedSlot : juce::Colour(0xff1a1d22));
+    graphics.setColour(juce::Colour(0xff2c3138));
+    graphics.drawRect(getLocalBounds());
+}
+
+void MixerComponent::FxSlotRow::refresh()
+{
+    const auto* slot = document.findMixerFxSlot(slotId);
+    if (slot == nullptr)
+        return;
+    syncing = true;
+    orderLabel.setText(juce::String(order + 1), juce::dontSendNotification);
+    typeLabel.setText(slot->type == core::MixerFxType::UtilityGain ? "Utility Gain" : "Hard Clip",
+                       juce::dontSendNotification);
+    bypassButton.setToggleState(slot->bypass, juce::dontSendNotification);
+    bypassButton.setColour(juce::ToggleButton::tickColourId,
+                            slot->bypass ? juce::Colour(0xff8a8a4a) : juce::Colours::grey);
+    typeLabel.setColour(juce::Label::textColourId,
+                         slot->bypass ? juce::Colour(0xff888888) : juce::Colours::white);
+    if (slot->type == core::MixerFxType::UtilityGain)
+    {
+        parameter.setRange(core::minUtilityGainMilliDb / 1000.0, core::maxUtilityGainMilliDb / 1000.0, 0.1);
+        parameter.setValue(slot->gainMilliDb / 1000.0, juce::dontSendNotification);
+        parameter.textFromValueFunction = [](double value)
+        {
+            return juce::String(value, 1) + " dB";
+        };
+    }
+    else
+    {
+        parameter.setRange(core::minHardClipThresholdMilli / 1000.0,
+                            core::maxHardClipThresholdMilli / 1000.0,
+                            0.001);
+        parameter.setValue(slot->thresholdMilli / 1000.0, juce::dontSendNotification);
+        parameter.textFromValueFunction = [](double value)
+        {
+            return juce::String(value, 3);
+        };
+    }
+    upButton.setEnabled(order > 0);
+    downButton.setEnabled(order + 1 < chainLength);
+    syncing = false;
+}
+
+void MixerComponent::FxSlotRow::applyBypass()
+{
+    if (syncing)
+        return;
+    const bool ok = isMaster ? document.setMasterFxBypass(slotId, bypassButton.getToggleState())
+                             : document.setMixerFxBypass(channelId, slotId, bypassButton.getToggleState());
+    if (!ok)
+        refresh();
+    else if (onEdited)
+        onEdited();
+}
+
+void MixerComponent::FxSlotRow::applyParameter()
+{
+    if (syncing)
+        return;
+    const auto* slot = document.findMixerFxSlot(slotId);
+    if (slot == nullptr)
+        return;
+    bool ok = false;
+    if (slot->type == core::MixerFxType::UtilityGain)
+    {
+        ok = document.setUtilityGainMilliDb(
+            slotId,
+            sliderDbToMilli(parameter.getValue(), core::minUtilityGainMilliDb, core::maxUtilityGainMilliDb));
+    }
+    else
+    {
+        const auto milli = juce::jlimit(core::minHardClipThresholdMilli,
+                                          core::maxHardClipThresholdMilli,
+                                          static_cast<int>(std::lround(parameter.getValue() * 1000.0)));
+        ok = document.setHardClipThresholdMilli(slotId, milli);
+    }
+    if (!ok)
+        refresh();
+    else if (onEdited)
+        onEdited();
+}
+
+void MixerComponent::FxSlotRow::move(int newIndex)
+{
+    const bool ok = isMaster ? document.moveMasterFxSlot(slotId, newIndex)
+                             : document.moveMixerFxSlot(channelId, slotId, newIndex);
+    if (ok && onEdited)
+        onEdited();
+}
+
+void MixerComponent::FxSlotRow::removeSlot()
+{
+    const bool ok = isMaster ? document.removeMasterFxSlot(slotId)
+                             : document.removeMixerFxSlot(channelId, slotId);
+    if (ok && onEdited)
         onEdited();
 }
 
@@ -211,6 +397,23 @@ MixerComponent::MixerComponent(core::ProjectDocument& projectDocument)
     insertViewport.setScrollBarThickness(8);
     addAndMakeVisible(addButton);
     addButton.onClick = [this] { addInsert(); };
+
+    addAndMakeVisible(fxRack);
+    fxTitle.setFont(juce::FontOptions(12.0f));
+    fxTitle.setColour(juce::Label::textColourId, juce::Colours::white);
+    fxRack.addAndMakeVisible(fxTitle);
+    fxRack.addAndMakeVisible(fxViewport);
+    fxViewport.setViewedComponent(&fxBank, false);
+    fxViewport.setScrollBarsShown(true, false);
+    addTypeBox.addItem("Utility Gain", 1);
+    addTypeBox.addItem("Hard Clip", 2);
+    addTypeBox.setSelectedId(1, juce::dontSendNotification);
+    fxRack.addAndMakeVisible(addTypeBox);
+    fxRack.addAndMakeVisible(addFxButton);
+    addFxButton.onClick = [this] { addFx(); };
+
+    if (!document.mixerChannels().empty())
+        selectedChannelId = document.mixerChannels().front().id;
     rebuildStrips();
 }
 
@@ -219,7 +422,17 @@ void MixerComponent::resized()
     auto bounds = getLocalBounds();
     auto footer = bounds.removeFromBottom(24);
     addButton.setBounds(footer.removeFromLeft(88).reduced(2, 2));
-    masterStrip->setBounds(bounds.removeFromRight(masterStripWidth));
+    fxRack.setBounds(bounds.removeFromBottom(fxRackHeight));
+    auto rack = fxRack.getLocalBounds().reduced(4, 4);
+    auto addRow = rack.removeFromBottom(22);
+    addFxButton.setBounds(addRow.removeFromRight(52));
+    addRow.removeFromRight(4);
+    addTypeBox.setBounds(addRow.removeFromRight(140));
+    fxTitle.setBounds(rack.removeFromTop(18));
+    fxViewport.setBounds(rack);
+
+    if (masterStrip != nullptr)
+        masterStrip->setBounds(bounds.removeFromRight(masterStripWidth));
     bounds.removeFromRight(stripGap);
     insertViewport.setBounds(bounds);
 
@@ -235,8 +448,12 @@ void MixerComponent::resized()
 void MixerComponent::paint(juce::Graphics& graphics)
 {
     graphics.fillAll(mixerBackground);
+    graphics.setColour(rackFace);
+    graphics.fillRect(fxRack.getBounds());
     graphics.setColour(juce::Colour(0xff2a2a2a));
     graphics.drawRect(getLocalBounds());
+    graphics.setColour(stripBorder);
+    graphics.drawRect(fxRack.getBounds());
 }
 
 void MixerComponent::refreshFromModel()
@@ -246,6 +463,13 @@ void MixerComponent::refreshFromModel()
 
 void MixerComponent::rebuildStrips()
 {
+    if (!masterSelected && document.findMixerChannel(selectedChannelId) == nullptr)
+    {
+        masterSelected = false;
+        selectedChannelId = document.mixerChannels().empty() ? core::EntityId {}
+                                                              : document.mixerChannels().front().id;
+    }
+
     inserts.clear();
     insertBank.removeAllChildren();
     for (const auto& channel : document.mixerChannels())
@@ -259,6 +483,7 @@ void MixerComponent::rebuildStrips()
             {
                 if (onEdited)
                     onEdited();
+                rebuildFxRack();
             },
             [this, id]
             {
@@ -267,7 +492,9 @@ void MixerComponent::rebuildStrips()
                 if (onEdited)
                     onEdited();
                 rebuildStrips();
-            });
+            },
+            [this, id] { selectInsert(id); });
+        strip->setSelected(!masterSelected && id == selectedChannelId);
         insertBank.addAndMakeVisible(*strip);
         inserts.push_back(std::move(strip));
     }
@@ -280,19 +507,113 @@ void MixerComponent::rebuildStrips()
         {
             if (onEdited)
                 onEdited();
+            rebuildFxRack();
         },
-        [] {});
+        [] {},
+        [this] { selectMaster(); });
+    masterStrip->setSelected(masterSelected);
     addAndMakeVisible(*masterStrip);
+    rebuildFxRack();
     resized();
+}
+
+void MixerComponent::rebuildFxRack()
+{
+    fxRows.clear();
+    fxBank.removeAllChildren();
+    const auto* chain = selectedChain();
+    fxTitle.setText(masterSelected ? "Master FX"
+                                 : (document.findMixerChannel(selectedChannelId) != nullptr
+                                        ? juce::String(document.findMixerChannel(selectedChannelId)->name) + " FX"
+                                        : "FX"),
+                    juce::dontSendNotification);
+
+    if (chain != nullptr)
+    {
+        const auto length = static_cast<int>(chain->size());
+        for (int i = 0; i < length; ++i)
+        {
+            auto row = std::make_unique<FxSlotRow>(
+                document,
+                selectedChannelId,
+                masterSelected,
+                chain->at(static_cast<std::size_t>(i)).id,
+                i,
+                length,
+                [this]
+                {
+                    if (onEdited)
+                        onEdited();
+                    rebuildFxRack();
+                });
+            fxBank.addAndMakeVisible(*row);
+            fxRows.push_back(std::move(row));
+        }
+    }
+
+    int y = 0;
+    for (auto& row : fxRows)
+    {
+        row->setBounds(0, y, fxViewport.getWidth() > 0 ? fxViewport.getWidth() : 400, fxRowHeight);
+        y += fxRowHeight + 1;
+    }
+    fxBank.setSize(juce::jmax(fxViewport.getWidth(), 200), juce::jmax(y, fxViewport.getHeight()));
+    addFxButton.setEnabled(chain != nullptr && static_cast<int>(chain->size()) < core::maxMixerFxSlots);
 }
 
 void MixerComponent::addInsert()
 {
-    if (document.createMixerChannel().empty())
+    const auto id = document.createMixerChannel();
+    if (id.empty())
         return;
     if (onEdited)
         onEdited();
+    selectInsert(id);
     rebuildStrips();
+}
+
+void MixerComponent::addFx()
+{
+    const auto type = addTypeBox.getSelectedId() == 2 ? core::MixerFxType::HardClip
+                                                           : core::MixerFxType::UtilityGain;
+    const auto id = masterSelected ? document.addMasterFxSlot(type)
+                                  : document.addMixerFxSlot(selectedChannelId, type);
+    if (id.empty())
+        return;
+    if (onEdited)
+        onEdited();
+    rebuildFxRack();
+}
+
+void MixerComponent::selectInsert(const core::EntityId& channelId)
+{
+    masterSelected = false;
+    selectedChannelId = channelId;
+    for (auto& strip : inserts)
+        strip->setSelected(strip->channel() == channelId);
+    if (masterStrip != nullptr)
+        masterStrip->setSelected(false);
+    rebuildFxRack();
+}
+
+void MixerComponent::selectMaster()
+{
+    masterSelected = true;
+    selectedChannelId = {};
+    for (auto& strip : inserts)
+        strip->setSelected(false);
+    if (masterStrip != nullptr)
+        masterStrip->setSelected(true);
+    rebuildFxRack();
+}
+
+const std::vector<core::MixerFxSlot>* MixerComponent::selectedChain() const
+{
+    if (masterSelected)
+        return &document.mixerMaster().fxSlots;
+    if (const auto* channel = document.findMixerChannel(selectedChannelId))
+        return &channel->fxSlots;
+    return nullptr;
 }
 
 } // namespace essekstudio::app
