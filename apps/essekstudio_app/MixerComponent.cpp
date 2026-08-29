@@ -32,12 +32,14 @@ const auto bypassedSlot = juce::Colour(0xff2a2d31);
 } // namespace
 
 MixerComponent::ChannelStrip::ChannelStrip(core::ProjectDocument& projectDocument,
+                                          core::ProjectHistory& projectHistory,
                                           core::EntityId id,
                                           bool master,
                                           std::function<void()> edited,
                                           std::function<void()> deleted,
                                           std::function<void()> selectedCallback)
     : document(projectDocument),
+      history(projectHistory),
       channelId(std::move(id)),
       isMaster(master),
       onEdited(std::move(edited)),
@@ -66,7 +68,18 @@ MixerComponent::ChannelStrip::ChannelStrip(core::ProjectDocument& projectDocumen
                                        true);
         panSlider.setColour(juce::Slider::rotarySliderFillColourId, juce::Colour(0xff5aa0b0));
         panSlider.setColour(juce::Slider::rotarySliderOutlineColourId, juce::Colour(0xff2a2d33));
+        panSlider.onDragStart = [this]
+        {
+            if (!syncing)
+                history.beginGesture(document, "Change Mixer Pan");
+        };
         panSlider.onValueChange = [this] { applyPan(); };
+        panSlider.onDragEnd = [this]
+        {
+            history.commitGesture(document);
+            if (onEdited)
+                onEdited();
+        };
         addAndMakeVisible(panSlider);
         addAndMakeVisible(soloButton);
         soloButton.setClickingTogglesState(true);
@@ -94,7 +107,18 @@ MixerComponent::ChannelStrip::ChannelStrip(core::ProjectDocument& projectDocumen
     {
         return juce::String(value, 1) + " dB";
     };
+    fader.onDragStart = [this]
+    {
+        if (!syncing)
+            history.beginGesture(document, isMaster ? "Change Master Volume" : "Change Mixer Volume");
+    };
     fader.onValueChange = [this] { applyVolume(); };
+    fader.onDragEnd = [this]
+    {
+        history.commitGesture(document);
+        if (onEdited)
+            onEdited();
+    };
     addAndMakeVisible(fader);
 
     refresh();
@@ -179,7 +203,10 @@ void MixerComponent::ChannelStrip::applyName()
     if (syncing || isMaster)
         return;
     notifySelected();
-    if (!document.renameMixerChannel(channelId, nameEditor.getText().toStdString()))
+    if (!history.perform(document, "Rename Mixer Channel", [&]
+        {
+            return document.renameMixerChannel(channelId, nameEditor.getText().toStdString());
+        }))
         refresh();
     else if (onEdited)
         onEdited();
@@ -191,7 +218,13 @@ void MixerComponent::ChannelStrip::applyVolume()
         return;
     notifySelected();
     const auto milli = sliderDbToMilli(fader.getValue(), core::minMixerMilliDb, core::maxMixerMilliDb);
-    const bool ok = isMaster ? document.setMasterVolume(milli) : document.setMixerVolume(channelId, milli);
+    auto apply = [&] {
+        return isMaster ? document.setMasterVolume(milli) : document.setMixerVolume(channelId, milli);
+    };
+    const bool ok = history.gestureActive() ? apply()
+                                          : history.perform(document,
+                                                             isMaster ? "Change Master Volume" : "Change Mixer Volume",
+                                                             apply);
     if (!ok)
         refresh();
     else if (onEdited)
@@ -203,7 +236,11 @@ void MixerComponent::ChannelStrip::applyPan()
     if (syncing || isMaster)
         return;
     notifySelected();
-    if (!document.setMixerPan(channelId, static_cast<int>(std::lround(panSlider.getValue()))))
+    const auto pan = static_cast<int>(std::lround(panSlider.getValue()));
+    auto apply = [&] { return document.setMixerPan(channelId, pan); };
+    const bool ok = history.gestureActive() ? apply()
+                                           : history.perform(document, "Change Mixer Pan", apply);
+    if (!ok)
         refresh();
     else if (onEdited)
         onEdited();
@@ -215,7 +252,10 @@ void MixerComponent::ChannelStrip::applyMute()
         return;
     notifySelected();
     const bool mute = muteButton.getToggleState();
-    const bool ok = isMaster ? document.setMasterMute(mute) : document.setMixerMute(channelId, mute);
+    const bool ok = history.perform(document, isMaster ? "Mute Master" : "Mute Mixer Channel", [&]
+    {
+        return isMaster ? document.setMasterMute(mute) : document.setMixerMute(channelId, mute);
+    });
     if (!ok)
         refresh();
     else if (onEdited)
@@ -227,13 +267,15 @@ void MixerComponent::ChannelStrip::applySolo()
     if (syncing || isMaster)
         return;
     notifySelected();
-    if (!document.setMixerSolo(channelId, soloButton.getToggleState()))
+    const bool solo = soloButton.getToggleState();
+    if (!history.perform(document, "Solo Mixer Channel", [&] { return document.setMixerSolo(channelId, solo); }))
         refresh();
     else if (onEdited)
         onEdited();
 }
 
 MixerComponent::FxSlotRow::FxSlotRow(core::ProjectDocument& projectDocument,
+                                     core::ProjectHistory& projectHistory,
                                      core::EntityId ownerId,
                                      bool master,
                                      core::EntityId id,
@@ -241,6 +283,7 @@ MixerComponent::FxSlotRow::FxSlotRow(core::ProjectDocument& projectDocument,
                                      int length,
                                      std::function<void()> edited)
     : document(projectDocument),
+      history(projectHistory),
       channelId(std::move(ownerId)),
       slotId(std::move(id)),
       isMaster(master),
@@ -262,7 +305,22 @@ MixerComponent::FxSlotRow::FxSlotRow(core::ProjectDocument& projectDocument,
 
     parameter.setSliderStyle(juce::Slider::LinearHorizontal);
     parameter.setTextBoxStyle(juce::Slider::TextBoxRight, false, 56, 16);
+    parameter.onDragStart = [this]
+    {
+        if (syncing)
+            return;
+        const auto* slot = document.findMixerFxSlot(slotId);
+        history.beginGesture(document, slot != nullptr && slot->type == core::MixerFxType::HardClip
+                                            ? "Change Hard Clip Threshold"
+                                            : "Change Utility Gain");
+    };
     parameter.onValueChange = [this] { applyParameter(); };
+    parameter.onDragEnd = [this]
+    {
+        history.commitGesture(document);
+        if (onEdited)
+            onEdited();
+    };
     addAndMakeVisible(parameter);
 
     upButton.onClick = [this] { move(order - 1); };
@@ -337,8 +395,11 @@ void MixerComponent::FxSlotRow::applyBypass()
 {
     if (syncing)
         return;
-    const bool ok = isMaster ? document.setMasterFxBypass(slotId, bypassButton.getToggleState())
-                             : document.setMixerFxBypass(channelId, slotId, bypassButton.getToggleState());
+    const bool ok = history.perform(document, "Bypass FX", [&]
+    {
+        return isMaster ? document.setMasterFxBypass(slotId, bypassButton.getToggleState())
+                        : document.setMixerFxBypass(channelId, slotId, bypassButton.getToggleState());
+    });
     if (!ok)
         refresh();
     else if (onEdited)
@@ -352,20 +413,21 @@ void MixerComponent::FxSlotRow::applyParameter()
     const auto* slot = document.findMixerFxSlot(slotId);
     if (slot == nullptr)
         return;
-    bool ok = false;
-    if (slot->type == core::MixerFxType::UtilityGain)
+    auto apply = [&]() -> bool
     {
-        ok = document.setUtilityGainMilliDb(
-            slotId,
-            sliderDbToMilli(parameter.getValue(), core::minUtilityGainMilliDb, core::maxUtilityGainMilliDb));
-    }
-    else
-    {
+        if (slot->type == core::MixerFxType::UtilityGain)
+        {
+            return document.setUtilityGainMilliDb(
+                slotId,
+                sliderDbToMilli(parameter.getValue(), core::minUtilityGainMilliDb, core::maxUtilityGainMilliDb));
+        }
         const auto milli = juce::jlimit(core::minHardClipThresholdMilli,
                                           core::maxHardClipThresholdMilli,
                                           static_cast<int>(std::lround(parameter.getValue() * 1000.0)));
-        ok = document.setHardClipThresholdMilli(slotId, milli);
-    }
+        return document.setHardClipThresholdMilli(slotId, milli);
+    };
+    const auto label = slot->type == core::MixerFxType::UtilityGain ? "Change Utility Gain" : "Change Hard Clip Threshold";
+    const bool ok = history.gestureActive() ? apply() : history.perform(document, label, apply);
     if (!ok)
         refresh();
     else if (onEdited)
@@ -374,22 +436,29 @@ void MixerComponent::FxSlotRow::applyParameter()
 
 void MixerComponent::FxSlotRow::move(int newIndex)
 {
-    const bool ok = isMaster ? document.moveMasterFxSlot(slotId, newIndex)
-                             : document.moveMixerFxSlot(channelId, slotId, newIndex);
-    if (ok && onEdited)
+    history.perform(document, "Reorder FX", [&]
+    {
+        return isMaster ? document.moveMasterFxSlot(slotId, newIndex)
+                        : document.moveMixerFxSlot(channelId, slotId, newIndex);
+    });
+    if (onEdited)
         onEdited();
 }
 
 void MixerComponent::FxSlotRow::removeSlot()
 {
-    const bool ok = isMaster ? document.removeMasterFxSlot(slotId)
-                             : document.removeMixerFxSlot(channelId, slotId);
-    if (ok && onEdited)
+    history.perform(document, "Remove FX", [&]
+    {
+        return isMaster ? document.removeMasterFxSlot(slotId)
+                        : document.removeMixerFxSlot(channelId, slotId);
+    });
+    if (onEdited)
         onEdited();
 }
 
-MixerComponent::MixerComponent(core::ProjectDocument& projectDocument)
-    : document(projectDocument)
+MixerComponent::MixerComponent(core::ProjectDocument& projectDocument, core::ProjectHistory& projectHistory)
+    : document(projectDocument),
+      history(projectHistory)
 {
     addAndMakeVisible(insertViewport);
     insertViewport.setViewedComponent(&insertBank, false);
@@ -477,6 +546,7 @@ void MixerComponent::rebuildStrips()
         const auto id = channel.id;
         auto strip = std::make_unique<ChannelStrip>(
             document,
+            history,
             id,
             false,
             [this]
@@ -487,8 +557,7 @@ void MixerComponent::rebuildStrips()
             },
             [this, id]
             {
-                if (!document.removeMixerChannel(id))
-                    return;
+                history.perform(document, "Delete Mixer Channel", [&] { return document.removeMixerChannel(id); });
                 if (onEdited)
                     onEdited();
                 rebuildStrips();
@@ -501,6 +570,7 @@ void MixerComponent::rebuildStrips()
 
     masterStrip = std::make_unique<ChannelStrip>(
         document,
+        history,
         core::EntityId {},
         true,
         [this]
@@ -535,6 +605,7 @@ void MixerComponent::rebuildFxRack()
         {
             auto row = std::make_unique<FxSlotRow>(
                 document,
+                history,
                 selectedChannelId,
                 masterSelected,
                 chain->at(static_cast<std::size_t>(i)).id,
@@ -563,9 +634,14 @@ void MixerComponent::rebuildFxRack()
 
 void MixerComponent::addInsert()
 {
-    const auto id = document.createMixerChannel();
-    if (id.empty())
+    core::EntityId created;
+    if (!history.perform(document, "Create Mixer Insert", [&]
+        {
+            created = document.createMixerChannel();
+            return !created.empty();
+        }))
         return;
+    const auto id = created;
     if (onEdited)
         onEdited();
     selectInsert(id);
@@ -576,9 +652,13 @@ void MixerComponent::addFx()
 {
     const auto type = addTypeBox.getSelectedId() == 2 ? core::MixerFxType::HardClip
                                                            : core::MixerFxType::UtilityGain;
-    const auto id = masterSelected ? document.addMasterFxSlot(type)
-                                  : document.addMixerFxSlot(selectedChannelId, type);
-    if (id.empty())
+    core::EntityId created;
+    if (!history.perform(document, "Add FX", [&]
+        {
+            created = masterSelected ? document.addMasterFxSlot(type)
+                                   : document.addMixerFxSlot(selectedChannelId, type);
+            return !created.empty();
+        }))
         return;
     if (onEdited)
         onEdited();

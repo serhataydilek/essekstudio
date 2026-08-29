@@ -147,6 +147,7 @@ void PianoRollComponent::NoteGrid::mouseDown(const juce::MouseEvent& event)
         dragPitch = note->pitch;
         dragGrabOffsetTicks = juce::jmax(0, static_cast<int>(owner.tickAtX(event.x) - note->startTick));
         dragKind = owner.nearResizeEdge(*note, event.x) ? DragKind::resize : DragKind::move;
+        owner.history.beginGesture(owner.document, dragKind == DragKind::resize ? "Resize Note" : "Move Note");
         owner.syncInspector();
         owner.repaint();
         return;
@@ -161,8 +162,12 @@ void PianoRollComponent::NoteGrid::mouseDoubleClick(const juce::MouseEvent& even
 {
     if (owner.noteAt(event.getPosition()) != nullptr)
         return;
-    const auto id = owner.editor.addNoteAt(owner.tickAtX(event.x), owner.pitchAtY(event.y));
-    if (id.empty())
+    const bool added = owner.history.perform(owner.document, "Add Note", [&]
+    {
+        const auto id = owner.editor.addNoteAt(owner.tickAtX(event.x), owner.pitchAtY(event.y));
+        return !id.empty();
+    });
+    if (!added)
         return;
     owner.syncInspector();
     owner.repaint();
@@ -202,6 +207,13 @@ void PianoRollComponent::NoteGrid::mouseDrag(const juce::MouseEvent& event)
 void PianoRollComponent::NoteGrid::mouseUp(const juce::MouseEvent&)
 {
     const bool shouldNotify = dragged;
+    if (owner.history.gestureActive())
+    {
+        if (dragged)
+            owner.history.commitGesture(owner.document);
+        else
+            owner.history.cancelGesture(owner.document);
+    }
     dragKind = DragKind::none;
     dragNoteId = {};
     dragged = false;
@@ -211,6 +223,17 @@ void PianoRollComponent::NoteGrid::mouseUp(const juce::MouseEvent&)
 
 bool PianoRollComponent::NoteGrid::keyPressed(const juce::KeyPress& key)
 {
+    if (key == juce::KeyPress::escapeKey && owner.history.gestureActive())
+    {
+        owner.history.cancelGesture(owner.document);
+        dragKind = DragKind::none;
+        dragNoteId = {};
+        dragged = false;
+        owner.syncInspector();
+        owner.repaint();
+        owner.notifyEdited();
+        return true;
+    }
     if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)
     {
         owner.deleteSelected();
@@ -271,9 +294,12 @@ void PianoRollComponent::SyncedViewport::visibleAreaChanged(const juce::Rectangl
     syncing = false;
 }
 
-PianoRollComponent::PianoRollComponent(core::PianoRollEditor& rollEditor, core::ProjectDocument& projectDocument)
+PianoRollComponent::PianoRollComponent(core::PianoRollEditor& rollEditor,
+                                       core::ProjectDocument& projectDocument,
+                                       core::ProjectHistory& projectHistory)
     : editor(rollEditor),
-      document(projectDocument)
+      document(projectDocument),
+      history(projectHistory)
 {
     snapCaption.setText("Snap", juce::dontSendNotification);
     sourceCaption.setText("Source", juce::dontSendNotification);
@@ -479,8 +505,11 @@ void PianoRollComponent::applyMixerFromBox()
     const auto index = mixerBox.getSelectedItemIndex();
     if (index < 0 || index >= static_cast<int>(document.mixerChannels().size()))
         return;
-    if (!document.setPianoRollSequenceMixerChannel(editor.sequence().id(),
-                                                   document.mixerChannels()[static_cast<std::size_t>(index)].id))
+    const auto mixerId = document.mixerChannels()[static_cast<std::size_t>(index)].id;
+    if (!history.perform(document, "Change Sequence Mixer Route", [&]
+        {
+            return document.setPianoRollSequenceMixerChannel(editor.sequence().id(), mixerId);
+        }))
         return;
     notifyEdited();
 }
@@ -494,7 +523,10 @@ void PianoRollComponent::applyInspector()
     const auto start = static_cast<core::MusicalTick>(startEditor.getText().getLargeIntValue());
     const auto length = static_cast<core::MusicalTick>(lengthEditor.getText().getLargeIntValue());
     const auto velocity = velocityEditor.getText().getIntValue();
-    if (!editor.editSelected(start, length, pitch, velocity))
+    if (!history.perform(document, "Edit Note", [&]
+        {
+            return editor.editSelected(start, length, pitch, velocity);
+        }))
     {
         syncInspector();
         return;
@@ -528,11 +560,16 @@ void PianoRollComponent::syncInspector()
 
 void PianoRollComponent::deleteSelected()
 {
-    if (!editor.removeSelected())
+    if (!history.perform(document, "Delete Note", [&] { return editor.removeSelected(); }))
         return;
     syncInspector();
     grid.repaint();
     notifyEdited();
+}
+
+bool PianoRollComponent::hasSelectedNote() const
+{
+    return editor.selectedNote() != nullptr;
 }
 
 void PianoRollComponent::applySnapFromBox()
@@ -549,21 +586,29 @@ void PianoRollComponent::applyAssetFromBox()
     const auto id = sourceBox.getSelectedId();
     if (id <= 1)
     {
-        editor.setAssetId({});
+        history.perform(document, "Change Sequence Source", [&]
+        {
+            editor.setAssetId({});
+            return true;
+        });
         notifyEdited();
         return;
     }
     const auto index = id - 2;
     if (index < 0 || index >= static_cast<int>(selectableAssetIds.size()))
         return;
-    editor.setAssetId(selectableAssetIds[static_cast<std::size_t>(index)]);
+    history.perform(document, "Change Sequence Source", [&]
+    {
+        editor.setAssetId(selectableAssetIds[static_cast<std::size_t>(index)]);
+        return true;
+    });
     notifyEdited();
 }
 
 void PianoRollComponent::applyRootFromEditor()
 {
     const auto pitch = rootEditor.getText().getIntValue();
-    if (!editor.setRootPitch(pitch))
+    if (!history.perform(document, "Change Root Pitch", [&] { return editor.setRootPitch(pitch); }))
     {
         syncInspector();
         return;
@@ -666,7 +711,10 @@ void PianoRollComponent::applySequenceRename()
     const auto* sequence = document.selectedPianoRollSequence();
     if (sequence == nullptr)
         return;
-    if (!document.renamePianoRollSequence(sequence->id(), sequenceNameEditor.getText().toStdString()))
+    if (!history.perform(document, "Rename Sequence", [&]
+        {
+            return document.renamePianoRollSequence(sequence->id(), sequenceNameEditor.getText().toStdString());
+        }))
     {
         sequenceNameEditor.setText(juce::String::fromUTF8(sequence->name().c_str()), juce::dontSendNotification);
         return;
@@ -677,7 +725,7 @@ void PianoRollComponent::applySequenceRename()
 
 void PianoRollComponent::createSequence()
 {
-    if (document.createPianoRollSequence().empty())
+    if (!history.perform(document, "Create Sequence", [&] { return !document.createPianoRollSequence().empty(); }))
         return;
     editor.resetEditorState();
     refreshFromModel();
@@ -687,7 +735,10 @@ void PianoRollComponent::createSequence()
 void PianoRollComponent::duplicateSequence()
 {
     const auto source = document.selectedPianoRollSequenceId();
-    if (document.duplicatePianoRollSequence(source).empty())
+    if (!history.perform(document, "Duplicate Sequence", [&]
+        {
+            return !document.duplicatePianoRollSequence(source).empty();
+        }))
         return;
     editor.resetEditorState();
     refreshFromModel();
@@ -696,7 +747,10 @@ void PianoRollComponent::duplicateSequence()
 
 void PianoRollComponent::deleteSequence()
 {
-    if (!document.removePianoRollSequence(document.selectedPianoRollSequenceId()))
+    if (!history.perform(document, "Delete Sequence", [&]
+        {
+            return document.removePianoRollSequence(document.selectedPianoRollSequenceId());
+        }))
         return;
     editor.resetEditorState();
     refreshFromModel();

@@ -2,6 +2,7 @@
 
 #include <essekstudio/core/Mixer.h>
 #include <essekstudio/core/ProjectDocument.h>
+#include <essekstudio/core/ProjectHistory.h>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -14,7 +15,7 @@ namespace essekstudio::app {
 class MixerComponent final : public juce::Component
 {
 public:
-    explicit MixerComponent(core::ProjectDocument& document);
+    MixerComponent(core::ProjectDocument& document, core::ProjectHistory& history);
     ~MixerComponent() override = default;
 
     void resized() override;
@@ -28,6 +29,7 @@ private:
     {
     public:
         ChannelStrip(core::ProjectDocument& document,
+                     core::ProjectHistory& history,
                      core::EntityId channelId,
                      bool master,
                      std::function<void()> onEdited,
@@ -51,6 +53,7 @@ private:
         void notifySelected();
 
         core::ProjectDocument& document;
+        core::ProjectHistory& history;
         core::EntityId channelId;
         bool isMaster {false};
         bool selected {false};
@@ -70,6 +73,7 @@ private:
     {
     public:
         FxSlotRow(core::ProjectDocument& document,
+                   core::ProjectHistory& history,
                    core::EntityId channelId,
                    bool master,
                    core::EntityId slotId,
@@ -88,6 +92,7 @@ private:
         void removeSlot();
 
         core::ProjectDocument& document;
+        core::ProjectHistory& history;
         core::EntityId channelId;
         core::EntityId slotId;
         bool isMaster {false};
@@ -113,6 +118,7 @@ private:
     [[nodiscard]] const std::vector<core::MixerFxSlot>* selectedChain() const;
 
     core::ProjectDocument& document;
+    core::ProjectHistory& history;
     juce::Viewport insertViewport;
     juce::Component insertBank;
     std::vector<std::unique_ptr<ChannelStrip>> inserts;

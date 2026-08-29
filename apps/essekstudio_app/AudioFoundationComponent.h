@@ -3,6 +3,8 @@
 #include <essekstudio/core/Pattern.h>
 #include <essekstudio/core/PianoRollSequence.h>
 #include <essekstudio/core/ProjectDocument.h>
+#include <essekstudio/core/ProjectHistory.h>
+#include <essekstudio/core/ShortcutRouter.h>
 #include <essekstudio/engine/AudioEngine.h>
 #include <essekstudio/engine/OfflineRenderer.h>
 
@@ -26,7 +28,9 @@ class TimelineLaneComponent final : public juce::Component,
                                     public juce::DragAndDropTarget
 {
 public:
-    TimelineLaneComponent(engine::AudioEngine& audioEngine, core::ProjectDocument& projectDocument);
+    TimelineLaneComponent(engine::AudioEngine& audioEngine,
+                          core::ProjectDocument& projectDocument,
+                          core::ProjectHistory& history);
 
     void paint(juce::Graphics& graphics) override;
     void setPlayheadSeconds(double seconds);
@@ -43,6 +47,7 @@ public:
 private:
     engine::AudioEngine& engine;
     core::ProjectDocument& document;
+    core::ProjectHistory& history;
     double playheadSeconds {0.0};
     double pixelsPerSecond {80.0};
     bool dropArmed {false};
@@ -59,6 +64,8 @@ public:
 
     void resized() override;
     void paint(juce::Graphics& graphics) override;
+    bool keyPressed(const juce::KeyPress& key) override;
+    void mouseDown(const juce::MouseEvent& event) override;
 
 private:
     void timerCallback() override;
@@ -67,6 +74,7 @@ private:
     void applyClipEdits();
     void syncEditorsFromDocument();
     void saveProject();
+    void saveProjectTo(const juce::File& directory);
     void openProject();
     void exportWav();
     void applyTempo();
@@ -78,9 +86,20 @@ private:
     void syncClipMixerChoices();
     void showWorkspace(int page);
     void prepareImportedAsset(const core::EntityId& assetId);
+    void undoEdit();
+    void redoEdit();
+    void refreshUndoRedo();
+    void refreshDirtyState();
+    void handleGlobalShortcut(core::ShortcutAction action);
+    void deleteInFocusedEditor();
+    void cancelActiveGesture();
+    [[nodiscard]] bool isTextInputFocused() const;
+    [[nodiscard]] core::EditorSurface currentEditorSurface() const noexcept;
+    void suppressChromeKeyboardFocus();
 
     engine::AudioEngine& engine;
     core::ProjectDocument document;
+    core::ProjectHistory history;
     core::PianoRollEditor pianoRollEditor;
     juce::Label title;
     juce::Label deviceLabel;
@@ -120,6 +139,8 @@ private:
     juce::TextButton importButton { "Import WAV" };
     juce::TextButton saveProjectButton { "Save Project" };
     juce::TextButton openProjectButton { "Open Project" };
+    juce::TextButton undoButton { "Undo" };
+    juce::TextButton redoButton { "Redo" };
     juce::TextButton exportWavButton { "Export WAV" };
     juce::ComboBox exportRateBox;
     juce::Label exportRateCaption;
@@ -153,6 +174,7 @@ private:
     juce::TextButton arrangementTab { "Arrangement" };
     juce::TextButton pianoRollTab { "Piano Roll" };
     juce::TextButton mixerTab { "Mixer" };
+    int workspacePage {0};
     juce::AudioDeviceSelectorComponent deviceSelector;
     std::unique_ptr<juce::FileChooser> fileChooser;
     juce::File lastProjectDirectory;

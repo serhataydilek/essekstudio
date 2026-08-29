@@ -1,6 +1,7 @@
 #pragma once
 
 #include <essekstudio/core/ProjectDocument.h>
+#include <essekstudio/core/ProjectHistory.h>
 #include <essekstudio/core/Tempo.h>
 #include <essekstudio/engine/AudioEngine.h>
 
@@ -13,7 +14,9 @@ namespace essekstudio::app {
 class PlaylistComponent final : public juce::Component
 {
 public:
-    PlaylistComponent(engine::AudioEngine& audioEngine, core::ProjectDocument& projectDocument);
+    PlaylistComponent(engine::AudioEngine& audioEngine,
+                      core::ProjectDocument& projectDocument,
+                      core::ProjectHistory& history);
     ~PlaylistComponent() override = default;
 
     void resized() override;
@@ -21,6 +24,8 @@ public:
     void mouseDown(const juce::MouseEvent& event) override;
     void refreshFromModel();
     void setPlayheadSeconds(double seconds);
+    void deleteSelectedClip();
+    [[nodiscard]] bool hasSelectedClip() const noexcept;
 
     std::function<void()> onPlaylistEdited;
 
@@ -44,6 +49,7 @@ private:
 
     engine::AudioEngine& engine;
     core::ProjectDocument& document;
+    core::ProjectHistory& history;
     core::EntityId selectedClipId;
     ClipKind selectedKind {ClipKind::None};
     double playheadSeconds {0.0};

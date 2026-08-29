@@ -2,6 +2,7 @@
 
 #include <essekstudio/core/PianoRollSequence.h>
 #include <essekstudio/core/ProjectDocument.h>
+#include <essekstudio/core/ProjectHistory.h>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -12,13 +13,17 @@ namespace essekstudio::app {
 class PianoRollComponent final : public juce::Component
 {
 public:
-    PianoRollComponent(core::PianoRollEditor& editor, core::ProjectDocument& document);
+    PianoRollComponent(core::PianoRollEditor& editor,
+                       core::ProjectDocument& document,
+                       core::ProjectHistory& history);
     ~PianoRollComponent() override = default;
 
     void resized() override;
     void paint(juce::Graphics& graphics) override;
     void refreshFromModel();
     void refreshAssets();
+    void deleteSelected();
+    [[nodiscard]] bool hasSelectedNote() const;
 
     std::function<void()> onEdited;
 
@@ -74,7 +79,6 @@ private:
     void rebuildAssetChoices();
     void applyInspector();
     void syncInspector();
-    void deleteSelected();
     void applySnapFromBox();
     void applyAssetFromBox();
     void applyMixerFromBox();
@@ -96,6 +100,7 @@ private:
 
     core::PianoRollEditor& editor;
     core::ProjectDocument& document;
+    core::ProjectHistory& history;
     KeyboardStrip keyboard {*this};
     NoteGrid grid {*this};
     RulerStrip ruler {*this};

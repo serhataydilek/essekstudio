@@ -15,9 +15,12 @@ const auto clipSelected = juce::Colour(0xffc4a35a);
 
 } // namespace
 
-PlaylistComponent::PlaylistComponent(engine::AudioEngine& audioEngine, core::ProjectDocument& projectDocument)
+PlaylistComponent::PlaylistComponent(engine::AudioEngine& audioEngine,
+                                     core::ProjectDocument& projectDocument,
+                                     core::ProjectHistory& projectHistory)
     : engine(audioEngine),
-      document(projectDocument)
+      document(projectDocument),
+      history(projectHistory)
 {
     headerLabel.setColour(juce::Label::textColourId, juce::Colours::white);
     startCaption.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
@@ -273,9 +276,14 @@ void PlaylistComponent::addSelectedPattern()
     const auto start = juce::jmax(static_cast<std::int64_t>(0),
                                    static_cast<std::int64_t>(startEditor.getText().getLargeIntValue()));
     const auto length = pattern->stepCount();
-    const auto id = document.addPatternClip(pattern->id(), start, length);
-    if (id.empty())
+    core::EntityId created;
+    if (!history.perform(document, "Add Pattern Clip", [&]
+        {
+            created = document.addPatternClip(pattern->id(), start, length);
+            return !created.empty();
+        }))
         return;
+    const auto id = created;
     selectedClipId = id;
     selectedKind = ClipKind::Pattern;
     refreshFromModel();
@@ -291,9 +299,14 @@ void PlaylistComponent::addSelectedPianoRoll()
     const auto start = juce::jmax(static_cast<core::MusicalTick>(0),
                                    static_cast<core::MusicalTick>(startEditor.getText().getLargeIntValue()));
     const auto length = juce::jmax(sequence->endTick(), core::ticksPerSixteenth);
-    const auto id = document.addPianoRollClip(sequence->id(), start, length);
-    if (id.empty())
+    core::EntityId created;
+    if (!history.perform(document, "Add Piano Roll Clip", [&]
+        {
+            created = document.addPianoRollClip(sequence->id(), start, length);
+            return !created.empty();
+        }))
         return;
+    const auto id = created;
     selectedClipId = id;
     selectedKind = ClipKind::PianoRoll;
     refreshFromModel();
@@ -301,14 +314,28 @@ void PlaylistComponent::addSelectedPianoRoll()
         onPlaylistEdited();
 }
 
+void PlaylistComponent::deleteSelectedClip()
+{
+    removeSelectedClip();
+}
+
+bool PlaylistComponent::hasSelectedClip() const noexcept
+{
+    return selectedKind != ClipKind::None && !selectedClipId.empty();
+}
+
 void PlaylistComponent::removeSelectedClip()
 {
+    const auto label = selectedKind == ClipKind::PianoRoll ? "Delete Piano Roll Clip" : "Delete Pattern Clip";
     bool removed = false;
-    if (selectedKind == ClipKind::Pattern)
-        removed = document.removePatternClip(selectedClipId);
-    else if (selectedKind == ClipKind::PianoRoll)
-        removed = document.removePianoRollClip(selectedClipId);
-    if (!removed)
+    if (!history.perform(document, label, [&]
+        {
+            if (selectedKind == ClipKind::Pattern)
+                removed = document.removePatternClip(selectedClipId);
+            else if (selectedKind == ClipKind::PianoRoll)
+                removed = document.removePianoRollClip(selectedClipId);
+            return removed;
+        }))
         return;
     selectedClipId = {};
     selectedKind = ClipKind::None;
@@ -321,12 +348,15 @@ void PlaylistComponent::applyPlacement()
 {
     const auto start = static_cast<std::int64_t>(startEditor.getText().getLargeIntValue());
     const auto length = static_cast<std::int64_t>(lengthEditor.getText().getLargeIntValue());
-    bool ok = false;
-    if (selectedKind == ClipKind::Pattern)
-        ok = document.setPatternClipPlacement(selectedClipId, start, length);
-    else if (selectedKind == ClipKind::PianoRoll)
-        ok = document.setPianoRollClipPlacement(selectedClipId, start, length);
-    if (!ok)
+    const auto label = selectedKind == ClipKind::PianoRoll ? "Move Piano Roll Clip" : "Move Pattern Clip";
+    if (!history.perform(document, label, [&]
+        {
+            if (selectedKind == ClipKind::Pattern)
+                return document.setPatternClipPlacement(selectedClipId, start, length);
+            if (selectedKind == ClipKind::PianoRoll)
+                return document.setPianoRollClipPlacement(selectedClipId, start, length);
+            return false;
+        }))
     {
         syncEditors();
         return;

@@ -37,9 +37,12 @@ juce::String formatTransportTime(double seconds)
 
 } // namespace
 
-TimelineLaneComponent::TimelineLaneComponent(engine::AudioEngine& audioEngine, core::ProjectDocument& projectDocument)
+TimelineLaneComponent::TimelineLaneComponent(engine::AudioEngine& audioEngine,
+                                           core::ProjectDocument& projectDocument,
+                                           core::ProjectHistory& projectHistory)
     : engine(audioEngine),
-      document(projectDocument)
+      document(projectDocument),
+      history(projectHistory)
 {
 }
 
@@ -159,7 +162,15 @@ void TimelineLaneComponent::itemDropped(const SourceDetails& details)
     const auto ticks = engine::timelineTicksFromArrangementX(details.localPosition.x,
                                                           engine::arrangementLaneOriginX,
                                                           pixelsPerSecond);
-    const auto result = engine::dropSampleToArrangement(document, source, ticks);
+    engine::SampleDropResult result;
+    const auto label = source.kind == engine::SampleSource::Kind::ProjectAsset
+                            ? "Drop Sample to Arrangement"
+                            : "Import Sample to Arrangement";
+    history.perform(document, label, [&]
+    {
+        result = engine::dropSampleToArrangement(document, source, ticks);
+        return result.ok;
+    });
     if (result.ok && onClipDropped)
         onClipDropped(result.assetId);
     repaint();
@@ -167,15 +178,16 @@ void TimelineLaneComponent::itemDropped(const SourceDetails& details)
 
 AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEngine)
     : engine(audioEngine),
-      timeline(audioEngine, document),
-      playlist(audioEngine, document),
-      channelRack(document),
-      pianoRoll(pianoRollEditor, document),
-      mixer(document),
+      timeline(audioEngine, document, history),
+      playlist(audioEngine, document, history),
+      channelRack(document, history),
+      pianoRoll(pianoRollEditor, document, history),
+      mixer(document, history),
       browser(document),
       deviceSelector(audioEngine.deviceManager(), 0, 0, 1, 2, false, false, true, false)
 {
     pianoRollEditor.bind(document);
+    setWantsKeyboardFocus(true);
     pianoRoll.refreshFromModel();
     title.setText("essekstudio audio foundation", juce::dontSendNotification);
     title.setColour(juce::Label::textColourId, juce::Colours::white);
@@ -223,6 +235,8 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     addAndMakeVisible(importButton);
     addAndMakeVisible(saveProjectButton);
     addAndMakeVisible(openProjectButton);
+    addAndMakeVisible(undoButton);
+    addAndMakeVisible(redoButton);
     addAndMakeVisible(exportWavButton);
     addAndMakeVisible(exportRateBox);
     addAndMakeVisible(startEditor);
@@ -301,6 +315,8 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     importButton.onClick = [this] { importWav(); };
     saveProjectButton.onClick = [this] { saveProject(); };
     openProjectButton.onClick = [this] { openProject(); };
+    undoButton.onClick = [this] { undoEdit(); };
+    redoButton.onClick = [this] { redoEdit(); };
     exportWavButton.onClick = [this] { exportWav(); };
     toneButton.onClick = [this]
     {
@@ -359,25 +375,30 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     {
         publishDocument();
         playlist.refreshFromModel();
+        refreshUndoRedo();
     };
     channelRack.onSampleDropped = [this](core::EntityId assetId)
     {
         prepareImportedAsset(assetId);
+        refreshUndoRedo();
     };
     timeline.onClipDropped = [this](core::EntityId assetId)
     {
         prepareImportedAsset(assetId);
         publishDocument();
         syncEditorsFromDocument();
+        refreshUndoRedo();
     };
     playlist.onPlaylistEdited = [this]
     {
         publishDocument();
         channelRack.refreshFromModel();
+        refreshUndoRedo();
     };
     pianoRoll.onEdited = [this]
     {
         publishDocument();
+        refreshUndoRedo();
     };
     mixer.onEdited = [this]
     {
@@ -385,6 +406,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
         syncClipMixerChoices();
         channelRack.refreshFromModel();
         pianoRoll.refreshFromModel();
+        refreshUndoRedo();
     };
     mixerBox.onChange = [this]
     {
@@ -394,9 +416,14 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
         const auto index = mixerBox.getSelectedItemIndex();
         if (clip == nullptr || index < 0 || index >= static_cast<int>(document.mixerChannels().size()))
             return;
-        if (!document.setAudioClipMixerChannel(clip->id, document.mixerChannels()[static_cast<std::size_t>(index)].id))
+        const auto mixerId = document.mixerChannels()[static_cast<std::size_t>(index)].id;
+        if (!history.perform(document, "Change Audio Clip Mixer Route", [&]
+            {
+                return document.setAudioClipMixerChannel(clip->id, mixerId);
+            }))
             return;
         publishDocument();
+        refreshUndoRedo();
     };
     arrangementTab.onClick = [this] { showWorkspace(0); };
     pianoRollTab.onClick = [this] { showWorkspace(1); };
@@ -421,6 +448,8 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     };
     projectPathLabel.setText(makeLine("Project file", "-"), juce::dontSendNotification);
     setPersistenceMessage("No project file");
+    suppressChromeKeyboardFocus();
+    refreshUndoRedo();
     refreshStatus();
     startTimerHz(15);
     setSize(1280, 1520);
@@ -554,6 +583,10 @@ void AudioFoundationComponent::resized()
     projectRow.removeFromLeft(8);
     openProjectButton.setBounds(projectRow.removeFromLeft(130));
     projectRow.removeFromLeft(8);
+    undoButton.setBounds(projectRow.removeFromLeft(72));
+    projectRow.removeFromLeft(8);
+    redoButton.setBounds(projectRow.removeFromLeft(72));
+    projectRow.removeFromLeft(8);
     exportWavButton.setBounds(projectRow.removeFromLeft(120));
     projectRow.removeFromLeft(8);
     exportRateCaption.setBounds(projectRow.removeFromLeft(80));
@@ -622,19 +655,29 @@ void AudioFoundationComponent::importWav()
         core::AudioAsset asset;
         asset.sourcePath = file.getFullPathName().toStdString();
         asset.originalFileName = file.getFileName().toStdString();
-        auto& storedAsset = document.addAsset(std::move(asset));
-
-        core::AudioClip clip;
-        clip.assetId = storedAsset.id;
-        document.addClip(clip);
+        core::EntityId importedId;
+        std::string importedPath;
+        history.perform(document, "Import Audio", [&]
+        {
+            auto& storedAsset = document.addAsset(std::move(asset));
+            importedId = storedAsset.id;
+            importedPath = storedAsset.sourcePath;
+            core::AudioClip clip;
+            clip.assetId = storedAsset.id;
+            document.addClip(clip);
+            return true;
+        });
+        if (importedId.empty())
+            return;
         engine.setProject(document);
-        engine.prepareAsset(storedAsset.id, storedAsset.sourcePath);
+        engine.prepareAsset(importedId, importedPath);
         syncEditorsFromDocument();
         timeline.repaint();
         channelRack.refreshFromModel();
         playlist.refreshFromModel();
         pianoRoll.refreshAssets();
         browser.refreshFromModel();
+        refreshUndoRedo();
     });
 }
 
@@ -798,6 +841,7 @@ void AudioFoundationComponent::prepareImportedAsset(const core::EntityId& assetI
 
 void AudioFoundationComponent::showWorkspace(int page)
 {
+    workspacePage = page;
     const bool arrangement = page == 0;
     const bool piano = page == 1;
     const bool mixerPage = page == 2;
@@ -819,7 +863,7 @@ void AudioFoundationComponent::showWorkspace(int page)
 void AudioFoundationComponent::applyTempo()
 {
     const auto requested = bpmEditor.getText().getDoubleValue();
-    if (!document.setBpm(requested))
+    if (!history.perform(document, "Change Tempo", [&] { return document.setBpm(requested); }))
     {
         bpmEditor.setText(juce::String(document.tempo().bpm(), 3), juce::dontSendNotification);
         setPersistenceMessage("BPM must be between 20 and 300");
@@ -829,12 +873,13 @@ void AudioFoundationComponent::applyTempo()
     publishDocument();
     bpmEditor.setText(juce::String(document.tempo().bpm(), 3), juce::dontSendNotification);
     playlist.repaint();
+    refreshUndoRedo();
 }
 
 void AudioFoundationComponent::applySwing()
 {
     const auto requested = swingEditor.getText().getDoubleValue();
-    if (!document.setSwingPercent(requested))
+    if (!history.perform(document, "Change Swing", [&] { return document.setSwingPercent(requested); }))
     {
         swingEditor.setText(juce::String(document.swing().percent(), 3), juce::dontSendNotification);
         setPersistenceMessage("Swing must be between 50 and 75 percent");
@@ -844,6 +889,7 @@ void AudioFoundationComponent::applySwing()
     publishDocument();
     swingEditor.setText(juce::String(document.swing().percent(), 3), juce::dontSendNotification);
     playlist.repaint();
+    refreshUndoRedo();
 }
 
 void AudioFoundationComponent::applyClipEdits()
@@ -852,29 +898,48 @@ void AudioFoundationComponent::applyClipEdits()
     if (clip == nullptr)
         return;
 
-    document.setClipTimelineStart(clip->id, core::secondsToTicks(startEditor.getText().getDoubleValue()));
-    document.setClipSourceOffset(clip->id, core::secondsToTicks(offsetEditor.getText().getDoubleValue()));
-    document.setClipDuration(clip->id, core::secondsToTicks(durationEditor.getText().getDoubleValue()));
-    if (!document.setClipGainDb(clip->id, gainEditor.getText().getDoubleValue()))
+    const auto clipId = clip->id;
+    const auto startTicks = core::secondsToTicks(startEditor.getText().getDoubleValue());
+    const auto offsetTicks = core::secondsToTicks(offsetEditor.getText().getDoubleValue());
+    const auto durationTicks = core::secondsToTicks(durationEditor.getText().getDoubleValue());
+    const auto gainDb = gainEditor.getText().getDoubleValue();
+    const auto pan = panSlider.getValue();
+    const auto loopEnabled = loopButton.getToggleState();
+    const auto loopLengthTicks = core::secondsToTicks(loopLengthEditor.getText().getDoubleValue());
+    std::string error;
+    if (!history.perform(document, "Edit Audio Clip", [&]
+        {
+            document.setClipTimelineStart(clipId, startTicks);
+            document.setClipSourceOffset(clipId, offsetTicks);
+            document.setClipDuration(clipId, durationTicks);
+            if (!document.setClipGainDb(clipId, gainDb))
+            {
+                error = "Gain must be between -96 and +24 dB";
+                return false;
+            }
+            if (!document.setClipPan(clipId, pan))
+            {
+                error = "Pan must be between -1 and +1";
+                return false;
+            }
+            document.setClipLoopEnabled(clipId, loopEnabled);
+            document.setClipLoopLength(clipId, loopLengthTicks);
+            const auto validation = core::validateProjectContents(document.contents());
+            if (!validation.empty())
+            {
+                error = validation;
+                return false;
+            }
+            return true;
+        }))
     {
-        setPersistenceMessage("Gain must be between -96 and +24 dB");
-        return;
-    }
-    if (!document.setClipPan(clip->id, panSlider.getValue()))
-    {
-        setPersistenceMessage("Pan must be between -1 and +1");
-        return;
-    }
-    document.setClipLoopEnabled(clip->id, loopButton.getToggleState());
-    document.setClipLoopLength(clip->id, core::secondsToTicks(loopLengthEditor.getText().getDoubleValue()));
-    const auto error = core::validateProjectContents(document.contents());
-    if (!error.empty())
-    {
-        setPersistenceMessage(juce::String::fromUTF8(error.c_str()));
+        if (!error.empty())
+            setPersistenceMessage(juce::String::fromUTF8(error.c_str()));
         return;
     }
     engine.setProject(document);
     timeline.repaint();
+    refreshUndoRedo();
 }
 
 void AudioFoundationComponent::syncEditorsFromDocument()
@@ -939,6 +1004,12 @@ void AudioFoundationComponent::setPersistenceMessage(const juce::String& message
 
 void AudioFoundationComponent::saveProject()
 {
+    if (lastProjectDirectory.isDirectory())
+    {
+        saveProjectTo(lastProjectDirectory);
+        return;
+    }
+
     const auto start = lastProjectDirectory.exists() ? lastProjectDirectory.getParentDirectory() : juce::File{};
     fileChooser = std::make_unique<juce::FileChooser>("Save Project", start, "*.essekstudio");
     const auto browserFlags = juce::FileBrowserComponent::saveMode
@@ -964,17 +1035,25 @@ void AudioFoundationComponent::saveProject()
             directory = directory.getChildFile(folderName + core::projectDirectoryExtension);
         }
 
-        const auto saved = engine::saveProject(directory.getFullPathName().toStdString(), document);
-        if (!saved.ok)
-        {
-            setPersistenceMessage(saved.error.empty() ? "Save failed" : juce::String::fromUTF8(saved.error.c_str()));
-            return;
-        }
-
-        lastProjectDirectory = directory;
-        projectPathLabel.setText(makeLine("Project file", directory.getFullPathName()), juce::dontSendNotification);
-        setPersistenceMessage("Saved");
+        saveProjectTo(directory);
     });
+}
+
+void AudioFoundationComponent::saveProjectTo(const juce::File& directory)
+{
+    const auto saved = engine::saveProject(directory.getFullPathName().toStdString(), document);
+    if (!saved.ok)
+    {
+        setPersistenceMessage(saved.error.empty() ? "Save failed" : juce::String::fromUTF8(saved.error.c_str()));
+        refreshDirtyState();
+        return;
+    }
+
+    lastProjectDirectory = directory;
+    history.markSaved();
+    projectPathLabel.setText(makeLine("Project file", directory.getFullPathName()), juce::dontSendNotification);
+    setPersistenceMessage("Saved");
+    refreshUndoRedo();
 }
 
 void AudioFoundationComponent::openProject()
@@ -999,6 +1078,8 @@ void AudioFoundationComponent::openProject()
         }
 
         document = loaded.document;
+        pianoRollEditor.bind(document);
+        history.clear();
         engine.openProject(document, directory.getFullPathName().toStdString());
         lastProjectDirectory = directory;
         projectPathLabel.setText(makeLine("Project file", directory.getFullPathName()), juce::dontSendNotification);
@@ -1011,6 +1092,7 @@ void AudioFoundationComponent::openProject()
         playlist.refreshFromModel();
         pianoRoll.refreshFromModel();
         browser.refreshFromModel();
+        refreshUndoRedo();
     });
 }
 
@@ -1084,6 +1166,209 @@ void AudioFoundationComponent::refreshStatus()
                                 juce::dontSendNotification);
 
     repaint();
+}
+
+void AudioFoundationComponent::mouseDown(const juce::MouseEvent& event)
+{
+    if (!isTextInputFocused())
+        grabKeyboardFocus();
+    juce::Component::mouseDown(event);
+}
+
+bool AudioFoundationComponent::keyPressed(const juce::KeyPress& key)
+{
+    core::ShortcutPhysicalKey physical = core::ShortcutPhysicalKey::Unknown;
+    if (key == juce::KeyPress::spaceKey)
+        physical = core::ShortcutPhysicalKey::Space;
+    else if (key == juce::KeyPress::deleteKey)
+        physical = core::ShortcutPhysicalKey::Delete;
+    else if (key == juce::KeyPress::backspaceKey)
+        physical = core::ShortcutPhysicalKey::Backspace;
+    else if (key == juce::KeyPress::escapeKey)
+        physical = core::ShortcutPhysicalKey::Escape;
+    else
+    {
+        const auto code = key.getKeyCode();
+        if (code == 'z' || code == 'Z')
+            physical = core::ShortcutPhysicalKey::LetterZ;
+        else if (code == 'y' || code == 'Y')
+            physical = core::ShortcutPhysicalKey::LetterY;
+        else if (code == 's' || code == 'S')
+            physical = core::ShortcutPhysicalKey::LetterS;
+    }
+
+    core::ShortcutModifiers modifiers;
+    modifiers.control = key.getModifiers().isCommandDown();
+    modifiers.shift = key.getModifiers().isShiftDown();
+    modifiers.alt = key.getModifiers().isAltDown();
+    const auto action = core::resolveShortcut(physical, modifiers, isTextInputFocused());
+    if (action == core::ShortcutAction::None)
+        return false;
+    handleGlobalShortcut(action);
+    return true;
+}
+
+void AudioFoundationComponent::handleGlobalShortcut(core::ShortcutAction action)
+{
+    switch (action)
+    {
+        case core::ShortcutAction::Undo:
+            undoEdit();
+            break;
+        case core::ShortcutAction::Redo:
+            redoEdit();
+            break;
+        case core::ShortcutAction::Save:
+            saveProject();
+            break;
+        case core::ShortcutAction::ToggleTransport:
+            if (engine.snapshotStatus().transport.state == engine::TransportState::playing)
+                engine.stop();
+            else
+                engine.play();
+            break;
+        case core::ShortcutAction::Delete:
+            deleteInFocusedEditor();
+            break;
+        case core::ShortcutAction::Cancel:
+            cancelActiveGesture();
+            break;
+        default:
+            break;
+    }
+}
+
+void AudioFoundationComponent::undoEdit()
+{
+    if (!history.undo(document))
+        return;
+    pianoRollEditor.bind(document);
+    pianoRollEditor.resetEditorState();
+    publishDocument();
+    syncEditorsFromDocument();
+    timeline.repaint();
+    channelRack.refreshFromModel();
+    playlist.refreshFromModel();
+    pianoRoll.refreshFromModel();
+    mixer.refreshFromModel();
+    browser.refreshFromModel();
+    refreshUndoRedo();
+}
+
+void AudioFoundationComponent::redoEdit()
+{
+    if (!history.redo(document))
+        return;
+    pianoRollEditor.bind(document);
+    pianoRollEditor.resetEditorState();
+    publishDocument();
+    syncEditorsFromDocument();
+    timeline.repaint();
+    channelRack.refreshFromModel();
+    playlist.refreshFromModel();
+    pianoRoll.refreshFromModel();
+    mixer.refreshFromModel();
+    browser.refreshFromModel();
+    refreshUndoRedo();
+}
+
+void AudioFoundationComponent::refreshUndoRedo()
+{
+    undoButton.setEnabled(history.canUndo());
+    redoButton.setEnabled(history.canRedo());
+    undoButton.setTooltip(juce::String::fromUTF8(history.undoLabel().c_str()));
+    redoButton.setTooltip(juce::String::fromUTF8(history.redoLabel().c_str()));
+    refreshDirtyState();
+}
+
+void AudioFoundationComponent::refreshDirtyState()
+{
+    if (history.isDirty())
+        persistenceLabel.setText(makeLine("Save/Open",
+                                           persistenceMessage.isEmpty() ? juce::String("Unsaved changes")
+                                                                         : persistenceMessage + " (unsaved)"),
+                                juce::dontSendNotification);
+    else
+        persistenceLabel.setText(makeLine("Save/Open",
+                                           persistenceMessage.isEmpty() ? juce::String("Saved")
+                                                                         : persistenceMessage),
+                                juce::dontSendNotification);
+}
+
+void AudioFoundationComponent::deleteInFocusedEditor()
+{
+    const auto action = core::resolveMusicalDelete(isTextInputFocused(),
+                                                    currentEditorSurface(),
+                                                    pianoRoll.hasSelectedNote(),
+                                                    playlist.hasSelectedClip());
+    if (action == core::MusicalDeleteAction::DeleteSelectedNote)
+        pianoRoll.deleteSelected();
+    else if (action == core::MusicalDeleteAction::DeleteSelectedPlaylistClip)
+        playlist.deleteSelectedClip();
+}
+
+void AudioFoundationComponent::cancelActiveGesture()
+{
+    if (!history.gestureActive())
+        return;
+    history.cancelGesture(document);
+    publishDocument();
+    syncEditorsFromDocument();
+    timeline.repaint();
+    channelRack.refreshFromModel();
+    playlist.refreshFromModel();
+    pianoRoll.refreshFromModel();
+    mixer.refreshFromModel();
+    refreshUndoRedo();
+}
+
+bool AudioFoundationComponent::isTextInputFocused() const
+{
+    for (auto* component = juce::Component::getCurrentlyFocusedComponent();
+         component != nullptr;
+         component = component->getParentComponent())
+    {
+        if (dynamic_cast<juce::TextEditor*>(component) != nullptr)
+            return true;
+    }
+    return false;
+}
+
+core::EditorSurface AudioFoundationComponent::currentEditorSurface() const noexcept
+{
+    if (workspacePage == 1)
+        return core::EditorSurface::PianoRoll;
+    if (workspacePage == 2)
+        return core::EditorSurface::Mixer;
+    return core::EditorSurface::Arrangement;
+}
+
+void AudioFoundationComponent::suppressChromeKeyboardFocus()
+{
+    for (auto* button : { static_cast<juce::Component*>(&playButton),
+                          static_cast<juce::Component*>(&stopButton),
+                          static_cast<juce::Component*>(&returnButton),
+                          static_cast<juce::Component*>(&triggerSamplerButton),
+                          static_cast<juce::Component*>(&toneButton),
+                          static_cast<juce::Component*>(&restartButton),
+                          static_cast<juce::Component*>(&closeAudioButton),
+                          static_cast<juce::Component*>(&reopenButton),
+                          static_cast<juce::Component*>(&settingsButton),
+                          static_cast<juce::Component*>(&importButton),
+                          static_cast<juce::Component*>(&saveProjectButton),
+                          static_cast<juce::Component*>(&openProjectButton),
+                          static_cast<juce::Component*>(&undoButton),
+                          static_cast<juce::Component*>(&redoButton),
+                          static_cast<juce::Component*>(&exportWavButton),
+                          static_cast<juce::Component*>(&applyClipButton),
+                          static_cast<juce::Component*>(&loopButton),
+                          static_cast<juce::Component*>(&arrangementTab),
+                          static_cast<juce::Component*>(&pianoRollTab),
+                          static_cast<juce::Component*>(&mixerTab),
+                          static_cast<juce::Component*>(&showBrowserButton) })
+    {
+        button->setWantsKeyboardFocus(false);
+    }
 }
 
 }

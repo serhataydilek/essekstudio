@@ -2,6 +2,7 @@
 
 #include <essekstudio/core/Pattern.h>
 #include <essekstudio/core/ProjectDocument.h>
+#include <essekstudio/core/ProjectHistory.h>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -15,7 +16,7 @@ class ChannelRackComponent final : public juce::Component,
                                     public juce::DragAndDropTarget
 {
 public:
-    explicit ChannelRackComponent(core::ProjectDocument& document);
+    ChannelRackComponent(core::ProjectDocument& document, core::ProjectHistory& history);
     ~ChannelRackComponent() override = default;
 
     void resized() override;
@@ -35,6 +36,7 @@ private:
     {
     public:
         ChannelRowComponent(core::ProjectDocument& document,
+                            core::ProjectHistory& history,
                             core::Pattern& pattern,
                             const core::ChannelRackRowView& row,
                             std::function<void(int)> onEdited,
@@ -48,6 +50,7 @@ private:
         void syncStepColours();
 
         core::ProjectDocument& document;
+        core::ProjectHistory& history;
         core::Pattern& pattern;
         core::EntityId channelId;
         int selectedStep {-1};
@@ -76,6 +79,7 @@ private:
     void selectPatternFromBox();
 
     core::ProjectDocument& document;
+    core::ProjectHistory& history;
     core::EntityId selectedChannelId;
     int selectedStepIndex {-1};
     juce::ComboBox patternBox;

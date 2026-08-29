@@ -16,11 +16,13 @@ const auto stepSelected = juce::Colour(0xffc4a35a);
 } // namespace
 
 ChannelRackComponent::ChannelRowComponent::ChannelRowComponent(core::ProjectDocument& projectDocument,
+                                                               core::ProjectHistory& projectHistory,
                                                                core::Pattern& ownedPattern,
                                                                const core::ChannelRackRowView& row,
                                                                std::function<void(int)> edited,
                                                                std::function<void()> removed)
     : document(projectDocument),
+      history(projectHistory),
       pattern(ownedPattern),
       channelId(row.channelId),
       onEdited(std::move(edited)),
@@ -50,15 +52,21 @@ ChannelRackComponent::ChannelRowComponent::ChannelRowComponent(core::ProjectDocu
         const auto index = mixerBox.getSelectedItemIndex();
         if (index < 0 || index >= static_cast<int>(document.mixerChannels().size()))
             return;
-        document.setPatternChannelMixerChannel(pattern.id(), channelId,
-                                                document.mixerChannels()[static_cast<std::size_t>(index)].id);
+        const auto mixerId = document.mixerChannels()[static_cast<std::size_t>(index)].id;
+        history.perform(document, "Change Channel Mixer Route", [&]
+        {
+            return document.setPatternChannelMixerChannel(pattern.id(), channelId, mixerId);
+        });
         if (onEdited)
             onEdited(selectedStep);
     };
     addAndMakeVisible(removeButton);
     removeButton.onClick = [this]
     {
-        pattern.removeChannel(channelId);
+        history.perform(document, "Remove Pattern Channel", [&]
+        {
+            return pattern.removeChannel(channelId);
+        });
         if (onRemoved)
             onRemoved();
     };
@@ -70,7 +78,7 @@ ChannelRackComponent::ChannelRowComponent::ChannelRowComponent(core::ProjectDocu
         button->setConnectedEdges(juce::Button::ConnectedOnLeft | juce::Button::ConnectedOnRight);
         button->onClick = [this, i]
         {
-            pattern.toggleStep(channelId, i);
+            history.perform(document, "Toggle Step", [&] { return pattern.toggleStep(channelId, i); });
             syncStepColours();
             if (onEdited)
                 onEdited(i);
@@ -123,8 +131,9 @@ void ChannelRackComponent::ChannelRowComponent::resized()
         button->setBounds(bounds.removeFromLeft(stepWidth).reduced(1, 4));
 }
 
-ChannelRackComponent::ChannelRackComponent(core::ProjectDocument& projectDocument)
-    : document(projectDocument)
+ChannelRackComponent::ChannelRackComponent(core::ProjectDocument& projectDocument, core::ProjectHistory& projectHistory)
+    : document(projectDocument),
+      history(projectHistory)
 {
     headerLabel.setColour(juce::Label::textColourId, juce::Colours::white);
     stepCountCaption.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
@@ -169,7 +178,7 @@ ChannelRackComponent::ChannelRackComponent(core::ProjectDocument& projectDocumen
         const auto selected = stepCountBox.getSelectedId();
         if (selected <= 0)
             return;
-        pattern->setStepCount(selected);
+        history.perform(document, "Change Pattern Length", [&] { return pattern->setStepCount(selected); });
         if (selectedStepIndex >= pattern->stepCount())
             selectedStepIndex = -1;
         rebuildRows();
@@ -268,7 +277,19 @@ void ChannelRackComponent::itemDropped(const SourceDetails& details)
         repaint();
         return;
     }
-    const auto result = engine::dropSampleToSelectedPattern(document, source);
+    const auto result = [&]
+    {
+        engine::SampleDropResult dropResult;
+        const auto label = source.kind == engine::SampleSource::Kind::ProjectAsset
+                                ? "Drop Sample to Channel Rack"
+                                : "Import Sample to Channel Rack";
+        history.perform(document, label, [&]
+        {
+            dropResult = engine::dropSampleToSelectedPattern(document, source);
+            return dropResult.ok;
+        });
+        return dropResult;
+    }();
     refreshFromModel();
     if (result.ok)
     {
@@ -361,6 +382,7 @@ void ChannelRackComponent::rebuildRows()
         const auto channelId = row.channelId;
         auto component = std::make_unique<ChannelRowComponent>(
             document,
+            history,
             *pattern,
             row,
             [this, channelId](int stepIndex)
@@ -420,7 +442,10 @@ void ChannelRackComponent::applyRename()
     auto* pattern = editablePattern();
     if (pattern == nullptr)
         return;
-    if (!document.renamePattern(pattern->id(), nameEditor.getText().toStdString()))
+    if (!history.perform(document, "Rename Pattern", [&]
+        {
+            return document.renamePattern(pattern->id(), nameEditor.getText().toStdString());
+        }))
     {
         syncRenameEditor();
         return;
@@ -439,7 +464,10 @@ void ChannelRackComponent::applyVelocity()
     }
 
     const auto velocity = velocityEditor.getText().getIntValue();
-    if (!pattern->setStepVelocity(selectedChannelId, selectedStepIndex, velocity))
+    if (!history.perform(document, "Change Step Velocity", [&]
+        {
+            return pattern->setStepVelocity(selectedChannelId, selectedStepIndex, velocity);
+        }))
     {
         syncVelocityEditor();
         return;
@@ -455,8 +483,12 @@ void ChannelRackComponent::addSelectedAsset()
     const auto index = assetBox.getSelectedItemIndex();
     if (pattern == nullptr || index < 0 || index >= static_cast<int>(selectableAssetIds.size()))
         return;
-    pattern->addChannel(selectableAssetIds[static_cast<std::size_t>(index)],
-                        document.defaultMixerChannelId());
+    history.perform(document, "Add Pattern Channel", [&]
+    {
+        return !pattern->addChannel(selectableAssetIds[static_cast<std::size_t>(index)],
+                                    document.defaultMixerChannelId())
+                    .empty();
+    });
     refreshFromModel();
     notifyEdited();
 }
@@ -478,7 +510,7 @@ void ChannelRackComponent::selectPatternFromBox()
 
 void ChannelRackComponent::createPattern()
 {
-    if (document.createPattern().empty())
+    if (!history.perform(document, "Create Pattern", [&] { return !document.createPattern().empty(); }))
         return;
     selectedChannelId = {};
     selectedStepIndex = -1;
@@ -489,7 +521,10 @@ void ChannelRackComponent::createPattern()
 void ChannelRackComponent::duplicatePattern()
 {
     const auto source = document.selectedPatternId();
-    if (document.duplicatePattern(source).empty())
+    if (!history.perform(document, "Duplicate Pattern", [&]
+        {
+            return !document.duplicatePattern(source).empty();
+        }))
         return;
     selectedChannelId = {};
     selectedStepIndex = -1;
@@ -499,7 +534,10 @@ void ChannelRackComponent::duplicatePattern()
 
 void ChannelRackComponent::deletePattern()
 {
-    if (!document.removePattern(document.selectedPatternId()))
+    if (!history.perform(document, "Delete Pattern", [&]
+        {
+            return document.removePattern(document.selectedPatternId());
+        }))
         return;
     selectedChannelId = {};
     selectedStepIndex = -1;
