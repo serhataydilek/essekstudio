@@ -10,17 +10,20 @@
 #include "PlaylistComponent.h"
 #include "PianoRollComponent.h"
 #include "MixerComponent.h"
+#include "BrowserComponent.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <thread>
 
 namespace essekstudio::app {
 
-class TimelineLaneComponent final : public juce::Component
+class TimelineLaneComponent final : public juce::Component,
+                                    public juce::DragAndDropTarget
 {
 public:
     TimelineLaneComponent(engine::AudioEngine& audioEngine, core::ProjectDocument& projectDocument);
@@ -29,14 +32,25 @@ public:
     void setPlayheadSeconds(double seconds);
     void setPixelsPerSecond(double pixels);
 
+    bool isInterestedInDragSource(const SourceDetails& details) override;
+    void itemDragEnter(const SourceDetails& details) override;
+    void itemDragMove(const SourceDetails& details) override;
+    void itemDragExit(const SourceDetails& details) override;
+    void itemDropped(const SourceDetails& details) override;
+
+    std::function<void(core::EntityId)> onClipDropped;
+
 private:
     engine::AudioEngine& engine;
     core::ProjectDocument& document;
     double playheadSeconds {0.0};
     double pixelsPerSecond {80.0};
+    bool dropArmed {false};
+    int dropPreviewX {-1};
 };
 
 class AudioFoundationComponent final : public juce::Component,
+                                       public juce::DragAndDropContainer,
                                        private juce::Timer
 {
 public:
@@ -63,6 +77,7 @@ private:
     void setPersistenceMessage(const juce::String& message);
     void syncClipMixerChoices();
     void showWorkspace(int page);
+    void prepareImportedAsset(const core::EntityId& assetId);
 
     engine::AudioEngine& engine;
     core::ProjectDocument document;
@@ -131,6 +146,10 @@ private:
     ChannelRackComponent channelRack;
     PianoRollComponent pianoRoll;
     MixerComponent mixer;
+    BrowserComponent browser;
+    juce::TextButton showBrowserButton { ">" };
+    int browserWidth {228};
+    bool browserCollapsed {false};
     juce::TextButton arrangementTab { "Arrangement" };
     juce::TextButton pianoRollTab { "Piano Roll" };
     juce::TextButton mixerTab { "Mixer" };

@@ -1,10 +1,12 @@
 #include "AudioFoundationComponent.h"
+#include "SampleDrag.h"
 
 #include <essekstudio/core/MusicalTime.h>
 #include <essekstudio/core/Swing.h>
 #include <essekstudio/core/Tempo.h>
 #include <essekstudio/core/TimelineTime.h>
 #include <essekstudio/engine/ProjectIo.h>
+#include <essekstudio/engine/SampleWorkflow.h>
 #include <essekstudio/engine/TestToneRenderer.h>
 
 #include <cmath>
@@ -54,57 +56,113 @@ void TimelineLaneComponent::setPixelsPerSecond(double pixels)
 void TimelineLaneComponent::paint(juce::Graphics& graphics)
 {
     graphics.fillAll(juce::Colour(0xff101010));
-    graphics.setColour(juce::Colour(0xff2a2a2a));
-    graphics.drawRect(getLocalBounds());
+    graphics.setColour(dropArmed ? juce::Colour(0xff5aa070) : juce::Colour(0xff2a2a2a));
+    graphics.drawRect(getLocalBounds(), dropArmed ? 2 : 1);
 
-    const auto* clip = document.firstClip();
-    if (clip != nullptr)
+    for (const auto& track : document.tracks())
     {
-        const auto startSeconds = core::ticksToSeconds(clip->timelineStartTicks);
-        const auto durationSeconds = juce::jmax(0.05, core::ticksToSeconds(clip->durationTicks));
-        const float x = static_cast<float>(startSeconds * pixelsPerSecond);
-        const float width = static_cast<float>(durationSeconds * pixelsPerSecond);
-        auto clipBounds = juce::Rectangle<float>(x + 4.0f, 10.0f, width, static_cast<float>(getHeight() - 20));
-        graphics.setColour(juce::Colour(0xff244a38));
-        graphics.fillRoundedRectangle(clipBounds, 4.0f);
-        graphics.setColour(accent);
-        graphics.drawRoundedRectangle(clipBounds, 4.0f, 1.0f);
-
-        if (const auto* prepared = engine.preparedAsset(clip->assetId))
+        for (const auto& clip : track.clips)
         {
-            const auto& envelope = prepared->waveform;
-            if (envelope.bucketCount > 1 && envelope.minima.size() == envelope.maxima.size())
-            {
-                juce::Path path;
-                const float mid = clipBounds.getCentreY();
-                const float amp = clipBounds.getHeight() * 0.42f;
-                for (int i = 0; i < envelope.bucketCount; ++i)
-                {
-                    const float px = clipBounds.getX()
-                                     + clipBounds.getWidth() * static_cast<float>(i)
-                                           / static_cast<float>(envelope.bucketCount - 1);
-                    const float py = mid - envelope.maxima[static_cast<std::size_t>(i)] * amp;
-                    if (i == 0)
-                        path.startNewSubPath(px, py);
-                    else
-                        path.lineTo(px, py);
-                }
-                graphics.setColour(juce::Colour(0xff8fd5b0));
-                graphics.strokePath(path, juce::PathStrokeType(1.2f));
-            }
-        }
+            const auto startSeconds = core::ticksToSeconds(clip.timelineStartTicks);
+            const auto durationSeconds = juce::jmax(0.05, core::ticksToSeconds(clip.durationTicks));
+            const float x = static_cast<float>(startSeconds * pixelsPerSecond);
+            const float width = static_cast<float>(durationSeconds * pixelsPerSecond);
+            auto clipBounds = juce::Rectangle<float>(x + 4.0f, 10.0f, width, static_cast<float>(getHeight() - 20));
+            graphics.setColour(juce::Colour(0xff244a38));
+            graphics.fillRoundedRectangle(clipBounds, 4.0f);
+            graphics.setColour(accent);
+            graphics.drawRoundedRectangle(clipBounds, 4.0f, 1.0f);
 
-        graphics.setColour(juce::Colours::white);
-        graphics.setFont(12.0f);
-        auto name = juce::String("clip");
-        if (const auto* asset = document.findAsset(clip->assetId))
-            name = asset->originalFileName;
-        graphics.drawText(name, clipBounds.reduced(6.0f, 4.0f).toNearestInt(), juce::Justification::topLeft);
+            if (const auto* prepared = engine.preparedAsset(clip.assetId))
+            {
+                const auto& envelope = prepared->waveform;
+                if (envelope.bucketCount > 1 && envelope.minima.size() == envelope.maxima.size())
+                {
+                    juce::Path path;
+                    const float mid = clipBounds.getCentreY();
+                    const float amp = clipBounds.getHeight() * 0.42f;
+                    for (int i = 0; i < envelope.bucketCount; ++i)
+                    {
+                        const float px = clipBounds.getX()
+                                         + clipBounds.getWidth() * static_cast<float>(i)
+                                               / static_cast<float>(envelope.bucketCount - 1);
+                        const float py = mid - envelope.maxima[static_cast<std::size_t>(i)] * amp;
+                        if (i == 0)
+                            path.startNewSubPath(px, py);
+                        else
+                            path.lineTo(px, py);
+                    }
+                    graphics.setColour(juce::Colour(0xff8fd5b0));
+                    graphics.strokePath(path, juce::PathStrokeType(1.2f));
+                }
+            }
+
+            graphics.setColour(juce::Colours::white);
+            graphics.setFont(12.0f);
+            auto name = juce::String("clip");
+            if (const auto* asset = document.findAsset(clip.assetId))
+                name = asset->originalFileName;
+            graphics.drawText(name, clipBounds.reduced(6.0f, 4.0f).toNearestInt(), juce::Justification::topLeft);
+        }
+    }
+
+    if (dropArmed && dropPreviewX >= 0)
+    {
+        const float x = static_cast<float>(dropPreviewX);
+        graphics.setColour(juce::Colour(0x665aa070));
+        graphics.fillRect(x, 8.0f, 48.0f, static_cast<float>(getHeight() - 16));
+        graphics.setColour(juce::Colour(0xff8fd5b0));
+        graphics.drawRect(x, 8.0f, 48.0f, static_cast<float>(getHeight() - 16), 1.0f);
     }
 
     const float playX = 4.0f + static_cast<float>(playheadSeconds * pixelsPerSecond);
     graphics.setColour(juce::Colours::white);
     graphics.drawLine(playX, 0.0f, playX, static_cast<float>(getHeight()), 1.2f);
+}
+
+bool TimelineLaneComponent::isInterestedInDragSource(const SourceDetails& details)
+{
+    engine::SampleSource source;
+    return parseSampleDragDescription(details.description, source);
+}
+
+void TimelineLaneComponent::itemDragEnter(const SourceDetails& details)
+{
+    dropArmed = true;
+    dropPreviewX = details.localPosition.x;
+    repaint();
+}
+
+void TimelineLaneComponent::itemDragMove(const SourceDetails& details)
+{
+    dropPreviewX = details.localPosition.x;
+    repaint();
+}
+
+void TimelineLaneComponent::itemDragExit(const SourceDetails&)
+{
+    dropArmed = false;
+    dropPreviewX = -1;
+    repaint();
+}
+
+void TimelineLaneComponent::itemDropped(const SourceDetails& details)
+{
+    dropArmed = false;
+    dropPreviewX = -1;
+    engine::SampleSource source;
+    if (!parseSampleDragDescription(details.description, source))
+    {
+        repaint();
+        return;
+    }
+    const auto ticks = engine::timelineTicksFromArrangementX(details.localPosition.x,
+                                                          engine::arrangementLaneOriginX,
+                                                          pixelsPerSecond);
+    const auto result = engine::dropSampleToArrangement(document, source, ticks);
+    if (result.ok && onClipDropped)
+        onClipDropped(result.assetId);
+    repaint();
 }
 
 AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEngine)
@@ -114,6 +172,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
       channelRack(document),
       pianoRoll(pianoRollEditor, document),
       mixer(document),
+      browser(document),
       deviceSelector(audioEngine.deviceManager(), 0, 0, 1, 2, false, false, true, false)
 {
     pianoRollEditor.bind(document);
@@ -181,6 +240,9 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     addAndMakeVisible(channelRack);
     addAndMakeVisible(pianoRoll);
     addAndMakeVisible(mixer);
+    addAndMakeVisible(browser);
+    addAndMakeVisible(showBrowserButton);
+    showBrowserButton.setVisible(false);
     addAndMakeVisible(arrangementTab);
     addAndMakeVisible(pianoRollTab);
     addAndMakeVisible(mixerTab);
@@ -266,10 +328,15 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
                     asset->sourceChannelCount = prepared->channelCount;
                     asset->sourceFrameCount = prepared->frameCount;
                     asset->missing = false;
-                    if (auto* clip = document.firstClip(); clip != nullptr && clip->durationTicks == 0)
+                    const auto duration = core::samplesToTicks(prepared->frameCount,
+                                                              std::llround(prepared->sourceSampleRate));
+                    for (const auto& track : document.tracks())
                     {
-                        clip->durationTicks = core::samplesToTicks(prepared->frameCount,
-                                                                   std::llround(prepared->sourceSampleRate));
+                        for (const auto& clip : track.clips)
+                        {
+                            if (clip.assetId == assetId && clip.durationTicks == 0)
+                                document.setClipDuration(clip.id, duration);
+                        }
                     }
                 }
             }
@@ -284,6 +351,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
         timeline.repaint();
         channelRack.refreshFromModel();
         playlist.refreshFromModel();
+        browser.refreshFromModel();
     });
 
     engine.setProject(document);
@@ -291,6 +359,16 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     {
         publishDocument();
         playlist.refreshFromModel();
+    };
+    channelRack.onSampleDropped = [this](core::EntityId assetId)
+    {
+        prepareImportedAsset(assetId);
+    };
+    timeline.onClipDropped = [this](core::EntityId assetId)
+    {
+        prepareImportedAsset(assetId);
+        publishDocument();
+        syncEditorsFromDocument();
     };
     playlist.onPlaylistEdited = [this]
     {
@@ -323,6 +401,24 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     arrangementTab.onClick = [this] { showWorkspace(0); };
     pianoRollTab.onClick = [this] { showWorkspace(1); };
     mixerTab.onClick = [this] { showWorkspace(2); };
+    browser.onWidthChanged = [this](int width)
+    {
+        browserWidth = width;
+        resized();
+    };
+    browser.onCollapsedChanged = [this](bool collapsed)
+    {
+        browserCollapsed = collapsed;
+        showBrowserButton.setVisible(collapsed);
+        resized();
+    };
+    showBrowserButton.onClick = [this]
+    {
+        browserCollapsed = false;
+        browser.setCollapsed(false);
+        showBrowserButton.setVisible(false);
+        resized();
+    };
     projectPathLabel.setText(makeLine("Project file", "-"), juce::dontSendNotification);
     setPersistenceMessage("No project file");
     refreshStatus();
@@ -473,6 +569,20 @@ void AudioFoundationComponent::resized()
     mixerTab.setBounds(workspaceTabs.removeFromLeft(80));
     bounds.removeFromTop(8);
 
+    if (browserCollapsed)
+    {
+        showBrowserButton.setBounds(bounds.removeFromLeft(22));
+        bounds.removeFromLeft(4);
+        browser.setVisible(false);
+    }
+    else
+    {
+        showBrowserButton.setVisible(false);
+        browser.setVisible(true);
+        browser.setBounds(bounds.removeFromLeft(browserWidth));
+        bounds.removeFromLeft(6);
+    }
+
     if (pianoRoll.isVisible())
     {
         pianoRoll.setBounds(bounds);
@@ -524,6 +634,7 @@ void AudioFoundationComponent::importWav()
         channelRack.refreshFromModel();
         playlist.refreshFromModel();
         pianoRoll.refreshAssets();
+        browser.refreshFromModel();
     });
 }
 
@@ -675,6 +786,16 @@ void AudioFoundationComponent::publishDocument()
     engine.setProject(document);
 }
 
+void AudioFoundationComponent::prepareImportedAsset(const core::EntityId& assetId)
+{
+    if (const auto* asset = document.findAsset(assetId); asset != nullptr && !asset->sourcePath.empty())
+        engine.prepareAsset(assetId, asset->sourcePath);
+    browser.refreshFromModel();
+    channelRack.refreshFromModel();
+    pianoRoll.refreshAssets();
+    timeline.repaint();
+}
+
 void AudioFoundationComponent::showWorkspace(int page)
 {
     const bool arrangement = page == 0;
@@ -787,7 +908,8 @@ void AudioFoundationComponent::syncEditorsFromDocument()
     bpmEditor.setText(juce::String(document.tempo().bpm(), 3), juce::dontSendNotification);
     swingEditor.setText(juce::String(document.swing().percent(), 3), juce::dontSendNotification);
     syncClipMixerChoices();
-    mixer.refreshFromModel();
+        mixer.refreshFromModel();
+        browser.refreshFromModel();
 }
 
 void AudioFoundationComponent::syncClipMixerChoices()
@@ -888,6 +1010,7 @@ void AudioFoundationComponent::openProject()
         channelRack.refreshFromModel();
         playlist.refreshFromModel();
         pianoRoll.refreshFromModel();
+        browser.refreshFromModel();
     });
 }
 

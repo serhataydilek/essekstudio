@@ -1,5 +1,8 @@
 ﻿#include "ChannelRackComponent.h"
 
+#include <essekstudio/engine/SampleWorkflow.h>
+#include "SampleDrag.h"
+
 namespace essekstudio::app {
 namespace {
 
@@ -186,8 +189,8 @@ void ChannelRackComponent::paint(juce::Graphics& graphics)
 {
     graphics.setColour(rackBackground);
     graphics.fillRoundedRectangle(getLocalBounds().toFloat(), 4.0f);
-    graphics.setColour(rackBorder);
-    graphics.drawRoundedRectangle(getLocalBounds().toFloat(), 4.0f, 1.0f);
+    graphics.setColour(dropArmed ? juce::Colour(0xff5aa070) : rackBorder);
+    graphics.drawRoundedRectangle(getLocalBounds().toFloat(), 4.0f, dropArmed ? 2.0f : 1.0f);
 }
 
 void ChannelRackComponent::resized()
@@ -236,6 +239,44 @@ void ChannelRackComponent::notifyEdited()
 {
     if (onPatternEdited)
         onPatternEdited();
+}
+
+bool ChannelRackComponent::isInterestedInDragSource(const SourceDetails& details)
+{
+    engine::SampleSource source;
+    return parseSampleDragDescription(details.description, source);
+}
+
+void ChannelRackComponent::itemDragEnter(const SourceDetails&)
+{
+    dropArmed = true;
+    repaint();
+}
+
+void ChannelRackComponent::itemDragExit(const SourceDetails&)
+{
+    dropArmed = false;
+    repaint();
+}
+
+void ChannelRackComponent::itemDropped(const SourceDetails& details)
+{
+    dropArmed = false;
+    engine::SampleSource source;
+    if (!parseSampleDragDescription(details.description, source))
+    {
+        repaint();
+        return;
+    }
+    const auto result = engine::dropSampleToSelectedPattern(document, source);
+    refreshFromModel();
+    if (result.ok)
+    {
+        if (onSampleDropped)
+            onSampleDropped(result.assetId);
+        notifyEdited();
+    }
+    repaint();
 }
 
 void ChannelRackComponent::refreshFromModel()

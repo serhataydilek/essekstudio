@@ -11,7 +11,8 @@
 
 namespace essekstudio::app {
 
-class ChannelRackComponent final : public juce::Component
+class ChannelRackComponent final : public juce::Component,
+                                    public juce::DragAndDropTarget
 {
 public:
     explicit ChannelRackComponent(core::ProjectDocument& document);
@@ -21,7 +22,13 @@ public:
     void paint(juce::Graphics& graphics) override;
     void refreshFromModel();
 
+    bool isInterestedInDragSource(const SourceDetails& details) override;
+    void itemDragEnter(const SourceDetails& details) override;
+    void itemDragExit(const SourceDetails& details) override;
+    void itemDropped(const SourceDetails& details) override;
+
     std::function<void()> onPatternEdited;
+    std::function<void(core::EntityId)> onSampleDropped;
 
 private:
     class ChannelRowComponent final : public juce::Component
@@ -88,6 +95,7 @@ private:
     std::vector<std::unique_ptr<ChannelRowComponent>> rows;
     std::vector<core::EntityId> selectableAssetIds;
     bool rebuildingSelector {false};
+    bool dropArmed {false};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ChannelRackComponent)
 };
