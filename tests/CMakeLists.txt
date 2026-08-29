@@ -24,6 +24,7 @@ add_executable(essekstudio_tests
     SampleWorkflowTests.cpp
     MidiImportTests.cpp
     LiveMidiTests.cpp
+    HostedPluginTests.cpp
     ProjectHistoryTests.cpp
 )
 
