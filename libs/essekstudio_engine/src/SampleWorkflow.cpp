@@ -1,5 +1,7 @@
 #include <essekstudio/engine/SampleWorkflow.h>
 #include <essekstudio/core/EntityId.h>
+#include <essekstudio/core/MusicalTime.h>
+#include <essekstudio/core/Tempo.h>
 #include <essekstudio/core/TimelineTime.h>
 #include <essekstudio/engine/WavDecoder.h>
 
@@ -159,6 +161,30 @@ std::int64_t timelineTicksFromArrangementX(int x, int originX, double pixelsPerS
     if (!(seconds > 0.0) || !std::isfinite(seconds))
         return 0;
     return core::secondsToTicks(seconds);
+}
+
+core::MusicalTick musicalTicksFromArrangementX(int x,
+                                               int originX,
+                                               double pixelsPerSecond,
+                                               std::int64_t milliBpm) noexcept
+{
+    if (!(pixelsPerSecond > 0.0) || !std::isfinite(pixelsPerSecond) || !core::isValidMilliBpm(milliBpm))
+        return 0;
+    const double seconds = static_cast<double>(x - originX) / pixelsPerSecond;
+    if (!(seconds > 0.0) || !std::isfinite(seconds))
+        return 0;
+
+    const double ticks = seconds * static_cast<double>(milliBpm)
+                         * static_cast<double>(core::ticksPerQuarter)
+                         / static_cast<double>(core::musicalTickSampleNumerator);
+    if (!std::isfinite(ticks) || ticks < 0.0)
+        return 0;
+    const auto rounded = std::llround(ticks);
+    if (rounded < 0)
+        return 0;
+    if (rounded > core::maxMusicalTick)
+        return core::maxMusicalTick;
+    return rounded;
 }
 
 } // namespace essekstudio::engine

@@ -1,6 +1,8 @@
 #include "PianoRollComponent.h"
+#include "SampleDrag.h"
 
 #include <essekstudio/core/MusicalTime.h>
+#include <essekstudio/engine/MidiImport.h>
 
 namespace essekstudio::app {
 namespace {
@@ -363,6 +365,9 @@ PianoRollComponent::PianoRollComponent(core::PianoRollEditor& rollEditor,
     addAndMakeVisible(startEditor);
     addAndMakeVisible(lengthEditor);
     addAndMakeVisible(velocityEditor);
+    sourceHintLabel.setColour(juce::Label::textColourId, juce::Colour(0xffc4a35a));
+    sourceHintLabel.setFont(juce::FontOptions(12.0f));
+    addAndMakeVisible(sourceHintLabel);
 
     keyViewport.setViewedComponent(&keyboard, false);
     gridViewport.setViewedComponent(&grid, false);
@@ -415,6 +420,8 @@ void PianoRollComponent::resized()
     toolbar.removeFromLeft(6);
     velocityCaption.setBounds(toolbar.removeFromLeft(28));
     velocityEditor.setBounds(toolbar.removeFromLeft(48));
+    toolbar.removeFromLeft(8);
+    sourceHintLabel.setBounds(toolbar);
 
     bounds.removeFromTop(4);
     auto rulerRow = bounds.removeFromTop(18);
@@ -429,8 +436,8 @@ void PianoRollComponent::resized()
 void PianoRollComponent::paint(juce::Graphics& graphics)
 {
     graphics.fillAll(rollBackground);
-    graphics.setColour(juce::Colour(0xff2a2a2a));
-    graphics.drawRect(getLocalBounds());
+    graphics.setColour(dropArmed ? juce::Colour(0xff5aa070) : juce::Colour(0xff2a2a2a));
+    graphics.drawRect(getLocalBounds(), dropArmed ? 2 : 1);
 }
 
 void PianoRollComponent::refreshFromModel()
@@ -538,6 +545,9 @@ void PianoRollComponent::applyInspector()
 
 void PianoRollComponent::syncInspector()
 {
+    const auto hasSource = !editor.sequence().assetId().empty();
+    sourceHintLabel.setText(hasSource ? juce::String() : juce::String("Silent until Source is assigned"),
+                            juce::dontSendNotification);
     rootEditor.setText(juce::String(editor.sequence().rootPitch()), juce::dontSendNotification);
     rootNameLabel.setText(juce::String(core::midiPitchName(editor.sequence().rootPitch())),
                           juce::dontSendNotification);
@@ -621,6 +631,48 @@ void PianoRollComponent::notifyEdited()
 {
     if (onEdited)
         onEdited();
+}
+
+bool PianoRollComponent::isInterestedInDragSource(const SourceDetails& details)
+{
+    std::string path;
+    return parseMidiFileDragDescription(details.description, path);
+}
+
+void PianoRollComponent::itemDragEnter(const SourceDetails&)
+{
+    dropArmed = true;
+    repaint();
+}
+
+void PianoRollComponent::itemDragExit(const SourceDetails&)
+{
+    dropArmed = false;
+    repaint();
+}
+
+void PianoRollComponent::itemDropped(const SourceDetails& details)
+{
+    dropArmed = false;
+    std::string path;
+    if (!parseMidiFileDragDescription(details.description, path))
+    {
+        repaint();
+        return;
+    }
+
+    engine::MidiImportApplyResult result;
+    history.perform(document, "Import MIDI to Piano Roll", [&]
+    {
+        result = engine::importMidiToPianoRoll(document, path);
+        return result.ok;
+    });
+    refreshFromModel();
+    if (onImportStatus)
+        onImportStatus(result.ok, result.ok ? result.message : result.error);
+    if (result.ok)
+        notifyEdited();
+    repaint();
 }
 
 void PianoRollComponent::scrollToDefaultPitch()

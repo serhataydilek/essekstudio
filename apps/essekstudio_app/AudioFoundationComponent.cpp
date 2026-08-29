@@ -196,8 +196,8 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     for (auto* label : { &deviceLabel, &typeLabel, &sampleRateLabel, &bufferLabel,
                          &statusLabel, &cpuLabel, &xrunLabel, &availableTypesLabel,
                          &preferencesLabel, &transportStateLabel, &transportTimeLabel,
-                         &transportSamplesLabel, &errorLabel, &projectStatusLabel,
-                         &projectPathLabel,                          &persistenceLabel, &assetLabel, &samplerLabel, &meterCaption,
+                         &transportSamplesLabel, &errorLabel,                          &projectStatusLabel,
+                         &projectPathLabel,                          &persistenceLabel, &importStatusLabel, &assetLabel, &samplerLabel, &meterCaption,
                          &startCaption, &offsetCaption, &durationCaption, &gainCaption,
                          &panCaption, &mixerCaption, &loopLengthCaption, &exportRateCaption, &exportStatusLabel,
                          &bpmCaption, &swingCaption, &modeCaption })
@@ -393,11 +393,29 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     {
         publishDocument();
         channelRack.refreshFromModel();
+        pianoRoll.refreshFromModel();
+        refreshUndoRedo();
+    };
+    playlist.onImportStatus = [this](bool, const std::string& message)
+    {
+        importStatusLabel.setText(makeLine("Import", message.empty() ? "-" : juce::String::fromUTF8(message.c_str())),
+                                  juce::dontSendNotification);
+        pianoRoll.refreshFromModel();
+        playlist.refreshFromModel();
         refreshUndoRedo();
     };
     pianoRoll.onEdited = [this]
     {
         publishDocument();
+        refreshUndoRedo();
+    };
+    pianoRoll.onImportStatus = [this](bool, const std::string& message)
+    {
+        importStatusLabel.setText(makeLine("Import", message.empty() ? "-" : juce::String::fromUTF8(message.c_str())),
+                                  juce::dontSendNotification);
+        pianoRoll.refreshFromModel();
+        playlist.refreshFromModel();
+        channelRack.refreshFromModel();
         refreshUndoRedo();
     };
     mixer.onEdited = [this]
@@ -507,6 +525,7 @@ void AudioFoundationComponent::resized()
     projectStatusLabel.setBounds(row());
     projectPathLabel.setBounds(row());
     persistenceLabel.setBounds(row());
+    importStatusLabel.setBounds(row());
     assetLabel.setBounds(row());
     samplerLabel.setBounds(row());
     bounds.removeFromTop(6);
@@ -1140,6 +1159,8 @@ void AudioFoundationComponent::refreshStatus()
         projectPathLabel.setText(makeLine("Project file", "-"), juce::dontSendNotification);
     persistenceLabel.setText(makeLine("Save/Open", persistenceMessage.isEmpty() ? "-" : persistenceMessage),
                              juce::dontSendNotification);
+    if (importStatusLabel.getText().isEmpty())
+        importStatusLabel.setText(makeLine("Import", "-"), juce::dontSendNotification);
     if (!exportRateInitialised)
     {
         if (engine::isSupportedExportSampleRate(status.sampleRate))

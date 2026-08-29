@@ -1,6 +1,7 @@
 #pragma once
 
 #include <essekstudio/core/EntityId.h>
+#include <essekstudio/core/MusicalTime.h>
 #include <essekstudio/core/ProjectDocument.h>
 
 #include <cstdint>
@@ -10,6 +11,7 @@
 namespace essekstudio::engine {
 
 inline constexpr int arrangementLaneOriginX = 4;
+inline constexpr int playlistLaneOriginX = 8;
 inline constexpr double defaultArrangementPixelsPerSecond = 80.0;
 
 struct SampleSource
@@ -46,5 +48,9 @@ struct SampleDropResult
                                                        std::int64_t timelineStartTicks);
 
 [[nodiscard]] std::int64_t timelineTicksFromArrangementX(int x, int originX, double pixelsPerSecond) noexcept;
+[[nodiscard]] core::MusicalTick musicalTicksFromArrangementX(int x,
+                                                             int originX,
+                                                             double pixelsPerSecond,
+                                                             std::int64_t milliBpm) noexcept;
 
 } // namespace essekstudio::engine

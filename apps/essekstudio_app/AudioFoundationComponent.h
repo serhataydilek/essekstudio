@@ -118,6 +118,7 @@ private:
     juce::Label projectStatusLabel;
     juce::Label projectPathLabel;
     juce::Label persistenceLabel;
+    juce::Label importStatusLabel;
     juce::Label assetLabel;
     juce::Label samplerLabel;
     juce::Label meterCaption;

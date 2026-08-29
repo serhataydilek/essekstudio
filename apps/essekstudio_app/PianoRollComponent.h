@@ -10,7 +10,8 @@
 
 namespace essekstudio::app {
 
-class PianoRollComponent final : public juce::Component
+class PianoRollComponent final : public juce::Component,
+                                 public juce::DragAndDropTarget
 {
 public:
     PianoRollComponent(core::PianoRollEditor& editor,
@@ -25,7 +26,13 @@ public:
     void deleteSelected();
     [[nodiscard]] bool hasSelectedNote() const;
 
+    bool isInterestedInDragSource(const SourceDetails& details) override;
+    void itemDragEnter(const SourceDetails& details) override;
+    void itemDragExit(const SourceDetails& details) override;
+    void itemDropped(const SourceDetails& details) override;
+
     std::function<void()> onEdited;
+    std::function<void(bool ok, const std::string& message)> onImportStatus;
 
 private:
     class KeyboardStrip final : public juce::Component
@@ -129,11 +136,13 @@ private:
     juce::TextEditor lengthEditor;
     juce::Label velocityCaption;
     juce::TextEditor velocityEditor;
+    juce::Label sourceHintLabel;
     std::vector<core::EntityId> selectableAssetIds;
     bool rebuildingAssets {false};
     bool rebuildingMixer {false};
     bool rebuildingSelector {false};
     bool scrolledToDefault {false};
+    bool dropArmed {false};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PianoRollComponent)
 };

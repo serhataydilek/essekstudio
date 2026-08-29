@@ -11,7 +11,8 @@
 
 namespace essekstudio::app {
 
-class PlaylistComponent final : public juce::Component
+class PlaylistComponent final : public juce::Component,
+                                 public juce::DragAndDropTarget
 {
 public:
     PlaylistComponent(engine::AudioEngine& audioEngine,
@@ -27,7 +28,14 @@ public:
     void deleteSelectedClip();
     [[nodiscard]] bool hasSelectedClip() const noexcept;
 
+    bool isInterestedInDragSource(const SourceDetails& details) override;
+    void itemDragEnter(const SourceDetails& details) override;
+    void itemDragMove(const SourceDetails& details) override;
+    void itemDragExit(const SourceDetails& details) override;
+    void itemDropped(const SourceDetails& details) override;
+
     std::function<void()> onPlaylistEdited;
+    std::function<void(bool ok, const std::string& message)> onImportStatus;
 
 private:
     enum class ClipKind
@@ -62,6 +70,7 @@ private:
     juce::TextButton addPianoRollButton { "Add Piano Roll Clip" };
     juce::TextButton applyButton { "Apply" };
     juce::TextButton deleteButton { "Delete Clip" };
+    bool dropArmed {false};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PlaylistComponent)
 };

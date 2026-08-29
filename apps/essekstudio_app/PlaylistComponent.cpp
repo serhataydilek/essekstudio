@@ -1,7 +1,10 @@
 #include "PlaylistComponent.h"
+#include "SampleDrag.h"
 
 #include <essekstudio/core/MusicalTime.h>
 #include <essekstudio/core/Swing.h>
+#include <essekstudio/engine/MidiImport.h>
+#include <essekstudio/engine/SampleWorkflow.h>
 
 namespace essekstudio::app {
 namespace {
@@ -109,8 +112,8 @@ void PlaylistComponent::resized()
 void PlaylistComponent::paint(juce::Graphics& graphics)
 {
     graphics.fillAll(laneBackground);
-    graphics.setColour(juce::Colour(0xff2a2a2a));
-    graphics.drawRect(getLocalBounds());
+    graphics.setColour(dropArmed ? juce::Colour(0xff5aa070) : juce::Colour(0xff2a2a2a));
+    graphics.drawRect(getLocalBounds(), dropArmed ? 2 : 1);
 
     const auto rate = static_cast<std::int64_t>(sampleRate());
     const auto milliBpm = document.tempo().milliBpm();
@@ -122,6 +125,11 @@ void PlaylistComponent::paint(juce::Graphics& graphics)
     graphics.setColour(juce::Colour(0xff1a1a1a));
     graphics.fillRect(patternBounds);
     graphics.fillRect(pianoBounds);
+    if (dropArmed)
+    {
+        graphics.setColour(juce::Colour(0x335aa070));
+        graphics.fillRect(pianoBounds);
+    }
     graphics.setColour(juce::Colour(0xff888888));
     graphics.setFont(11.0f);
     graphics.drawText("Pattern", patternBounds.withWidth(52).reduced(2, 0), juce::Justification::centredLeft);
@@ -364,6 +372,70 @@ void PlaylistComponent::applyPlacement()
     refreshFromModel();
     if (onPlaylistEdited)
         onPlaylistEdited();
+}
+
+bool PlaylistComponent::isInterestedInDragSource(const SourceDetails& details)
+{
+    std::string path;
+    return parseMidiFileDragDescription(details.description, path);
+}
+
+void PlaylistComponent::itemDragEnter(const SourceDetails&)
+{
+    dropArmed = true;
+    repaint();
+}
+
+void PlaylistComponent::itemDragMove(const SourceDetails&)
+{
+    dropArmed = true;
+    repaint();
+}
+
+void PlaylistComponent::itemDragExit(const SourceDetails&)
+{
+    dropArmed = false;
+    repaint();
+}
+
+void PlaylistComponent::itemDropped(const SourceDetails& details)
+{
+    dropArmed = false;
+    std::string path;
+    if (!parseMidiFileDragDescription(details.description, path))
+    {
+        repaint();
+        return;
+    }
+    if (!pianoRollLane().contains(details.localPosition))
+    {
+        if (onImportStatus)
+            onImportStatus(false, "Drop MIDI on the Piano Roll lane");
+        repaint();
+        return;
+    }
+
+    const auto startTick = essekstudio::engine::musicalTicksFromArrangementX(details.localPosition.x,
+                                                                essekstudio::engine::playlistLaneOriginX,
+                                                                pixelsPerSecond(),
+                                                                document.tempo().milliBpm());
+    essekstudio::engine::MidiImportApplyResult result;
+    history.perform(document, "Import MIDI to Arrangement", [&]
+    {
+        result = essekstudio::engine::importMidiToArrangement(document, path, startTick);
+        return result.ok;
+    });
+    if (result.ok && !result.clipIds.empty())
+    {
+        selectedClipId = result.clipIds.front();
+        selectedKind = ClipKind::PianoRoll;
+    }
+    refreshFromModel();
+    if (onImportStatus)
+        onImportStatus(result.ok, result.ok ? result.message : result.error);
+    if (result.ok && onPlaylistEdited)
+        onPlaylistEdited();
+    repaint();
 }
 
 } // namespace essekstudio::app
