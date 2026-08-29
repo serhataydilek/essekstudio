@@ -2,7 +2,7 @@
 
 A project is a directory whose name ends in `.essekstudio` and contains `project.json`. Audio files stay at their referenced paths; this phase does not copy, collect, or rewrite media.
 
-The current write format is **schemaVersion 8**. Schema 1, 2, 3, 4, 5, 6, and 7 remain readable. Unknown, missing, or future (`> 8`) `schemaVersion` values are rejected and the currently open document is left unchanged. Opening a schema-1, schema-2, schema-3, schema-4, schema-5, schema-6, or schema-7 file does not rewrite it; the migrated document exists only in memory until the user saves, which writes schema 8. Browser UI state and undo/redo history are session-only and are never serialized.
+The current write format is **schemaVersion 8**. Schema 1, 2, 3, 4, 5, 6, and 7 remain readable. Unknown, missing, or future (`> 8`) `schemaVersion` values are rejected and the currently open document is left unchanged. Opening a schema-1, schema-2, schema-3, schema-4, schema-5, schema-6, or schema-7 file does not rewrite it; the migrated document exists only in memory until the user saves, which writes schema 8. Browser UI state, undo/redo history, and MIDI import provenance (original bytes, file PPQ, source path) are session-only or discarded after conversion and are never serialized. Imported MIDI notes persist as ordinary Piano Roll fields.
 
 Saves write `project.json.tmp` in the project directory, flush that file, then replace `project.json` with `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`. If the temporary write fails, the existing `project.json` is not touched. If the replace fails, save reports failure.
 

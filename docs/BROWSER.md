@@ -1,8 +1,8 @@
-# Browser and sample drag/drop (Phase 5C)
+# Browser and sample/MIDI drag/drop (Phase 5C / 5E)
 
-Phase 5C adds a persistent left **Browser** panel so samples enter the project by drag/drop instead of only the Import WAV button.
+Phase 5C adds a persistent left **Browser** panel so samples enter the project by drag/drop instead of only the Import WAV button. Phase 5E extends Files to show Standard MIDI files and typed MIDI drags into Piano Roll / Arrangement note lanes. See `docs/MIDI.md`.
 
-This phase does **not** implement VST/plugin browsing, MIDI file browsing, preview/audition playback, time stretching, slicing, BPM/key detection, waveform editing, recording, automation, favorites, or schema 9.
+This phase does **not** implement VST/plugin browsing, preview/audition playback, time stretching, slicing, BPM/key detection, waveform editing, recording, automation, favorites, live MIDI devices, or schema 9.
 
 ## Layout
 
@@ -10,11 +10,11 @@ Browser stays on the left while Arrangement, Piano Roll, and Mixer swap in the r
 
 ## Sections
 
-**Project Assets** lists `ProjectDocument` audio assets (filename, missing marker). EntityId is not the primary label. This is a view over existing project data, not a second database.
+**Project Assets** lists `ProjectDocument` audio assets (filename, missing marker). EntityId is not the primary label. This is a view over existing project data, not a second database. MIDI files are never stored here.
 
-**Files** is a lazy, on-demand folder view. It lists the current directory’s subfolders and `.wav` files only. It does not recursively scan a drive. Enumeration uses JUCE `DirectoryContentsList` on a `TimeSliceThread` (not the audio thread).
+**Files** is a lazy, on-demand folder view. It lists the current directory’s subfolders plus `.wav`, `.mid`, and `.midi` files. MIDI rows use a distinct colour and a `MIDI` suffix. It does not recursively scan a drive. Enumeration uses JUCE `DirectoryContentsList` on a `TimeSliceThread` (not the audio thread). Existing search/filter matches visible MIDI names as well as WAV names. Project Assets filtering is unchanged.
 
-Supported import type is **PCM WAV** (`.wav`), matching `decodeWavFile`. Other extensions are not shown or advertised.
+Supported audio import type is **PCM WAV** (`.wav`), matching `decodeWavFile`. Supported MIDI import types are `.mid` / `.midi` (PPQ Standard MIDI Files only).
 
 ## Session state
 
@@ -22,17 +22,25 @@ Filesystem folder starts at the user home directory. Folder, expanded listing, s
 
 ## Drag payload
 
-Internal drag uses a typed `juce::var` object:
+Internal drag uses a typed `juce::var` object. Do not infer kind from display text.
+
+Audio sample / project asset:
 
 - `type`: `essekstudio.sample`
 - `kind`: `file` or `asset`
 - `path` or `assetId`
 
-This is not a parsed display string. `SampleSource` in `essekstudio_engine` is the JUCE-independent form used by drop helpers.
+MIDI file:
+
+- `type`: `essekstudio.midi`
+- `kind`: `file`
+- `path`
+
+`SampleSource` in `essekstudio_engine` remains the JUCE-independent form used by audio drop helpers. MIDI uses `parseMidiFile` / `importMidiToPianoRoll` / `importMidiToArrangement`.
 
 ## Drop behavior
 
-Filesystem drop:
+Filesystem WAV drop:
 
 1. reject unsupported extension
 2. `decodeWavFile` (existing importer)
@@ -42,17 +50,19 @@ Filesystem drop:
 
 Existing Project Asset drop uses `assetId` directly and does not re-import or duplicate PCM.
 
-**Channel Rack:** `dropSampleToSelectedPattern` appends a `PatternChannel` on the selected Pattern with default mixer routing. Insertion is append (not y-position) so Channel Rack step/velocity/mixer UI stays stable.
+**Channel Rack:** `dropSampleToSelectedPattern` appends a `PatternChannel` on the selected Pattern with default mixer routing. Insertion is append (not y-position) so Channel Rack step/velocity/mixer UI stays stable. MIDI drops are rejected.
 
-**Arrangement (audio timeline lane):** `dropSampleToArrangement` creates a normal `AudioClip` on the primary track. Start time is `timelineTicksFromArrangementX` → absolute timeline ticks (`28,224,000` ticks/second). Duration comes from decoded frame count. Mixer routing is `defaultMixerChannelId()`. This is not a Pattern clip and not a new clip type.
+**Arrangement (audio timeline lane):** `dropSampleToArrangement` creates a normal `AudioClip` on the primary track. Start time is `timelineTicksFromArrangementX` → absolute timeline ticks (`28,224,000` ticks/second). Duration comes from decoded frame count. Mixer routing is `defaultMixerChannelId()`. This is not a Pattern clip and not a new clip type. MIDI drops are rejected.
 
-Invalid/malformed payload or drop on Piano Roll/Mixer: no mutation.
+**Piano Roll workspace / Arrangement Piano Roll lane:** MIDI only. See `docs/MIDI.md`. WAV drops remain rejected.
+
+Invalid/malformed payload or drop on Mixer: no mutation.
 
 Missing project assets remain listed. They may still be dropped the same way Channel Rack “Add Channel” can reference them; playback omission follows the existing missing-asset compile path. Filesystem paths are not silently rebound.
 
 ## Import WAV
 
-The Import WAV button remains as a fallback. Browser is the preferred workflow.
+The Import WAV button remains as a fallback. Browser is the preferred workflow for samples. MIDI has no separate import button; drag from Files.
 
 ## Preview
 
@@ -60,12 +70,10 @@ Sample audition from Browser is **not** implemented. Future Browser work can reu
 
 ## Architecture
 
-Browser owns no musical truth. `ProjectDocument` remains authoritative. After objects exist, Pattern scheduling, audio clips, Mixer, and FX are unchanged. There is no Browser realtime path, no filesystem/decode/drag/project mutation in the audio callback.
+Browser owns no musical truth. `ProjectDocument` remains authoritative. After objects exist, Pattern scheduling, audio clips, Mixer, FX, and Piano Roll playback are unchanged. There is no Browser realtime path, no filesystem/decode/MIDI-parse/drag/project mutation in the audio callback.
 
 ## Next boundaries
 
 - sample audition/preview
-- MIDI import/input
+- live MIDI device input
 - VST3 / plugin hosting
-
-Undo/redo is Phase 5D. Those remaining items are not Phase 5C.

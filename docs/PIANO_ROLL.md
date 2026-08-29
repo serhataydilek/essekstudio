@@ -355,6 +355,8 @@ Same-sample order in Song:
 
 Live add/move/resize/remove and live sequence edits publish a new snapshot without seek: already-started voices keep captured pitch/gain/note-off; past note-ons of the new arrangement do not retro-fire. Transport discontinuities still reconstruct overlapping gated notes.
 
-## Phase 4E boundary (not implemented)
+## Phase 4E / live MIDI boundary (not implemented)
 
-Not in Phase 4D: automatic Piano Roll clip looping, source/slip offset, per-clip transpose/velocity/root/stretch/swing, MIDI devices, MIDI file I/O, recording, pitch bend, MIDI CC, aftertouch, sustain, sample looping, time stretching, formant correction, per-note pan or automation, note probability, arbitrary tuning, tempo/swing automation, time-signature editing, Pattern ↔ note conversion, or schema 9.
+Not in Phase 4D or 5E Piano Roll playback: automatic Piano Roll clip looping, source/slip offset, per-clip transpose/velocity/root/stretch/swing, MIDI devices, MIDI recording/output, pitch bend, MIDI CC, aftertouch, sustain, sample looping, time stretching, formant correction, per-note pan or automation, note probability, arbitrary tuning, tempo/swing automation, time-signature editing, Pattern ↔ note conversion, or schema 9.
+
+Phase 5E MIDI **file** import is documented in `docs/MIDI.md`. Imported files become ordinary persistent Piano Roll notes; they do not add a MIDI realtime path.

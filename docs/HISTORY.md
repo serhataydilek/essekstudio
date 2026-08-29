@@ -49,9 +49,9 @@ Browser navigation, workspace tabs, snap, selection, PlaybackMode, and transport
 
 Undoable:
 
-- Piano Roll: add/delete/move/resize notes, inspector, velocity, root, source, mixer route, create/rename/duplicate/delete sequence
+- Piano Roll: add/delete/move/resize notes, inspector, velocity, root, source, mixer route, create/rename/duplicate/delete sequence, MIDI file import
 - Pattern / Channel Rack: step toggle, velocity, add/remove channel, mixer route, create/rename/duplicate/delete Pattern, step count
-- Arrangement: audio clip inspector edits, Pattern clip add/move/resize/delete, Piano Roll clip add/move/resize/delete, Browser sample drop
+- Arrangement: audio clip inspector edits, Pattern clip add/move/resize/delete, Piano Roll clip add/move/resize/delete, Browser sample drop, MIDI import to Arrangement Piano Roll lane
 - Mixer: create/rename/delete insert, volume, pan, mute, solo, Master volume/mute, source routing
 - FX: add/remove/bypass/reorder, Utility Gain, Hard Clip threshold
 - Tempo / Swing (committed on Return or focus loss)
@@ -68,6 +68,8 @@ Sequence and Pattern *selection* publish playback snapshots but are not history 
 A Project Asset drop is one transaction. Undo removes the created PatternChannel or audio clip and restores the previous document.
 
 A filesystem WAV drop also imports through the existing `decodeWavFile` / `addAsset` path in that same transaction. Undo restores the document from immediately before the drop, which **removes the newly created asset** when nothing else in that snapshot referenced it. The user's source WAV on disk is never deleted.
+
+MIDI file import (Piano Roll workspace or Arrangement Piano Roll lane) is also one transaction. Undo removes every sequence and clip created by that import. Failed parse/preflight creates no history entry.
 
 ## Realtime
 
@@ -112,11 +114,11 @@ Schema remains 8. Opening or navigating the Browser, or merely having undo avail
 
 ## Next boundaries
 
-Undo/Redo + efficient workflow is in place.
+Undo/Redo + efficient workflow is in place. Phase 5E MIDI **file** import uses the same history (see `docs/MIDI.md`).
 
 Next likely work:
 
-- MIDI import/input
+- live MIDI device input / audition
 - external plugin hosting / VST3
 
-Neither is implemented in Phase 5D. Sample audition remains future Browser work.
+Neither is implemented in Phase 5E. Sample audition remains future Browser work.
