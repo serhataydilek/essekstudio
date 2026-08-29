@@ -113,6 +113,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
       playlist(audioEngine, document),
       channelRack(document),
       pianoRoll(pianoRollEditor, document),
+      mixer(document),
       deviceSelector(audioEngine.deviceManager(), 0, 0, 1, 2, false, false, true, false)
 {
     pianoRollEditor.bind(document);
@@ -127,7 +128,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
                          &transportSamplesLabel, &errorLabel, &projectStatusLabel,
                          &projectPathLabel,                          &persistenceLabel, &assetLabel, &samplerLabel, &meterCaption,
                          &startCaption, &offsetCaption, &durationCaption, &gainCaption,
-                         &panCaption, &loopLengthCaption, &exportRateCaption, &exportStatusLabel,
+                         &panCaption, &mixerCaption, &loopLengthCaption, &exportRateCaption, &exportStatusLabel,
                          &bpmCaption, &swingCaption, &modeCaption })
     {
         label->setColour(juce::Label::textColourId, juce::Colours::lightgrey);
@@ -140,6 +141,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     durationCaption.setText("Duration (s)", juce::dontSendNotification);
     gainCaption.setText("Gain (dB)", juce::dontSendNotification);
     panCaption.setText("Pan L/C/R", juce::dontSendNotification);
+    mixerCaption.setText("Mixer", juce::dontSendNotification);
     loopLengthCaption.setText("Loop length (s)", juce::dontSendNotification);
     exportRateCaption.setText("Export Hz", juce::dontSendNotification);
     bpmCaption.setText("BPM", juce::dontSendNotification);
@@ -169,6 +171,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     addAndMakeVisible(durationEditor);
     addAndMakeVisible(gainEditor);
     addAndMakeVisible(panSlider);
+    addAndMakeVisible(mixerBox);
     addAndMakeVisible(loopButton);
     addAndMakeVisible(loopLengthEditor);
     addAndMakeVisible(applyClipButton);
@@ -177,8 +180,10 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     addAndMakeVisible(playlist);
     addAndMakeVisible(channelRack);
     addAndMakeVisible(pianoRoll);
+    addAndMakeVisible(mixer);
     addAndMakeVisible(arrangementTab);
     addAndMakeVisible(pianoRollTab);
+    addAndMakeVisible(mixerTab);
     addChildComponent(deviceSelector);
 
     toneButton.setColour(juce::ToggleButton::textColourId, juce::Colours::white);
@@ -296,8 +301,28 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     {
         publishDocument();
     };
+    mixer.onEdited = [this]
+    {
+        publishDocument();
+        syncClipMixerChoices();
+        channelRack.refreshFromModel();
+        pianoRoll.refreshFromModel();
+    };
+    mixerBox.onChange = [this]
+    {
+        if (rebuildingClipMixer)
+            return;
+        auto* clip = document.firstClip();
+        const auto index = mixerBox.getSelectedItemIndex();
+        if (clip == nullptr || index < 0 || index >= static_cast<int>(document.mixerChannels().size()))
+            return;
+        if (!document.setAudioClipMixerChannel(clip->id, document.mixerChannels()[static_cast<std::size_t>(index)].id))
+            return;
+        publishDocument();
+    };
     arrangementTab.onClick = [this] { showWorkspace(0); };
     pianoRollTab.onClick = [this] { showWorkspace(1); };
+    mixerTab.onClick = [this] { showWorkspace(2); };
     projectPathLabel.setText(makeLine("Project file", "-"), juce::dontSendNotification);
     setPersistenceMessage("No project file");
     refreshStatus();
@@ -415,7 +440,10 @@ void AudioFoundationComponent::resized()
     gainEditor.setBounds(mixRow.removeFromLeft(60));
     mixRow.removeFromLeft(8);
     panCaption.setBounds(mixRow.removeFromLeft(80));
-    panSlider.setBounds(mixRow);
+    panSlider.setBounds(mixRow.removeFromLeft(180));
+    mixRow.removeFromLeft(8);
+    mixerCaption.setBounds(mixRow.removeFromLeft(48));
+    mixerBox.setBounds(mixRow.removeFromLeft(120));
     bounds.removeFromTop(8);
 
     auto loopRow = bounds.removeFromTop(28);
@@ -441,11 +469,17 @@ void AudioFoundationComponent::resized()
     arrangementTab.setBounds(workspaceTabs.removeFromLeft(110));
     workspaceTabs.removeFromLeft(4);
     pianoRollTab.setBounds(workspaceTabs.removeFromLeft(110));
+    workspaceTabs.removeFromLeft(4);
+    mixerTab.setBounds(workspaceTabs.removeFromLeft(80));
     bounds.removeFromTop(8);
 
     if (pianoRoll.isVisible())
     {
         pianoRoll.setBounds(bounds);
+    }
+    else if (mixer.isVisible())
+    {
+        mixer.setBounds(bounds);
     }
     else
     {
@@ -644,16 +678,20 @@ void AudioFoundationComponent::publishDocument()
 void AudioFoundationComponent::showWorkspace(int page)
 {
     const bool arrangement = page == 0;
+    const bool piano = page == 1;
+    const bool mixerPage = page == 2;
     timeline.setVisible(arrangement);
     playlist.setVisible(arrangement);
     channelRack.setVisible(arrangement);
     if (settingsVisible)
         deviceSelector.setVisible(arrangement);
-    pianoRoll.setVisible(!arrangement);
+    pianoRoll.setVisible(piano);
+    mixer.setVisible(mixerPage);
     const auto active = juce::Colour(0xff2a4a3a);
     const auto idle = juce::Colour(0xff2a2a2a);
     arrangementTab.setColour(juce::TextButton::buttonColourId, arrangement ? active : idle);
-    pianoRollTab.setColour(juce::TextButton::buttonColourId, arrangement ? idle : active);
+    pianoRollTab.setColour(juce::TextButton::buttonColourId, piano ? active : idle);
+    mixerTab.setColour(juce::TextButton::buttonColourId, mixerPage ? active : idle);
     resized();
 }
 
@@ -748,6 +786,27 @@ void AudioFoundationComponent::syncEditorsFromDocument()
 
     bpmEditor.setText(juce::String(document.tempo().bpm(), 3), juce::dontSendNotification);
     swingEditor.setText(juce::String(document.swing().percent(), 3), juce::dontSendNotification);
+    syncClipMixerChoices();
+    mixer.refreshFromModel();
+}
+
+void AudioFoundationComponent::syncClipMixerChoices()
+{
+    rebuildingClipMixer = true;
+    mixerBox.clear(juce::dontSendNotification);
+    int selected = 0;
+    int itemId = 1;
+    const auto* clip = document.firstClip();
+    for (const auto& channel : document.mixerChannels())
+    {
+        mixerBox.addItem(channel.name, itemId);
+        if (clip != nullptr && channel.id == clip->mixerChannelId)
+            selected = itemId;
+        ++itemId;
+    }
+    if (selected > 0)
+        mixerBox.setSelectedId(selected, juce::dontSendNotification);
+    rebuildingClipMixer = false;
 }
 
 void AudioFoundationComponent::setPersistenceMessage(const juce::String& message)

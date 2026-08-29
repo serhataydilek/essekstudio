@@ -9,6 +9,7 @@
 #include "ChannelRackComponent.h"
 #include "PlaylistComponent.h"
 #include "PianoRollComponent.h"
+#include "MixerComponent.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -60,6 +61,7 @@ private:
     void setExportProgress(std::int64_t renderedFrames, std::int64_t totalFrames);
     void finishExport(const engine::OfflineRenderResult& result, const juce::String& destinationPath);
     void setPersistenceMessage(const juce::String& message);
+    void syncClipMixerChoices();
     void showWorkspace(int page);
 
     engine::AudioEngine& engine;
@@ -112,12 +114,14 @@ private:
     juce::Label durationCaption;
     juce::Label gainCaption;
     juce::Label panCaption;
+    juce::Label mixerCaption;
     juce::Label loopLengthCaption;
     juce::TextEditor startEditor;
     juce::TextEditor offsetEditor;
     juce::TextEditor durationEditor;
     juce::TextEditor gainEditor;
     juce::Slider panSlider;
+    juce::ComboBox mixerBox;
     juce::ToggleButton loopButton { "Loop" };
     juce::TextEditor loopLengthEditor;
     juce::TextButton applyClipButton { "Apply Clip" };
@@ -126,8 +130,10 @@ private:
     PlaylistComponent playlist;
     ChannelRackComponent channelRack;
     PianoRollComponent pianoRoll;
+    MixerComponent mixer;
     juce::TextButton arrangementTab { "Arrangement" };
     juce::TextButton pianoRollTab { "Piano Roll" };
+    juce::TextButton mixerTab { "Mixer" };
     juce::AudioDeviceSelectorComponent deviceSelector;
     std::unique_ptr<juce::FileChooser> fileChooser;
     juce::File lastProjectDirectory;
@@ -136,6 +142,7 @@ private:
     bool settingsVisible {false};
     bool exportRateInitialised {false};
     bool exportRunning {false};
+    bool rebuildingClipMixer {false};
     std::shared_ptr<std::atomic<bool>> exportCancel;
     std::thread exportThread;
 

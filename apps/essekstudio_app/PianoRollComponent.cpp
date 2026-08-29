@@ -277,12 +277,13 @@ PianoRollComponent::PianoRollComponent(core::PianoRollEditor& rollEditor, core::
 {
     snapCaption.setText("Snap", juce::dontSendNotification);
     sourceCaption.setText("Source", juce::dontSendNotification);
+    mixerCaption.setText("Mixer", juce::dontSendNotification);
     rootCaption.setText("Root", juce::dontSendNotification);
     pitchCaption.setText("Pitch", juce::dontSendNotification);
     startCaption.setText("Start", juce::dontSendNotification);
     lengthCaption.setText("Length", juce::dontSendNotification);
     velocityCaption.setText("Vel", juce::dontSendNotification);
-    for (auto* label : { &snapCaption, &sourceCaption, &rootCaption, &rootNameLabel,
+    for (auto* label : { &snapCaption, &sourceCaption, &mixerCaption, &rootCaption, &rootNameLabel,
                          &pitchCaption, &startCaption, &lengthCaption, &velocityCaption })
     {
         label->setColour(juce::Label::textColourId, juce::Colours::lightgrey);
@@ -303,6 +304,7 @@ PianoRollComponent::PianoRollComponent(core::PianoRollEditor& rollEditor, core::
     snapBox.setSelectedId(16, juce::dontSendNotification);
     snapBox.onChange = [this] { applySnapFromBox(); };
     sourceBox.onChange = [this] { applyAssetFromBox(); };
+    mixerBox.onChange = [this] { applyMixerFromBox(); };
     rootEditor.setInputRestrictions(3, "0123456789");
     rootEditor.onReturnKey = [this] { applyRootFromEditor(); };
     rootEditor.onFocusLost = [this] { applyRootFromEditor(); };
@@ -327,6 +329,7 @@ PianoRollComponent::PianoRollComponent(core::PianoRollEditor& rollEditor, core::
     addAndMakeVisible(deleteSequenceButton);
     addAndMakeVisible(snapBox);
     addAndMakeVisible(sourceBox);
+    addAndMakeVisible(mixerBox);
     addAndMakeVisible(rootEditor);
     addAndMakeVisible(rootNameLabel);
     addAndMakeVisible(deleteButton);
@@ -364,7 +367,10 @@ void PianoRollComponent::resized()
     snapBox.setBounds(toolbar.removeFromLeft(72));
     toolbar.removeFromLeft(8);
     sourceCaption.setBounds(toolbar.removeFromLeft(52));
-    sourceBox.setBounds(toolbar.removeFromLeft(160));
+    sourceBox.setBounds(toolbar.removeFromLeft(140));
+    toolbar.removeFromLeft(8);
+    mixerCaption.setBounds(toolbar.removeFromLeft(44));
+    mixerBox.setBounds(toolbar.removeFromLeft(110));
     toolbar.removeFromLeft(8);
     rootCaption.setBounds(toolbar.removeFromLeft(36));
     rootEditor.setBounds(toolbar.removeFromLeft(40));
@@ -405,6 +411,7 @@ void PianoRollComponent::refreshFromModel()
 {
     rebuildSequenceSelector();
     rebuildAssetChoices();
+    rebuildMixerChoices();
     syncInspector();
     grid.repaint();
     keyboard.repaint();
@@ -445,6 +452,37 @@ void PianoRollComponent::rebuildAssetChoices()
     }
     sourceBox.setSelectedId(selected, juce::dontSendNotification);
     rebuildingAssets = false;
+}
+
+void PianoRollComponent::rebuildMixerChoices()
+{
+    rebuildingMixer = true;
+    mixerBox.clear(juce::dontSendNotification);
+    int selected = 0;
+    int itemId = 1;
+    for (const auto& channel : document.mixerChannels())
+    {
+        mixerBox.addItem(channel.name, itemId);
+        if (channel.id == editor.sequence().mixerChannelId())
+            selected = itemId;
+        ++itemId;
+    }
+    if (selected > 0)
+        mixerBox.setSelectedId(selected, juce::dontSendNotification);
+    rebuildingMixer = false;
+}
+
+void PianoRollComponent::applyMixerFromBox()
+{
+    if (rebuildingMixer)
+        return;
+    const auto index = mixerBox.getSelectedItemIndex();
+    if (index < 0 || index >= static_cast<int>(document.mixerChannels().size()))
+        return;
+    if (!document.setPianoRollSequenceMixerChannel(editor.sequence().id(),
+                                                   document.mixerChannels()[static_cast<std::size_t>(index)].id))
+        return;
+    notifyEdited();
 }
 
 void PianoRollComponent::applyInspector()

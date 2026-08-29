@@ -27,7 +27,8 @@ private:
     class ChannelRowComponent final : public juce::Component
     {
     public:
-        ChannelRowComponent(core::Pattern& pattern,
+        ChannelRowComponent(core::ProjectDocument& document,
+                            core::Pattern& pattern,
                             const core::ChannelRackRowView& row,
                             std::function<void(int)> onEdited,
                             std::function<void()> onRemoved);
@@ -39,10 +40,12 @@ private:
     private:
         void syncStepColours();
 
+        core::ProjectDocument& document;
         core::Pattern& pattern;
         core::EntityId channelId;
         int selectedStep {-1};
         juce::Label nameLabel;
+        juce::ComboBox mixerBox;
         juce::TextButton removeButton { "Remove" };
         std::vector<std::unique_ptr<juce::TextButton>> stepButtons;
         std::function<void(int)> onEdited;

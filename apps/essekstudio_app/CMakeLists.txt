@@ -20,6 +20,8 @@ target_sources(essekstudio_app
         PlaylistComponent.h
         PianoRollComponent.cpp
         PianoRollComponent.h
+        MixerComponent.cpp
+        MixerComponent.h
 )
 
 target_compile_definitions(essekstudio_app

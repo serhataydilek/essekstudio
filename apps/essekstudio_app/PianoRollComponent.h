@@ -77,6 +77,8 @@ private:
     void deleteSelected();
     void applySnapFromBox();
     void applyAssetFromBox();
+    void applyMixerFromBox();
+    void rebuildMixerChoices();
     void applyRootFromEditor();
     void rebuildSequenceSelector();
     void selectSequenceFromBox();
@@ -108,6 +110,8 @@ private:
     juce::TextButton deleteSequenceButton { "Delete" };
     juce::Label sourceCaption;
     juce::ComboBox sourceBox;
+    juce::Label mixerCaption;
+    juce::ComboBox mixerBox;
     juce::Label rootCaption;
     juce::TextEditor rootEditor;
     juce::Label rootNameLabel;
@@ -122,6 +126,7 @@ private:
     juce::TextEditor velocityEditor;
     std::vector<core::EntityId> selectableAssetIds;
     bool rebuildingAssets {false};
+    bool rebuildingMixer {false};
     bool rebuildingSelector {false};
     bool scrolledToDefault {false};
 

@@ -12,11 +12,13 @@ const auto stepSelected = juce::Colour(0xffc4a35a);
 
 } // namespace
 
-ChannelRackComponent::ChannelRowComponent::ChannelRowComponent(core::Pattern& ownedPattern,
+ChannelRackComponent::ChannelRowComponent::ChannelRowComponent(core::ProjectDocument& projectDocument,
+                                                               core::Pattern& ownedPattern,
                                                                const core::ChannelRackRowView& row,
                                                                std::function<void(int)> edited,
                                                                std::function<void()> removed)
-    : pattern(ownedPattern),
+    : document(projectDocument),
+      pattern(ownedPattern),
       channelId(row.channelId),
       onEdited(std::move(edited)),
       onRemoved(std::move(removed))
@@ -26,6 +28,30 @@ ChannelRackComponent::ChannelRowComponent::ChannelRowComponent(core::Pattern& ow
                         row.assetMissing ? juce::Colour(0xffd08080) : juce::Colours::lightgrey);
     nameLabel.setTooltip(row.assetMissing ? "Channel asset is unresolved" : row.label);
     addAndMakeVisible(nameLabel);
+    addAndMakeVisible(mixerBox);
+    mixerBox.setTextWhenNothingSelected("Mixer");
+    int itemId = 1;
+    int selected = 0;
+    const auto* channel = pattern.findChannel(channelId);
+    for (const auto& mixerChannel : document.mixerChannels())
+    {
+        mixerBox.addItem(mixerChannel.name, itemId);
+        if (channel != nullptr && mixerChannel.id == channel->mixerChannelId)
+            selected = itemId;
+        ++itemId;
+    }
+    if (selected > 0)
+        mixerBox.setSelectedId(selected, juce::dontSendNotification);
+    mixerBox.onChange = [this]
+    {
+        const auto index = mixerBox.getSelectedItemIndex();
+        if (index < 0 || index >= static_cast<int>(document.mixerChannels().size()))
+            return;
+        document.setPatternChannelMixerChannel(pattern.id(), channelId,
+                                                document.mixerChannels()[static_cast<std::size_t>(index)].id);
+        if (onEdited)
+            onEdited(selectedStep);
+    };
     addAndMakeVisible(removeButton);
     removeButton.onClick = [this]
     {
@@ -80,9 +106,11 @@ void ChannelRackComponent::ChannelRowComponent::syncStepColours()
 void ChannelRackComponent::ChannelRowComponent::resized()
 {
     auto bounds = getLocalBounds();
-    nameLabel.setBounds(bounds.removeFromLeft(168));
-    bounds.removeFromLeft(6);
-    removeButton.setBounds(bounds.removeFromLeft(70));
+    nameLabel.setBounds(bounds.removeFromLeft(120));
+    bounds.removeFromLeft(4);
+    mixerBox.setBounds(bounds.removeFromLeft(92));
+    bounds.removeFromLeft(4);
+    removeButton.setBounds(bounds.removeFromLeft(62));
     bounds.removeFromLeft(8);
     if (stepButtons.empty())
         return;
@@ -291,6 +319,7 @@ void ChannelRackComponent::rebuildRows()
     {
         const auto channelId = row.channelId;
         auto component = std::make_unique<ChannelRowComponent>(
+            document,
             *pattern,
             row,
             [this, channelId](int stepIndex)
@@ -385,7 +414,8 @@ void ChannelRackComponent::addSelectedAsset()
     const auto index = assetBox.getSelectedItemIndex();
     if (pattern == nullptr || index < 0 || index >= static_cast<int>(selectableAssetIds.size()))
         return;
-    pattern->addChannel(selectableAssetIds[static_cast<std::size_t>(index)]);
+    pattern->addChannel(selectableAssetIds[static_cast<std::size_t>(index)],
+                        document.defaultMixerChannelId());
     refreshFromModel();
     notifyEdited();
 }
