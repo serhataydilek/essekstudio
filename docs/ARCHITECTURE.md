@@ -2,7 +2,7 @@
 
 `ProjectDocument` is the authoritative editable **project** model; JUCE UI components never own project state. UI commands mutate the document on the message thread. A non-real-time compiler transforms that document plus prepared assets into an immutable `EngineSnapshot`. The audio callback reads only the currently published snapshot. Phase 4C stores `PianoRollSequence` objects on `ProjectDocument`. Phase 4D stores `PianoRollClip` placements that reference those sequences. `PianoRollEditor` is a bound projection of the selected sequence; note widgets are not musical authority. Compile produces immutable `PreparedPianoRoll` from the selected sequence in Piano Roll mode, and `PreparedPianoRollArrangement` from playlist clips in Song mode; the callback never inspects the mutable collection.
 
-Modules are `core` (JUCE-free model and time math), `engine` (device, transport, WAV preparation, snapshot compile/publish, rendering), `app` (JUCE UI), and `tests` (deterministic verification). `plugins` and `scanner` remain future modules.
+Modules are `core` (JUCE-free model, time math, and session `ProjectHistory`), `engine` (device, transport, WAV preparation, snapshot compile/publish, rendering), `app` (JUCE UI), and `tests` (deterministic verification). `plugins` and `scanner` remain future modules.
 
 ## Persistent vs runtime state
 
@@ -17,6 +17,7 @@ Session-only (not written to `project.json`):
 - PlaybackMode Pattern / Song / Piano Roll (default Pattern)
 - selected note, snap, scroll, zoom, drag/hover, workspace tab
 - Browser folder, search, selection, width, and collapse
+- undo/redo stacks, history cursor, saved-history token, keyboard bindings
 
 Persistent/editor state (`essekstudio_core::ProjectDocument`):
 
@@ -46,7 +47,7 @@ Runtime/prepared state (`essekstudio_engine`):
 - device, transport, meters, test tone, CPU/xrun diagnostics
 - sampler compile input, `SamplerEngine` voice pool (per-voice gain, mixer channel index, optional gated/pitched phase state), live sampler trigger queue, compiled `PreparedPattern` (one cycle, including event gain, milli-percent, and mixer index), compiled `PreparedArrangement` (unique Patterns plus bounded clip descriptors), compiled `PreparedPianoRoll` (finite notes from the selected sequence), compiled `PreparedPianoRollArrangement` (unique referenced sequences plus bounded clip descriptors), compiled `PreparedMixer` (linear gains, pan coefficients, mute/solo enabled flags, prepared insert/Master FX chains), and session PlaybackMode
 
-JUCE audio-device objects and decoded buffers are not project state. The UI never mutates a snapshot the callback is rendering. Sampler triggers, live one-shots, compiled Pattern/arrangement/Piano Roll event sample positions, prepared mixer gains, prepared FX parameters, and PlaybackMode are runtime state and are not written to `project.json`. Musical sequencer, playlist Pattern clips, playlist Piano Roll clips, Piano Roll sequence state, mixer channels, source routing, and FX slots are persisted under schema 8. Editor snap/selection/scroll, Mixer strip selection, and Browser folder/search/width remain session-only.
+JUCE audio-device objects and decoded buffers are not project state. The UI never mutates a snapshot the callback is rendering. Sampler triggers, live one-shots, compiled Pattern/arrangement/Piano Roll event sample positions, prepared mixer gains, prepared FX parameters, and PlaybackMode are runtime state and are not written to `project.json`. Musical sequencer, playlist Pattern clips, playlist Piano Roll clips, Piano Roll sequence state, mixer channels, source routing, and FX slots are persisted under schema 8. Editor snap/selection/scroll, Mixer strip selection, Browser folder/search/width, and undo/redo history remain session-only.
 
 ## Musical tick domain (Phase 4A / 4B)
 
@@ -112,8 +113,8 @@ Clips, scheduled sampler voices, pattern events, arrangement events, and Piano R
 
 ## UI
 
-The Phase 5C shell keeps a persistent left Browser beside Arrangement / Piano Roll / Mixer workspace tabs. Shared chrome has Import WAV, Save/Open, Export WAV, clip gain/pan/loop, transport, BPM, Swing%, **Pattern / Song / Piano Roll** mode, test tone, Trigger Sample, and device diagnostics. Browser lists Project Assets and local WAV files; samples drag onto Channel Rack or the Arrangement audio lane. Mixer strips stay compact; a selected insert or Master shows a compact FX rack. Mixer strip selection and Browser folder/search/width are session-only. Widgets are not musical authority. It is not the final DAW UI.
+The Phase 5D shell keeps a persistent left Browser beside Arrangement / Piano Roll / Mixer workspace tabs. Shared chrome has Import WAV, Save/Open, Undo/Redo, Export WAV, clip gain/pan/loop, transport, BPM, Swing%, **Pattern / Song / Piano Roll** mode, test tone, Trigger Sample, and device diagnostics. Browser lists Project Assets and local WAV files; samples drag onto Channel Rack or the Arrangement audio lane. Mixer strips stay compact; a selected insert or Master shows a compact FX rack. Mixer strip selection, Browser folder/search/width, and undo history are session-only. Widgets are not musical authority. It is not the final DAW UI.
 
-## Not in Phase 5C
+## Not in Phase 5D
 
-VST3/AU/CLAP hosting, plugin scanning, third-party plugin GUIs or state, plugin browser, MIDI file browser, sample audition, time stretching, sample slicing, BPM/key detection, waveform editing, stateful DSP beyond Phase 5B built-ins, send tracks, aux buses, arbitrary routing, sidechain, automation, latency compensation, recording, MIDI devices, MIDI file I/O, undo, MP3/FLAC, stems, normalisation, or schema 9.
+VST3/AU/CLAP hosting, plugin scanning, third-party plugin GUIs or state, plugin browser, MIDI file browser, sample audition, time stretching, sample slicing, BPM/key detection, waveform editing, stateful DSP beyond Phase 5B built-ins, send tracks, aux buses, arbitrary routing, sidechain, automation, latency compensation, recording, MIDI devices, MIDI file I/O, persisted undo history, MP3/FLAC, stems, normalisation, or schema 9.

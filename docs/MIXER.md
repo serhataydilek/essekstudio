@@ -115,4 +115,4 @@ The Mixer workspace is a third editor tab beside Arrangement and Piano Roll. Com
 
 ## Next boundary
 
-Schema-backed FX slots and prepared channel processing chains remain the foundation for external plugin processor lifecycle / VST3 hosting. Sample audition from Browser is also future work. Neither is implemented in Phase 5C.
+Schema-backed FX slots and prepared channel processing chains remain the foundation for external plugin processor lifecycle / VST3 hosting. Sample audition from Browser is also future work. Neither is implemented in Phase 5D. Undo/redo of mixer and FX edits is session history (see `docs/HISTORY.md`).

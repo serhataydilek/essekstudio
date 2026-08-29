@@ -65,7 +65,7 @@ Browser owns no musical truth. `ProjectDocument` remains authoritative. After ob
 ## Next boundaries
 
 - sample audition/preview
-- undo/redo
+- MIDI import/input
 - VST3 / plugin hosting
 
-Those are not Phase 5C.
+Undo/redo is Phase 5D. Those remaining items are not Phase 5C.

@@ -150,4 +150,8 @@ VST3 hosting is not implemented.
 
 Phase 5C does not bump schema. Browser folder, search, selection, width, and collapse are editor state only. Project Assets is a view of `ProjectDocument` assets. Filesystem drops import through `decodeWavFile` then `addAsset`; existing assets are referenced by EntityId. Channel Rack drop appends a PatternChannel with default mixer routing. Arrangement drop creates a normal audio clip on the existing tick timeline. There is no Browser audio callback path.
 
-Sample audition, undo, and VST3 hosting are not implemented.
+Sample audition and VST3 hosting are not implemented.
+
+## ADR-027: Session project history snapshots
+
+Phase 5D does not bump schema. `ProjectHistory` stores compact `ProjectContents` before/after snapshots (limit 256), not PCM or engine buffers. One user intention is one transaction. Pointer drags commit on mouse-up. Dirty state is the current history token versus the last successful Save. Open/new clears the stacks. Undo/redo restores through `replaceValidated` and republishes with `setProject`. The audio callback never reads history. Keyboard routing is a JUCE-free `resolveShortcut` helper; text-field focus suppresses Space, Delete, and project Undo.

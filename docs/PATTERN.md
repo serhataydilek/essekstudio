@@ -240,7 +240,7 @@ Malformed schema-3 sequencer JSON is rejected. Missing asset files are not malfo
 
 Prepared playback still stores musical domain state only. Sample positions are never written to `project.json`.
 
-There is no separate dirty/unsaved flag. Pattern, Tempo, Swing, and selection edits are part of `ProjectDocument` and persist only when the user saves, matching existing clip edit behaviour.
+Dirty/unsaved state is session history (Phase 5D), not a field in `project.json`. Pattern, Tempo, Swing, and selection edits remain `ProjectDocument` data and persist only when the user saves. Pattern *selection* is not an undoable history entry.
 
 ## Selected Pattern playback
 
