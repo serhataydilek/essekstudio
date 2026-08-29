@@ -108,6 +108,32 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
         if (channel.solo)
             anySolo = true;
     }
+
+    auto compileFxChain = [](const std::vector<core::MixerFxSlot>& slots,
+                              PreparedMixerFxSlot* out,
+                              int& count)
+    {
+        count = 0;
+        for (const auto& slot : slots)
+        {
+            if (count >= maxPreparedFxSlots)
+                break;
+            PreparedMixerFxSlot prepared;
+            prepared.bypass = slot.bypass;
+            if (slot.type == core::MixerFxType::UtilityGain)
+            {
+                prepared.kind = PreparedFxKind::UtilityGain;
+                prepared.value = core::utilityGainMilliDbToLinear(slot.gainMilliDb);
+            }
+            else
+            {
+                prepared.kind = PreparedFxKind::HardClip;
+                prepared.value = core::hardClipThreshold(slot.thresholdMilli);
+            }
+            out[count++] = prepared;
+        }
+    };
+
     for (const auto& channel : document.mixerChannels())
     {
         if (static_cast<int>(result.snapshot.mixer.channels.size()) >= maxPreparedMixerChannels)
@@ -116,11 +142,15 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
         prepared.linearGain = core::mixerMilliDbToLinear(channel.volumeMilliDb);
         core::mixerBalanceMultipliers(1.0f, channel.panMilli, prepared.panLeft, prepared.panRight);
         prepared.enabled = !channel.mute && (!anySolo || channel.solo);
+        compileFxChain(channel.fxSlots, prepared.fx, prepared.fxCount);
         mixerIndexById.emplace(channel.id.value, static_cast<int>(result.snapshot.mixer.channels.size()));
         result.snapshot.mixer.channels.push_back(prepared);
     }
     result.snapshot.mixer.masterGain = core::mixerMilliDbToLinear(document.mixerMaster().volumeMilliDb);
     result.snapshot.mixer.masterMute = document.mixerMaster().mute;
+    compileFxChain(document.mixerMaster().fxSlots,
+                   result.snapshot.mixer.masterFx,
+                   result.snapshot.mixer.masterFxCount);
 
     auto mixerIndexFor = [&](const core::EntityId& id) -> int
     {

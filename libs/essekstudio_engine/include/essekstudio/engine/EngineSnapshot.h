@@ -10,6 +10,7 @@ namespace essekstudio::engine {
 
 inline constexpr int maxPreparedMixerChannels = core::maxMixerChannels;
 inline constexpr int maxMixerScratchFrames = 512;
+inline constexpr int maxPreparedFxSlots = core::maxMixerFxSlots;
 
 struct MixerAccum
 {
@@ -23,12 +24,27 @@ struct MixerAccum
     }
 };
 
+enum class PreparedFxKind : std::uint8_t
+{
+    UtilityGain,
+    HardClip
+};
+
+struct PreparedMixerFxSlot
+{
+    PreparedFxKind kind {PreparedFxKind::UtilityGain};
+    bool bypass {false};
+    float value {1.0f};
+};
+
 struct PreparedMixerChannel
 {
     float linearGain {1.0f};
     float panLeft {1.0f};
     float panRight {1.0f};
     bool enabled {true};
+    PreparedMixerFxSlot fx[maxPreparedFxSlots] {};
+    int fxCount {0};
 };
 
 struct PreparedMixer
@@ -36,6 +52,8 @@ struct PreparedMixer
     std::vector<PreparedMixerChannel> channels;
     float masterGain {1.0f};
     bool masterMute {false};
+    PreparedMixerFxSlot masterFx[maxPreparedFxSlots] {};
+    int masterFxCount {0};
 };
 
 enum class PlaybackMode
