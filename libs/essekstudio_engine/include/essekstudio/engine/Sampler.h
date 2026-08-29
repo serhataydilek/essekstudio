@@ -29,7 +29,8 @@ public:
              std::int64_t blockStart,
              int sampleCount,
              float* const* channels,
-             int channelCount) noexcept;
+             int channelCount,
+             const MixerAccum* mixer = nullptr) noexcept;
 
     void reset() noexcept;
 
@@ -52,6 +53,7 @@ private:
         std::uint64_t sourcePhaseQ32 {0};
         std::uint64_t phaseIncrementQ32 {phaseOneQ32};
         float gain {1.0f};
+        int mixerChannelIndex {0};
     };
 
     void drainLiveTriggers(const EngineSnapshot& snapshot, std::int64_t blockStart) noexcept;
@@ -79,20 +81,23 @@ private:
                     int sourceIndex,
                     std::int64_t startSample,
                     std::int64_t sourceFrame,
-                    float gain = 1.0f) noexcept;
+                    float gain = 1.0f,
+                    int mixerChannelIndex = 0) noexcept;
     void startPitchedVoice(const EngineSnapshot& snapshot,
                            int sourceIndex,
                            std::int64_t startSample,
                            std::uint64_t sourcePhaseQ32,
                            std::uint64_t phaseIncrementQ32,
                            std::int64_t noteOffSample,
-                           float gain) noexcept;
+                           float gain,
+                           int mixerChannelIndex = 0) noexcept;
     [[nodiscard]] int allocateVoice() noexcept;
     void mixVoices(const EngineSnapshot& snapshot,
                    std::int64_t blockStart,
                    int sampleCount,
                    float* const* channels,
-                   int channelCount) noexcept;
+                   int channelCount,
+                   const MixerAccum* mixer) noexcept;
     void publishActiveCount() noexcept;
 
     Voice voices[maxSamplerVoices] {};

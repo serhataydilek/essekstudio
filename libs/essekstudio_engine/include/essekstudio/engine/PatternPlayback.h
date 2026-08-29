@@ -17,6 +17,7 @@ void compilePreparedPattern(const core::Pattern& pattern,
                             std::int64_t milliPercent,
                             std::int64_t sampleRate,
                             const std::unordered_map<std::string, int>& samplerIndexByAsset,
+                            const std::unordered_map<std::string, int>& mixerIndexById,
                             PreparedPattern& out,
                             std::string& warning);
 

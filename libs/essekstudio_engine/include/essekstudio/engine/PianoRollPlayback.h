@@ -21,6 +21,7 @@ void compilePreparedPianoRoll(const core::PianoRollSequence& sequence,
                               std::int64_t milliBpm,
                               std::int64_t sampleRate,
                               const std::unordered_map<std::string, int>& samplerIndexByAsset,
+                              int mixerChannelIndex,
                               PreparedPianoRoll& out,
                               std::string& warning);
 

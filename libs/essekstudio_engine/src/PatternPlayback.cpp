@@ -23,6 +23,7 @@ void compilePreparedPattern(const core::Pattern& pattern,
                             std::int64_t milliPercent,
                             std::int64_t sampleRate,
                             const std::unordered_map<std::string, int>& samplerIndexByAsset,
+                            const std::unordered_map<std::string, int>& mixerIndexById,
                             PreparedPattern& out,
                             std::string& warning)
 {
@@ -62,6 +63,13 @@ void compilePreparedPattern(const core::Pattern& pattern,
         event.sourceIndex = sourceIt->second;
         event.channelOrder = channelOrder;
         event.gain = core::stepVelocityToGain(step.velocity);
+        event.mixerChannelIndex = 0;
+        if (const auto* channel = pattern.findChannel(step.channelId))
+        {
+            const auto mixerIt = mixerIndexById.find(channel->mixerChannelId.value);
+            if (mixerIt != mixerIndexById.end())
+                event.mixerChannelIndex = mixerIt->second;
+        }
         out.events.push_back(event);
     }
 

@@ -10,6 +10,7 @@ void mixPreparedClips(const EngineSnapshot& snapshot,
                       std::int64_t blockStart,
                       int sampleCount,
                       float* const* channels,
-                      int channelCount) noexcept;
+                      int channelCount,
+                      const MixerAccum* mixer = nullptr) noexcept;
 
 }

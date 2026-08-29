@@ -51,6 +51,7 @@ void compilePreparedPianoRoll(const core::PianoRollSequence& sequence,
                               std::int64_t milliBpm,
                               std::int64_t sampleRate,
                               const std::unordered_map<std::string, int>& samplerIndexByAsset,
+                              int mixerChannelIndex,
                               PreparedPianoRoll& out,
                               std::string& warning)
 {
@@ -112,6 +113,7 @@ void compilePreparedPianoRoll(const core::PianoRollSequence& sequence,
         prepared.orderIndex = order++;
         prepared.phaseIncrementQ32 = increment;
         prepared.gain = core::stepVelocityToGain(note.velocity);
+        prepared.mixerChannelIndex = mixerChannelIndex;
         out.notes.push_back(prepared);
     }
 

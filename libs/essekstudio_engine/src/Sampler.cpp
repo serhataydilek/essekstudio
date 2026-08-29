@@ -296,7 +296,8 @@ void SamplerEngine::startVoice(const EngineSnapshot& snapshot,
                                int sourceIndex,
                                std::int64_t startSample,
                                std::int64_t sourceFrame,
-                               float gain) noexcept
+                               float gain,
+                               int mixerChannelIndex) noexcept
 {
     if (sourceIndex < 0 || sourceFrame < 0)
         return;
@@ -320,6 +321,7 @@ void SamplerEngine::startVoice(const EngineSnapshot& snapshot,
     voice.phaseIncrementQ32 = phaseOneQ32;
     voice.sourcePhaseQ32 = static_cast<std::uint64_t>(sourceFrame) << 32;
     voice.gain = gain;
+    voice.mixerChannelIndex = mixerChannelIndex < 0 ? 0 : mixerChannelIndex;
     ++activeCount;
 }
 
@@ -329,7 +331,8 @@ void SamplerEngine::startPitchedVoice(const EngineSnapshot& snapshot,
                                       std::uint64_t sourcePhaseQ32,
                                       std::uint64_t phaseIncrementQ32,
                                       std::int64_t noteOffSample,
-                                      float gain) noexcept
+                                      float gain,
+                                      int mixerChannelIndex) noexcept
 {
     if (sourceIndex < 0 || phaseIncrementQ32 == 0 || noteOffSample <= startSample)
         return;
@@ -354,6 +357,7 @@ void SamplerEngine::startPitchedVoice(const EngineSnapshot& snapshot,
     voice.sourcePhaseQ32 = sourcePhaseQ32;
     voice.phaseIncrementQ32 = phaseIncrementQ32;
     voice.gain = gain;
+    voice.mixerChannelIndex = mixerChannelIndex < 0 ? 0 : mixerChannelIndex;
     ++activeCount;
 }
 
@@ -389,7 +393,8 @@ void SamplerEngine::reconstructLateVoices(const EngineSnapshot& snapshot, std::i
         if (elapsed >= buffer->frameCount)
             continue;
 
-        startVoice(snapshot, trigger.sourceIndex, trigger.startSample, elapsed, trigger.gain);
+        startVoice(snapshot, trigger.sourceIndex, trigger.startSample, elapsed, trigger.gain,
+                   trigger.mixerChannelIndex);
     }
 }
 
@@ -417,7 +422,8 @@ void SamplerEngine::reconstructLatePatternVoices(const EngineSnapshot& snapshot,
                                    const auto elapsed = blockStart - sample;
                                    if (elapsed <= 0 || elapsed >= buffer->frameCount)
                                        return;
-                                   startVoice(snapshot, event.sourceIndex, sample, elapsed, event.gain);
+                                   startVoice(snapshot, event.sourceIndex, sample, elapsed, event.gain,
+                                              event.mixerChannelIndex);
                                });
 }
 
@@ -448,7 +454,8 @@ void SamplerEngine::reconstructLateArrangementVoices(const EngineSnapshot& snaps
                                        const auto elapsed = blockStart - sample;
                                        if (elapsed <= 0 || elapsed >= buffer->frameCount)
                                            return;
-                                       startVoice(snapshot, event.sourceIndex, sample, elapsed, event.gain);
+                                       startVoice(snapshot, event.sourceIndex, sample, elapsed, event.gain,
+                                                  event.mixerChannelIndex);
                                    });
 }
 
@@ -463,7 +470,8 @@ void SamplerEngine::fireScheduledTriggers(const EngineSnapshot& snapshot,
         if (sourceBuffer(snapshot, trigger.sourceIndex) == nullptr)
             continue;
 
-        startVoice(snapshot, trigger.sourceIndex, trigger.startSample, 0, trigger.gain);
+        startVoice(snapshot, trigger.sourceIndex, trigger.startSample, 0, trigger.gain,
+                   trigger.mixerChannelIndex);
     }
 }
 
@@ -474,7 +482,8 @@ void SamplerEngine::firePatternEvents(const EngineSnapshot& snapshot,
     forEachPatternEventInRange(snapshot, blockStart, blockEnd, true,
                                [&](const PreparedPatternEvent& event, std::int64_t sample) noexcept
                                {
-                                   startVoice(snapshot, event.sourceIndex, sample, 0, event.gain);
+                                   startVoice(snapshot, event.sourceIndex, sample, 0, event.gain,
+                                              event.mixerChannelIndex);
                                });
 }
 
@@ -485,7 +494,8 @@ void SamplerEngine::fireArrangementEvents(const EngineSnapshot& snapshot,
     forEachArrangementEventInRange(snapshot, blockStart, blockEnd, true,
                                    [&](const PreparedPatternEvent& event, std::int64_t sample) noexcept
                                    {
-                                       startVoice(snapshot, event.sourceIndex, sample, 0, event.gain);
+                                       startVoice(snapshot, event.sourceIndex, sample, 0, event.gain,
+                                                  event.mixerChannelIndex);
                                    });
 }
 
@@ -503,7 +513,8 @@ void SamplerEngine::firePianoRollEvents(const EngineSnapshot& snapshot,
                           0,
                           note.phaseIncrementQ32,
                           note.noteOffSample,
-                          note.gain);
+                          note.gain,
+                          note.mixerChannelIndex);
     }
 }
 
@@ -582,7 +593,8 @@ void SamplerEngine::firePianoRollArrangementEvents(const EngineSnapshot& snapsho
                                                             0,
                                                             note.phaseIncrementQ32,
                                                             offSample,
-                                                            note.gain);
+                                                            note.gain,
+                                                            note.mixerChannelIndex);
                                       });
 }
 
@@ -607,7 +619,8 @@ void SamplerEngine::reconstructLatePianoRollVoices(const EngineSnapshot& snapsho
                           phase,
                           note.phaseIncrementQ32,
                           note.noteOffSample,
-                          note.gain);
+                          note.gain,
+                          note.mixerChannelIndex);
     }
 }
 
@@ -635,7 +648,8 @@ void SamplerEngine::reconstructLatePianoRollArrangementVoices(const EngineSnapsh
                                                             phase,
                                                             note.phaseIncrementQ32,
                                                             offSample,
-                                                            note.gain);
+                                                            note.gain,
+                                                            note.mixerChannelIndex);
                                       });
 }
 
@@ -643,7 +657,8 @@ void SamplerEngine::mixVoices(const EngineSnapshot& snapshot,
                               std::int64_t blockStart,
                               int sampleCount,
                               float* const* channels,
-                              int channelCount) noexcept
+                              int channelCount,
+                              const MixerAccum* mixer) noexcept
 {
     const auto blockEnd = blockStart + static_cast<std::int64_t>(sampleCount);
 
@@ -658,6 +673,25 @@ void SamplerEngine::mixVoices(const EngineSnapshot& snapshot,
             voice.active = false;
             --activeCount;
             continue;
+        }
+
+        float* bus[2] = { nullptr, nullptr };
+        float* const* dest = channels;
+        int destCount = channelCount;
+        if (mixer != nullptr)
+        {
+            if (mixer->validIndex(voice.mixerChannelIndex))
+            {
+                bus[0] = mixer->left[voice.mixerChannelIndex];
+                bus[1] = mixer->right[voice.mixerChannelIndex];
+                dest = bus;
+                destCount = 2;
+            }
+            else
+            {
+                dest = nullptr;
+                destCount = 0;
+            }
         }
 
         int destOffset = 0;
@@ -698,7 +732,7 @@ void SamplerEngine::mixVoices(const EngineSnapshot& snapshot,
                 continue;
             }
 
-            mixVoiceSpan(*buffer, voice.sourceFrame, count, channels, destOffset, channelCount, voice.gain);
+            mixVoiceSpan(*buffer, voice.sourceFrame, count, dest, destOffset, destCount, voice.gain);
             voice.sourceFrame += count;
             voice.sourcePhaseQ32 = static_cast<std::uint64_t>(voice.sourceFrame) << 32;
             if (voice.sourceFrame >= buffer->frameCount
@@ -710,7 +744,7 @@ void SamplerEngine::mixVoices(const EngineSnapshot& snapshot,
             continue;
         }
 
-        const int mixChannels = channelCount < 2 ? channelCount : 2;
+        const int mixChannels = destCount < 2 ? destCount : 2;
         const float fracScale = 1.0f / 4294967296.0f;
         for (int i = destOffset; i < sampleCount; ++i)
         {
@@ -734,14 +768,14 @@ void SamplerEngine::mixVoices(const EngineSnapshot& snapshot,
             const float frac = static_cast<float>(fracBits) * fracScale;
             for (int channel = 0; channel < mixChannels; ++channel)
             {
-                if (channels == nullptr || channels[channel] == nullptr)
+                if (dest == nullptr || dest[channel] == nullptr)
                     continue;
                 const float* source = snapshotChannel(*buffer, channel);
                 if (source == nullptr)
                     continue;
                 const float first = source[index];
                 const float second = (index + 1 < buffer->frameCount) ? source[index + 1] : first;
-                channels[channel][i] += (first + (second - first) * frac) * voice.gain;
+                dest[channel][i] += (first + (second - first) * frac) * voice.gain;
             }
 
             if (voice.sourcePhaseQ32 > std::numeric_limits<std::uint64_t>::max() - voice.phaseIncrementQ32)
@@ -760,9 +794,12 @@ void SamplerEngine::mix(const EngineSnapshot& snapshot,
                         std::int64_t blockStart,
                         int sampleCount,
                         float* const* channels,
-                        int channelCount) noexcept
+                        int channelCount,
+                        const MixerAccum* mixer) noexcept
 {
-    if (channels == nullptr || sampleCount <= 0 || channelCount <= 0 || blockStart < 0)
+    if (sampleCount <= 0 || channelCount <= 0 || blockStart < 0)
+        return;
+    if (mixer == nullptr && channels == nullptr)
         return;
 
     // Reset only on a position discontinuity. A new snapshot generation (pattern
@@ -792,7 +829,7 @@ void SamplerEngine::mix(const EngineSnapshot& snapshot,
     fireArrangementEvents(snapshot, blockStart, blockEnd);
     firePianoRollArrangementEvents(snapshot, blockStart, blockEnd);
     firePianoRollEvents(snapshot, blockStart, blockEnd);
-    mixVoices(snapshot, blockStart, sampleCount, channels, channelCount);
+    mixVoices(snapshot, blockStart, sampleCount, channels, channelCount, mixer);
 
     nextSample = blockEnd;
     publishActiveCount();

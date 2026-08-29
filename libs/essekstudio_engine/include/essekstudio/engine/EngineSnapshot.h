@@ -1,11 +1,42 @@
 #pragma once
 
+#include <essekstudio/core/Mixer.h>
 #include <essekstudio/core/MusicalTime.h>
 
 #include <cstdint>
 #include <vector>
 
 namespace essekstudio::engine {
+
+inline constexpr int maxPreparedMixerChannels = core::maxMixerChannels;
+inline constexpr int maxMixerScratchFrames = 512;
+
+struct MixerAccum
+{
+    float* left[maxPreparedMixerChannels] {};
+    float* right[maxPreparedMixerChannels] {};
+    int channelCount {0};
+
+    [[nodiscard]] bool validIndex(int index) const noexcept
+    {
+        return index >= 0 && index < channelCount && left[index] != nullptr && right[index] != nullptr;
+    }
+};
+
+struct PreparedMixerChannel
+{
+    float linearGain {1.0f};
+    float panLeft {1.0f};
+    float panRight {1.0f};
+    bool enabled {true};
+};
+
+struct PreparedMixer
+{
+    std::vector<PreparedMixerChannel> channels;
+    float masterGain {1.0f};
+    bool masterMute {false};
+};
 
 enum class PlaybackMode
 {
@@ -31,6 +62,7 @@ struct PreparedClip
     bool loopEnabled {false};
     float leftGain {1.0f};
     float rightGain {1.0f};
+    int mixerChannelIndex {0};
 };
 
 struct PreparedSamplerSource
@@ -43,6 +75,7 @@ struct PreparedSamplerTrigger
     std::int64_t startSample {0};
     int sourceIndex {0};
     float gain {1.0f};
+    int mixerChannelIndex {0};
 };
 
 // One cycle of pattern events. Repeats are derived at mix time from absolute
@@ -53,6 +86,7 @@ struct PreparedPatternEvent
     int sourceIndex {0};
     int channelOrder {0};
     float gain {1.0f};
+    int mixerChannelIndex {0};
 };
 
 struct PreparedPattern
@@ -96,6 +130,7 @@ struct PreparedPianoRollNote
     std::uint64_t orderIndex {0};
     std::uint64_t phaseIncrementQ32 {0};
     float gain {1.0f};
+    int mixerChannelIndex {0};
 };
 
 struct PreparedPianoRoll
@@ -136,6 +171,7 @@ struct EngineSnapshot
     PreparedArrangement arrangement;
     PreparedPianoRoll pianoRoll;
     PreparedPianoRollArrangement pianoRollArrangement;
+    PreparedMixer mixer;
 };
 
 [[nodiscard]] inline const float* snapshotChannel(const PreparedBuffer& buffer, int channel) noexcept

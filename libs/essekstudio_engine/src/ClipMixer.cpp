@@ -41,9 +41,12 @@ void mixPreparedClips(const EngineSnapshot& snapshot,
                       std::int64_t blockStart,
                       int sampleCount,
                       float* const* channels,
-                      int channelCount) noexcept
+                      int channelCount,
+                      const MixerAccum* mixer) noexcept
 {
-    if (channels == nullptr || sampleCount <= 0 || channelCount <= 0 || blockStart < 0)
+    if (sampleCount <= 0 || channelCount <= 0 || blockStart < 0)
+        return;
+    if (mixer == nullptr && channels == nullptr)
         return;
 
     const std::int64_t blockEnd = blockStart + static_cast<std::int64_t>(sampleCount);
@@ -55,6 +58,23 @@ void mixPreparedClips(const EngineSnapshot& snapshot,
             continue;
         if (clip.bufferIndex < 0 || clip.bufferIndex >= static_cast<int>(snapshot.buffers.size()))
             continue;
+
+        float* bus[2] = { nullptr, nullptr };
+        float* const* dest = channels;
+        int destCount = channelCount;
+        if (mixer != nullptr)
+        {
+            if (!mixer->validIndex(clip.mixerChannelIndex))
+                continue;
+            bus[0] = mixer->left[clip.mixerChannelIndex];
+            bus[1] = mixer->right[clip.mixerChannelIndex];
+            dest = bus;
+            destCount = 2;
+        }
+        else if (dest == nullptr)
+        {
+            continue;
+        }
 
         const auto& buffer = snapshot.buffers[static_cast<std::size_t>(clip.bufferIndex)];
         const auto overlapStart = clip.startSample > blockStart ? clip.startSample : blockStart;
@@ -86,7 +106,7 @@ void mixPreparedClips(const EngineSnapshot& snapshot,
                 break;
 
             const auto destOffset = static_cast<int>(pos - blockStart);
-            mixSpan(buffer, sourceOffset, span, channels, destOffset, channelCount,
+            mixSpan(buffer, sourceOffset, span, dest, destOffset, destCount,
                     clip.leftGain, clip.rightGain);
             pos += span;
         }

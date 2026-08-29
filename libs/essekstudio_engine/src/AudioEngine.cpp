@@ -1,9 +1,6 @@
 #include <essekstudio/engine/AudioEngine.h>
-#include <essekstudio/engine/ClipMixer.h>
 #include <essekstudio/engine/DevicePreferences.h>
 #include <essekstudio/engine/ProjectIo.h>
-#include <essekstudio/engine/Sampler.h>
-#include <essekstudio/engine/SnapshotCompiler.h>
 #include <essekstudio/engine/WavDecoder.h>
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -548,8 +545,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const*,
             && snapshot->renderSampleRate > 0.0
             && std::abs(snapshot->renderSampleRate - deviceRate) < 0.5)
         {
-            mixPreparedClips(*snapshot, blockStart, numSamples, outputChannelData, numOutputChannels);
-            sampler.mix(*snapshot, blockStart, numSamples, outputChannelData, numOutputChannels);
+            mixerGraph.mix(*snapshot, sampler, blockStart, numSamples, outputChannelData, numOutputChannels);
         }
     }
 

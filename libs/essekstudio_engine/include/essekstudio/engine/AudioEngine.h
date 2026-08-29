@@ -11,6 +11,7 @@
 #include <essekstudio/engine/Sampler.h>
 #include <essekstudio/engine/SnapshotCompiler.h>
 #include <essekstudio/engine/SnapshotMailbox.h>
+#include <essekstudio/engine/MixerEngine.h>
 #include <essekstudio/engine/TestToneRenderer.h>
 #include <essekstudio/engine/TransportClock.h>
 
@@ -117,6 +118,7 @@ private:
     TestToneRenderer toneRenderer;
     TransportClock transport;
     SamplerEngine sampler;
+    MixerEngine mixerGraph;
     SnapshotMailbox mailbox;
     core::ProjectDocument projectDocument;
     std::string openProjectDirectory;

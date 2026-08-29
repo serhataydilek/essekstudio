@@ -1,4 +1,5 @@
 #include <essekstudio/engine/SnapshotCompiler.h>
+#include <essekstudio/core/Mixer.h>
 #include <essekstudio/core/TimelineTime.h>
 #include <essekstudio/core/ProjectDocument.h>
 #include <essekstudio/engine/PatternPlayback.h>
@@ -99,6 +100,33 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
         result.error = "Render sample rate is invalid.";
         return result;
     }
+
+    std::unordered_map<std::string, int> mixerIndexById;
+    bool anySolo = false;
+    for (const auto& channel : document.mixerChannels())
+    {
+        if (channel.solo)
+            anySolo = true;
+    }
+    for (const auto& channel : document.mixerChannels())
+    {
+        if (static_cast<int>(result.snapshot.mixer.channels.size()) >= maxPreparedMixerChannels)
+            break;
+        PreparedMixerChannel prepared;
+        prepared.linearGain = core::mixerMilliDbToLinear(channel.volumeMilliDb);
+        core::mixerBalanceMultipliers(1.0f, channel.panMilli, prepared.panLeft, prepared.panRight);
+        prepared.enabled = !channel.mute && (!anySolo || channel.solo);
+        mixerIndexById.emplace(channel.id.value, static_cast<int>(result.snapshot.mixer.channels.size()));
+        result.snapshot.mixer.channels.push_back(prepared);
+    }
+    result.snapshot.mixer.masterGain = core::mixerMilliDbToLinear(document.mixerMaster().volumeMilliDb);
+    result.snapshot.mixer.masterMute = document.mixerMaster().mute;
+
+    auto mixerIndexFor = [&](const core::EntityId& id) -> int
+    {
+        const auto it = mixerIndexById.find(id.value);
+        return it != mixerIndexById.end() ? it->second : 0;
+    };
 
     std::unordered_map<std::string, int> bufferIndexByAsset;
     std::vector<PreparedClip> clips;
@@ -216,6 +244,7 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
             if (preparedClip.lengthSamples <= 0)
                 continue;
 
+            preparedClip.mixerChannelIndex = mixerIndexFor(clip.mixerChannelId);
             clips.push_back(preparedClip);
         }
     }
@@ -306,6 +335,7 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
         PreparedSamplerTrigger preparedTrigger;
         preparedTrigger.startSample = trigger.startSample;
         preparedTrigger.sourceIndex = sourceIt->second;
+        preparedTrigger.mixerChannelIndex = 0;
         samplerTriggers.push_back(preparedTrigger);
     }
 
@@ -382,6 +412,7 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
                                        pattern.milliPercent,
                                        rate,
                                        samplerIndexByAsset,
+                                       mixerIndexById,
                                        prepared,
                                        warning);
                 const auto index = static_cast<int>(arrangement.patterns.size());
@@ -439,6 +470,7 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
                                           pattern.milliBpm,
                                           rate,
                                           samplerIndexByAsset,
+                                          mixerIndexFor(referenced->mixerChannelId()),
                                           prepared,
                                           warning);
                 const auto index = static_cast<int>(pianoArrangement.sequences.size());
@@ -490,6 +522,7 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
                                      pattern.milliBpm,
                                      rate,
                                      samplerIndexByAsset,
+                                     mixerIndexFor(pianoRoll->mixerChannelId()),
                                      result.snapshot.pianoRoll,
                                      warning);
         }
@@ -502,6 +535,7 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
                                pattern.milliPercent,
                                rate,
                                samplerIndexByAsset,
+                               mixerIndexById,
                                result.snapshot.preparedPattern,
                                warning);
     }
