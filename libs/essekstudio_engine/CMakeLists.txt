@@ -14,6 +14,7 @@ add_library(essekstudio_engine STATIC
     src/ProjectIo.cpp
     src/AudioEngine.cpp
     src/OfflineRenderer.cpp
+    src/SampleWorkflow.cpp
 )
 
 target_include_directories(essekstudio_engine
