@@ -134,6 +134,14 @@ Newly saved projects write schemaVersion 7. `ProjectDocument` owns one Master bu
 
 Volume is milli-dB `[-60000, +12000]` with `0` = exact linear 1.0, compiled with `10^(dB/20)` outside the callback. `-60 dB` is finite, not `-inf`. Pan is stereo balance `[-1000, +1000]` matching clip pan so center remains L=1 R=1. Mute/solo are channel gates; mute wins. If any insert is soloed, only unmuted soloed inserts contribute.
 
-`PreparedMixer` carries precomputed gains, pan coefficients, and enabled flags. `MixerEngine` accumulates sources into preallocated per-channel scratch (64×512 frames, chunked) then applies insert processing and Master. Realtime and offline share that path. Live fader/pan/mute/solo apply to already-running signal at the snapshot boundary. Sampler/pitched voices capture mixer index at start; audio clips reroute at the snapshot boundary.
+``PreparedMixer` carries precomputed gains, pan coefficients, and enabled flags. `MixerEngine` accumulates sources into preallocated per-channel scratch (64×512 frames, chunked) then applies insert processing and Master. Realtime and offline share that path. Live fader/pan/mute/solo apply to already-running signal at the snapshot boundary. Sampler/pitched voices capture mixer index at start; audio clips reroute at the snapshot boundary.
 
-Phase 5B (insert FX slots) is not implemented.
+Insert FX chains are specified in ADR-025.
+
+## ADR-025: Schema 8 insert FX chains
+
+Newly saved projects write schemaVersion 8. Each regular `MixerChannel` and Master owns an ordered `fxSlots` vector of `MixerFxSlot` (`id`, `MixerFxType`, bypass, integer parameters). Slot IDs are unique among mixer FX slots in the project. Each chain is bounded to 8 slots. Schema 7 (and 1–6 after existing migrations) loads empty FX chains. Opening a legacy file does not rewrite disk; an explicit save writes schema 8.
+
+Phase 5B supports exactly two built-in types: Utility Gain (`gainMilliDb` −24..+24 dB) and Hard Clip (`thresholdMilli` 10..1000). Both are stateless. Prepared linear gain / threshold are compiled outside the callback. Channel FX run after source accumulation and before pan/fader/mute/solo. Master FX run after the summed bus and before Master volume/mute. Realtime and offline share `MixerEngine` in-place processing on existing scratch buffers.
+
+VST3 hosting is not implemented.
