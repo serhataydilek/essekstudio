@@ -1,6 +1,7 @@
 #pragma once
 
 #include <essekstudio/core/EntityId.h>
+#include <essekstudio/core/Mixer.h>
 #include <essekstudio/core/Pattern.h>
 #include <essekstudio/core/PianoRollSequence.h>
 #include <essekstudio/core/Swing.h>
@@ -14,7 +15,7 @@
 namespace essekstudio::core {
 
 inline constexpr int minimumProjectSchemaVersion = 1;
-inline constexpr int currentProjectSchemaVersion = 6;
+inline constexpr int currentProjectSchemaVersion = 7;
 inline constexpr const char* projectFileName = "project.json";
 inline constexpr const char* projectDirectoryExtension = ".essekstudio";
 inline constexpr const char* projectTempFileName = "project.json.tmp";
@@ -52,6 +53,7 @@ struct AudioClip
     double pan {0.0};
     bool loopEnabled {false};
     std::int64_t loopLengthTicks {0};
+    EntityId mixerChannelId;
 };
 
 struct AudioTrack
@@ -111,6 +113,7 @@ struct ProjectContents
     SequencerContents sequencer;
     PlaylistContents playlist;
     PianoRollContents pianoRoll;
+    MixerContents mixer;
 };
 
 [[nodiscard]] bool isValidClipGainDb(double gainDb) noexcept;
@@ -118,7 +121,8 @@ struct ProjectContents
 [[nodiscard]] float clipGainDbToLinear(double gainDb) noexcept;
 void clipBalanceMultipliers(float linearGain, float pan, float& left, float& right) noexcept;
 [[nodiscard]] SequencerContents makeDefaultSequencerContents();
-[[nodiscard]] PianoRollContents makeDefaultPianoRollContents();
+[[nodiscard]] PianoRollContents makeDefaultPianoRollContents(const EntityId& mixerChannelId);
+[[nodiscard]] void routeLegacySourcesToMixer(ProjectContents& contents, const EntityId& mixerChannelId);
 [[nodiscard]] bool isValidPatternClipPlacement(std::int64_t startStep, std::int64_t lengthSteps) noexcept;
 [[nodiscard]] bool isValidPianoRollClipPlacement(MusicalTick startTick, MusicalTick lengthTicks) noexcept;
 [[nodiscard]] std::string validateProjectContents(const ProjectContents& contents);
@@ -194,6 +198,31 @@ public:
     bool setPianoRollClipSequence(const EntityId& clipId, const EntityId& sequenceId);
     EntityId duplicatePianoRollClip(const EntityId& clipId);
 
+    [[nodiscard]] const MixerMaster& mixerMaster() const noexcept { return mixerState.master; }
+    [[nodiscard]] const std::vector<MixerChannel>& mixerChannels() const noexcept { return mixerState.channels; }
+    [[nodiscard]] const MixerChannel* findMixerChannel(const EntityId& channelId) const noexcept;
+    [[nodiscard]] MixerChannel* findMixerChannel(const EntityId& channelId) noexcept;
+    [[nodiscard]] int indexOfMixerChannel(const EntityId& channelId) const noexcept;
+    [[nodiscard]] EntityId defaultMixerChannelId() const noexcept;
+    [[nodiscard]] bool mixerChannelHasSources(const EntityId& channelId) const noexcept;
+
+    EntityId createMixerChannel();
+    bool renameMixerChannel(const EntityId& channelId, std::string name);
+    bool removeMixerChannel(const EntityId& channelId);
+    bool moveMixerChannel(const EntityId& channelId, int newIndex);
+    bool setMixerVolume(const EntityId& channelId, std::int32_t milliDb);
+    bool setMixerPan(const EntityId& channelId, int panMilli);
+    bool setMixerMute(const EntityId& channelId, bool mute);
+    bool setMixerSolo(const EntityId& channelId, bool solo);
+    bool setMasterVolume(std::int32_t milliDb);
+    bool setMasterMute(bool mute);
+
+    bool setAudioClipMixerChannel(const EntityId& clipId, const EntityId& mixerChannelId);
+    bool setPatternChannelMixerChannel(const EntityId& patternId,
+                                        const EntityId& channelId,
+                                        const EntityId& mixerChannelId);
+    bool setPianoRollSequenceMixerChannel(const EntityId& sequenceId, const EntityId& mixerChannelId);
+
     AudioAsset& addAsset(AudioAsset asset);
     AudioClip& addClip(AudioClip clip);
     bool removeClip(const EntityId& clipId);
@@ -226,6 +255,7 @@ private:
     void applySequencer(SequencerContents sequencer);
     void applyPlaylist(PlaylistContents playlist);
     void applyPianoRoll(PianoRollContents pianoRoll);
+    void applyMixer(MixerContents mixer);
 
     EntityId projectId;
     std::string projectName {"Untitled"};
@@ -239,6 +269,7 @@ private:
     EntityId selectedPianoRollId;
     std::vector<PianoRollSequence> pianoRollList;
     std::vector<PianoRollClip> pianoRollClipList;
+    MixerContents mixerState;
 };
 
 struct ProjectExtentResult

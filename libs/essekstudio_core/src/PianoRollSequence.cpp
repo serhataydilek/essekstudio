@@ -77,6 +77,11 @@ void PianoRollSequence::setAssetId(EntityId assetId)
     sourceAssetId = std::move(assetId);
 }
 
+void PianoRollSequence::setMixerChannelId(EntityId mixerChannelId)
+{
+    mixerId = std::move(mixerChannelId);
+}
+
 bool PianoRollSequence::setRootPitch(int pitch)
 {
     if (!isValidNotePitch(pitch))
@@ -185,6 +190,7 @@ bool PianoRollSequence::editNote(const EntityId& noteId,
 bool PianoRollSequence::adoptPersisted(EntityId id,
                                        std::string name,
                                        EntityId assetId,
+                                       EntityId mixerChannelId,
                                        int rootPitch,
                                        std::vector<PianoRollNote> notes,
                                        std::string& error)
@@ -237,6 +243,7 @@ bool PianoRollSequence::adoptPersisted(EntityId id,
     sequenceId = std::move(id);
     sequenceName = std::move(name);
     sourceAssetId = std::move(assetId);
+    mixerId = std::move(mixerChannelId);
     root = rootPitch;
     noteList = std::move(notes);
     for (std::size_t i = 0; i < noteList.size(); ++i)

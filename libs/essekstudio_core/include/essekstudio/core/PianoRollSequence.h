@@ -35,6 +35,7 @@ public:
     [[nodiscard]] const EntityId& id() const noexcept { return sequenceId; }
     [[nodiscard]] const std::string& name() const noexcept { return sequenceName; }
     [[nodiscard]] const EntityId& assetId() const noexcept { return sourceAssetId; }
+    [[nodiscard]] const EntityId& mixerChannelId() const noexcept { return mixerId; }
     [[nodiscard]] int rootPitch() const noexcept { return root; }
     [[nodiscard]] MusicalTick endTick() const noexcept;
     [[nodiscard]] const std::vector<PianoRollNote>& notes() const noexcept { return noteList; }
@@ -44,6 +45,7 @@ public:
 
     bool setName(std::string name);
     void setAssetId(EntityId assetId);
+    void setMixerChannelId(EntityId mixerChannelId);
     bool setRootPitch(int pitch);
 
     EntityId addNote(MusicalTick startTick, MusicalTick lengthTicks, int pitch, int velocity);
@@ -61,6 +63,7 @@ public:
     bool adoptPersisted(EntityId id,
                         std::string name,
                         EntityId assetId,
+                        EntityId mixerChannelId,
                         int rootPitch,
                         std::vector<PianoRollNote> notes,
                         std::string& error);
@@ -70,6 +73,7 @@ private:
     EntityId sequenceId;
     std::string sequenceName {"Piano Roll"};
     EntityId sourceAssetId;
+    EntityId mixerId;
     int root {defaultRootPitch};
     std::vector<PianoRollNote> noteList;
     std::uint64_t nextInsertion {0};

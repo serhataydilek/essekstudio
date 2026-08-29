@@ -8,6 +8,7 @@ add_library(essekstudio_core STATIC
     src/Swing.cpp
     src/MusicalTime.cpp
     src/PianoRollSequence.cpp
+    src/Mixer.cpp
 )
 
 target_include_directories(essekstudio_core

@@ -44,6 +44,9 @@ TEST_CASE("project document owns assets clips and a default track")
     REQUIRE(document.pianoRollSequences().size() == 1);
     REQUIRE(document.pianoRollSequences().front().name() == "Piano Roll 1");
     REQUIRE(document.selectedPianoRollSequenceId() == document.pianoRollSequences().front().id());
+    REQUIRE(document.mixerChannels().size() == 1);
+    REQUIRE(document.mixerChannels().front().name == "Insert 1");
+    REQUIRE(document.mixerMaster().volumeMilliDb == 0);
 
     essekstudio::core::AudioAsset asset;
     asset.originalFileName = "click.wav";

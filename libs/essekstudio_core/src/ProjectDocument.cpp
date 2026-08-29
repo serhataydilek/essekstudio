@@ -85,15 +85,35 @@ SequencerContents makeDefaultSequencerContents()
     return sequencer;
 }
 
-PianoRollContents makeDefaultPianoRollContents()
+PianoRollContents makeDefaultPianoRollContents(const EntityId& mixerChannelId)
 {
     PianoRollContents pianoRoll;
     PianoRollSequence sequence;
     if (!sequence.setName("Piano Roll 1"))
         return {};
+    sequence.setMixerChannelId(mixerChannelId);
     pianoRoll.selectedSequenceId = sequence.id();
     pianoRoll.sequences.push_back(std::move(sequence));
     return pianoRoll;
+}
+
+void routeLegacySourcesToMixer(ProjectContents& contents, const EntityId& mixerChannelId)
+{
+    for (auto& track : contents.tracks)
+    {
+        for (auto& clip : track.clips)
+            clip.mixerChannelId = mixerChannelId;
+    }
+
+    for (auto& pattern : contents.sequencer.patterns)
+    {
+        const auto channels = pattern.channels();
+        for (const auto& channel : channels)
+            pattern.setChannelMixerChannel(channel.id, mixerChannelId);
+    }
+
+    for (auto& sequence : contents.pianoRoll.sequences)
+        sequence.setMixerChannelId(mixerChannelId);
 }
 
 std::string validateProjectContents(const ProjectContents& contents)
@@ -283,6 +303,58 @@ std::string validateProjectContents(const ProjectContents& contents)
             return "invalid piano roll clip placement";
     }
 
+    if (static_cast<int>(contents.mixer.channels.size()) < minMixerChannelCount)
+        return "project must contain at least one mixer channel";
+    if (static_cast<int>(contents.mixer.channels.size()) > maxMixerChannels)
+        return "too many mixer channels";
+    if (!isValidMixerMilliDb(contents.mixer.master.volumeMilliDb))
+        return "invalid master volume";
+
+    std::unordered_set<std::string> mixerIds;
+    for (const auto& channel : contents.mixer.channels)
+    {
+        std::string error;
+        if (!insertUniqueId(mixerIds, channel.id, "mixer channel", error))
+            return error;
+        if (!isValidMixerName(channel.name))
+            return "invalid mixer channel name";
+        if (!isValidMixerMilliDb(channel.volumeMilliDb))
+            return "invalid mixer volume";
+        if (!isValidMixerPanMilli(channel.panMilli))
+            return "invalid mixer pan";
+    }
+
+    for (const auto& track : contents.tracks)
+    {
+        for (const auto& clip : track.clips)
+        {
+            if (!clip.mixerChannelId.empty()
+                && mixerIds.find(clip.mixerChannelId.value) == mixerIds.end())
+                return "clip mixerChannelId does not refer to a mixer channel";
+        }
+    }
+
+    for (const auto& pattern : contents.sequencer.patterns)
+    {
+        for (const auto& channel : pattern.channels())
+        {
+            if (!channel.mixerChannelId.empty()
+                && mixerIds.find(channel.mixerChannelId.value) == mixerIds.end())
+            {
+                return "pattern channel mixerChannelId does not refer to a mixer channel";
+            }
+        }
+    }
+
+    for (const auto& sequence : contents.pianoRoll.sequences)
+    {
+        if (!sequence.mixerChannelId().empty()
+            && mixerIds.find(sequence.mixerChannelId().value) == mixerIds.end())
+        {
+            return "piano roll mixerChannelId does not refer to a mixer channel";
+        }
+    }
+
     return {};
 }
 
@@ -293,8 +365,9 @@ ProjectDocument::ProjectDocument()
     track.id = makeEntityId();
     track.name = "Audio 1";
     trackList.push_back(std::move(track));
+    applyMixer(makeDefaultMixerContents());
     applySequencer(makeDefaultSequencerContents());
-    applyPianoRoll(makeDefaultPianoRollContents());
+    applyPianoRoll(makeDefaultPianoRollContents(defaultMixerChannelId()));
 }
 
 AudioTrack& ProjectDocument::primaryTrack()
@@ -321,7 +394,7 @@ ProjectContents ProjectDocument::contents() const
     pianoRoll.selectedSequenceId = selectedPianoRollId;
     pianoRoll.sequences = pianoRollList;
     return ProjectContents {projectId, projectName, assetList, trackList, std::move(sequencer), std::move(playlist),
-                            std::move(pianoRoll)};
+                            std::move(pianoRoll), mixerState};
 }
 
 AudioAsset& ProjectDocument::addAsset(AudioAsset asset)
@@ -353,6 +426,8 @@ AudioClip& ProjectDocument::addClip(AudioClip clip)
         clip.loopLengthTicks = 0;
     if (!clip.loopEnabled)
         clip.loopLengthTicks = clip.loopLengthTicks < 0 ? 0 : clip.loopLengthTicks;
+    if (clip.mixerChannelId.empty())
+        clip.mixerChannelId = defaultMixerChannelId();
 
     for (auto& existing : trackList)
     {
@@ -533,6 +608,7 @@ bool ProjectDocument::replaceValidated(ProjectContents nextContents, std::string
     applySequencer(std::move(nextContents.sequencer));
     applyPlaylist(std::move(nextContents.playlist));
     applyPianoRoll(std::move(nextContents.pianoRoll));
+    applyMixer(std::move(nextContents.mixer));
     return true;
 }
 
@@ -554,6 +630,11 @@ void ProjectDocument::applyPianoRoll(PianoRollContents pianoRoll)
 {
     selectedPianoRollId = std::move(pianoRoll.selectedSequenceId);
     pianoRollList = std::move(pianoRoll.sequences);
+}
+
+void ProjectDocument::applyMixer(MixerContents mixer)
+{
+    mixerState = std::move(mixer);
 }
 
 bool isValidPatternClipPlacement(std::int64_t startStep, std::int64_t lengthSteps) noexcept
@@ -1053,6 +1134,7 @@ EntityId ProjectDocument::createPianoRollSequence()
     PianoRollSequence sequence;
     if (!sequence.setName(name))
         return {};
+    sequence.setMixerChannelId(defaultMixerChannelId());
     selectedPianoRollId = sequence.id();
     pianoRollList.push_back(std::move(sequence));
     return selectedPianoRollId;
@@ -1179,6 +1261,201 @@ std::int64_t arrangementEndTicks(const ProjectDocument& document)
             endTimeline = timeline;
     }
     return endTimeline;
+}
+
+const MixerChannel* ProjectDocument::findMixerChannel(const EntityId& channelId) const noexcept
+{
+    if (channelId.empty())
+        return nullptr;
+    for (const auto& channel : mixerState.channels)
+    {
+        if (channel.id == channelId)
+            return &channel;
+    }
+    return nullptr;
+}
+
+MixerChannel* ProjectDocument::findMixerChannel(const EntityId& channelId) noexcept
+{
+    return const_cast<MixerChannel*>(static_cast<const ProjectDocument*>(this)->findMixerChannel(channelId));
+}
+
+int ProjectDocument::indexOfMixerChannel(const EntityId& channelId) const noexcept
+{
+    if (channelId.empty())
+        return -1;
+    for (int i = 0; i < static_cast<int>(mixerState.channels.size()); ++i)
+    {
+        if (mixerState.channels[static_cast<std::size_t>(i)].id == channelId)
+            return i;
+    }
+    return -1;
+}
+
+EntityId ProjectDocument::defaultMixerChannelId() const noexcept
+{
+    if (mixerState.channels.empty())
+        return {};
+    return mixerState.channels.front().id;
+}
+
+bool ProjectDocument::mixerChannelHasSources(const EntityId& channelId) const noexcept
+{
+    if (channelId.empty())
+        return false;
+
+    for (const auto& track : trackList)
+    {
+        for (const auto& clip : track.clips)
+        {
+            if (clip.mixerChannelId == channelId)
+                return true;
+        }
+    }
+    for (const auto& pattern : patternList)
+    {
+        for (const auto& channel : pattern.channels())
+        {
+            if (channel.mixerChannelId == channelId)
+                return true;
+        }
+    }
+    for (const auto& sequence : pianoRollList)
+    {
+        if (sequence.mixerChannelId() == channelId)
+            return true;
+    }
+    return false;
+}
+
+EntityId ProjectDocument::createMixerChannel()
+{
+    if (static_cast<int>(mixerState.channels.size()) >= maxMixerChannels)
+        return {};
+
+    MixerChannel channel;
+    channel.id = makeEntityId();
+    channel.name = unusedMixerInsertName(mixerState.channels);
+    mixerState.channels.push_back(std::move(channel));
+    return mixerState.channels.back().id;
+}
+
+bool ProjectDocument::renameMixerChannel(const EntityId& channelId, std::string name)
+{
+    auto* channel = findMixerChannel(channelId);
+    if (channel == nullptr)
+        return false;
+    name = trimMixerName(std::move(name));
+    if (!isValidMixerName(name))
+        return false;
+    channel->name = std::move(name);
+    return true;
+}
+
+bool ProjectDocument::removeMixerChannel(const EntityId& channelId)
+{
+    const auto index = indexOfMixerChannel(channelId);
+    if (index < 0)
+        return false;
+    if (static_cast<int>(mixerState.channels.size()) <= minMixerChannelCount)
+        return false;
+    if (mixerChannelHasSources(channelId))
+        return false;
+
+    mixerState.channels.erase(mixerState.channels.begin() + index);
+    return true;
+}
+
+bool ProjectDocument::moveMixerChannel(const EntityId& channelId, int newIndex)
+{
+    const auto from = indexOfMixerChannel(channelId);
+    if (from < 0 || newIndex < 0 || newIndex >= static_cast<int>(mixerState.channels.size()))
+        return false;
+    if (from == newIndex)
+        return true;
+
+    auto channel = mixerState.channels[static_cast<std::size_t>(from)];
+    mixerState.channels.erase(mixerState.channels.begin() + from);
+    mixerState.channels.insert(mixerState.channels.begin() + newIndex, std::move(channel));
+    return true;
+}
+
+bool ProjectDocument::setMixerVolume(const EntityId& channelId, std::int32_t milliDb)
+{
+    auto* channel = findMixerChannel(channelId);
+    if (channel == nullptr || !isValidMixerMilliDb(milliDb))
+        return false;
+    channel->volumeMilliDb = milliDb;
+    return true;
+}
+
+bool ProjectDocument::setMixerPan(const EntityId& channelId, int panMilli)
+{
+    auto* channel = findMixerChannel(channelId);
+    if (channel == nullptr || !isValidMixerPanMilli(panMilli))
+        return false;
+    channel->panMilli = panMilli;
+    return true;
+}
+
+bool ProjectDocument::setMixerMute(const EntityId& channelId, bool mute)
+{
+    auto* channel = findMixerChannel(channelId);
+    if (channel == nullptr)
+        return false;
+    channel->mute = mute;
+    return true;
+}
+
+bool ProjectDocument::setMixerSolo(const EntityId& channelId, bool solo)
+{
+    auto* channel = findMixerChannel(channelId);
+    if (channel == nullptr)
+        return false;
+    channel->solo = solo;
+    return true;
+}
+
+bool ProjectDocument::setMasterVolume(std::int32_t milliDb)
+{
+    if (!isValidMixerMilliDb(milliDb))
+        return false;
+    mixerState.master.volumeMilliDb = milliDb;
+    return true;
+}
+
+bool ProjectDocument::setMasterMute(bool mute)
+{
+    mixerState.master.mute = mute;
+    return true;
+}
+
+bool ProjectDocument::setAudioClipMixerChannel(const EntityId& clipId, const EntityId& mixerChannelId)
+{
+    auto* clip = findClip(clipId);
+    if (clip == nullptr || findMixerChannel(mixerChannelId) == nullptr)
+        return false;
+    clip->mixerChannelId = mixerChannelId;
+    return true;
+}
+
+bool ProjectDocument::setPatternChannelMixerChannel(const EntityId& patternId,
+                                                      const EntityId& channelId,
+                                                      const EntityId& mixerChannelId)
+{
+    auto* pattern = findPattern(patternId);
+    if (pattern == nullptr || findMixerChannel(mixerChannelId) == nullptr)
+        return false;
+    return pattern->setChannelMixerChannel(channelId, mixerChannelId);
+}
+
+bool ProjectDocument::setPianoRollSequenceMixerChannel(const EntityId& sequenceId, const EntityId& mixerChannelId)
+{
+    auto* sequence = findPianoRollSequence(sequenceId);
+    if (sequence == nullptr || findMixerChannel(mixerChannelId) == nullptr)
+        return false;
+    sequence->setMixerChannelId(mixerChannelId);
+    return true;
 }
 
 }

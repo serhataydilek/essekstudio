@@ -164,6 +164,11 @@ int Pattern::indexOfChannel(const EntityId& channelId) const noexcept
 
 EntityId Pattern::addChannel(const EntityId& assetId)
 {
+    return addChannel(assetId, {});
+}
+
+EntityId Pattern::addChannel(const EntityId& assetId, const EntityId& mixerChannelId)
+{
     if (assetId.empty())
         return {};
     if (static_cast<int>(channelList.size()) >= maxChannelsPerPattern)
@@ -172,9 +177,19 @@ EntityId Pattern::addChannel(const EntityId& assetId)
     PatternChannel channel;
     channel.id = makeEntityId();
     channel.assetId = assetId;
+    channel.mixerChannelId = mixerChannelId;
     channel.steps.assign(static_cast<std::size_t>(stepCountValue), PatternStep {});
     channelList.push_back(std::move(channel));
     return channelList.back().id;
+}
+
+bool Pattern::setChannelMixerChannel(const EntityId& channelId, const EntityId& mixerChannelId)
+{
+    auto* channel = findChannel(channelId);
+    if (channel == nullptr || mixerChannelId.empty())
+        return false;
+    channel->mixerChannelId = mixerChannelId;
+    return true;
 }
 
 bool Pattern::removeChannel(const EntityId& channelId)

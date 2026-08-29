@@ -36,6 +36,7 @@ struct PatternChannel
 {
     EntityId id;
     EntityId assetId;
+    EntityId mixerChannelId;
     std::vector<PatternStep> steps;
 };
 
@@ -73,7 +74,10 @@ public:
     bool setName(std::string name);
 
     // Empty assetId is rejected. Duplicate assets are allowed as distinct channels.
+    // mixerChannelId may be empty until ProjectDocument assigns default routing.
     EntityId addChannel(const EntityId& assetId);
+    EntityId addChannel(const EntityId& assetId, const EntityId& mixerChannelId);
+    bool setChannelMixerChannel(const EntityId& channelId, const EntityId& mixerChannelId);
     bool removeChannel(const EntityId& channelId);
     bool moveChannel(const EntityId& channelId, int newIndex);
 
