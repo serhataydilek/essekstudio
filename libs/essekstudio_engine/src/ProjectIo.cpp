@@ -937,7 +937,93 @@ bool parsePianoRoll(const juce::DynamicObject& root, core::PianoRollContents& pi
     return true;
 }
 
-bool parseMixerChannel(const juce::var& value, core::MixerChannel& channel, std::string& error)
+bool parseFxSlots(const juce::DynamicObject& object, std::vector<core::MixerFxSlot>& slots, std::string& error)
+{
+    juce::var array;
+    if (!requireArray(object, "fxSlots", array, error))
+        return false;
+    if (array.size() > core::maxMixerFxSlots)
+    {
+        error = "too many mixer fx slots";
+        return false;
+    }
+
+    slots.clear();
+    slots.reserve(static_cast<std::size_t>(array.size()));
+    for (int i = 0; i < array.size(); ++i)
+    {
+        auto* slotObject = array[i].getDynamicObject();
+        if (slotObject == nullptr)
+        {
+            error = "fx slot must be an object";
+            return false;
+        }
+
+        std::string id;
+        std::string typeName;
+        core::MixerFxSlot slot;
+        if (!readRequiredString(*slotObject, "id", id, error)
+            || !readRequiredString(*slotObject, "type", typeName, error)
+            || !readRequiredBool(slotObject->getProperty("bypass"), "bypass", slot.bypass, error))
+        {
+            return false;
+        }
+        if (!core::mixerFxTypeFromName(typeName, slot.type))
+        {
+            error = "unknown mixer fx type";
+            return false;
+        }
+
+        auto* parameters = slotObject->getProperty("parameters").getDynamicObject();
+        if (parameters == nullptr)
+        {
+            error = "fx parameters must be an object";
+            return false;
+        }
+
+        if (slot.type == core::MixerFxType::UtilityGain)
+        {
+            if (parameters->hasProperty("thresholdMilli"))
+            {
+                error = "utilityGain parameters must not include thresholdMilli";
+                return false;
+            }
+            std::int64_t gain = 0;
+            if (!readRequiredInt64(parameters->getProperty("gainMilliDb"), "gainMilliDb", gain, error))
+                return false;
+            if (gain < std::numeric_limits<std::int32_t>::min()
+                || gain > std::numeric_limits<std::int32_t>::max())
+            {
+                error = "gainMilliDb is out of range";
+                return false;
+            }
+            slot.gainMilliDb = static_cast<std::int32_t>(gain);
+        }
+        else
+        {
+            if (parameters->hasProperty("gainMilliDb"))
+            {
+                error = "hardClip parameters must not include gainMilliDb";
+                return false;
+            }
+            std::int64_t threshold = 0;
+            if (!readRequiredInt64(parameters->getProperty("thresholdMilli"), "thresholdMilli", threshold, error))
+                return false;
+            if (threshold < std::numeric_limits<int>::min() || threshold > std::numeric_limits<int>::max())
+            {
+                error = "thresholdMilli is out of range";
+                return false;
+            }
+            slot.thresholdMilli = static_cast<int>(threshold);
+        }
+
+        slot.id.value = std::move(id);
+        slots.push_back(std::move(slot));
+    }
+    return true;
+}
+
+bool parseMixerChannel(const juce::var& value, core::MixerChannel& channel, int schemaVersion, std::string& error)
 {
     auto* object = value.getDynamicObject();
     if (object == nullptr)
@@ -975,10 +1061,12 @@ bool parseMixerChannel(const juce::var& value, core::MixerChannel& channel, std:
     channel.name = std::move(name);
     channel.volumeMilliDb = static_cast<std::int32_t>(volume);
     channel.panMilli = static_cast<int>(pan);
+    if (schemaVersion >= 8 && !parseFxSlots(*object, channel.fxSlots, error))
+        return false;
     return true;
 }
 
-bool parseMixer(const juce::DynamicObject& root, core::MixerContents& mixer, std::string& error)
+bool parseMixer(const juce::DynamicObject& root, core::MixerContents& mixer, int schemaVersion, std::string& error)
 {
     if (!root.hasProperty("mixer"))
     {
@@ -1013,6 +1101,8 @@ bool parseMixer(const juce::DynamicObject& root, core::MixerContents& mixer, std
         return false;
     }
     mixer.master.volumeMilliDb = static_cast<std::int32_t>(masterVolume);
+    if (schemaVersion >= 8 && !parseFxSlots(*masterObject, mixer.master.fxSlots, error))
+        return false;
 
     juce::var channels;
     if (!requireArray(*object, "channels", channels, error))
@@ -1028,7 +1118,7 @@ bool parseMixer(const juce::DynamicObject& root, core::MixerContents& mixer, std
     for (int i = 0; i < channels.size(); ++i)
     {
         core::MixerChannel channel;
-        if (!parseMixerChannel(channels[i], channel, error))
+        if (!parseMixerChannel(channels[i], channel, schemaVersion, error))
             return false;
         mixer.channels.push_back(std::move(channel));
     }
@@ -1288,10 +1378,31 @@ std::string serializeProjectJson(const core::ProjectDocument& document, const st
     pianoRoll->setProperty("sequences", sequences);
     root->setProperty("pianoRoll", juce::var(pianoRoll));
 
+    auto serializeFxSlots = [](const std::vector<core::MixerFxSlot>& slots)
+    {
+        juce::Array<juce::var> array;
+        for (const auto& slot : slots)
+        {
+            auto* slotObject = new juce::DynamicObject();
+            slotObject->setProperty("id", utf8(slot.id.value));
+            slotObject->setProperty("type", utf8(core::mixerFxTypeName(slot.type)));
+            slotObject->setProperty("bypass", slot.bypass);
+            auto* parameters = new juce::DynamicObject();
+            if (slot.type == core::MixerFxType::UtilityGain)
+                parameters->setProperty("gainMilliDb", static_cast<juce::int64>(slot.gainMilliDb));
+            else
+                parameters->setProperty("thresholdMilli", slot.thresholdMilli);
+            slotObject->setProperty("parameters", juce::var(parameters));
+            array.add(juce::var(slotObject));
+        }
+        return array;
+    };
+
     auto* mixer = new juce::DynamicObject();
     auto* master = new juce::DynamicObject();
     master->setProperty("volumeMilliDb", static_cast<juce::int64>(document.mixerMaster().volumeMilliDb));
     master->setProperty("mute", document.mixerMaster().mute);
+    master->setProperty("fxSlots", serializeFxSlots(document.mixerMaster().fxSlots));
     mixer->setProperty("master", juce::var(master));
     juce::Array<juce::var> mixerChannels;
     for (const auto& channel : document.mixerChannels())
@@ -1303,6 +1414,7 @@ std::string serializeProjectJson(const core::ProjectDocument& document, const st
         channelObject->setProperty("pan", channel.panMilli);
         channelObject->setProperty("mute", channel.mute);
         channelObject->setProperty("solo", channel.solo);
+        channelObject->setProperty("fxSlots", serializeFxSlots(channel.fxSlots));
         mixerChannels.add(juce::var(channelObject));
     }
     mixer->setProperty("channels", mixerChannels);
@@ -1396,7 +1508,7 @@ ProjectIoResult parseProjectJson(const std::string& jsonText, const std::string&
             return result;
         if (!parsePianoRollClips(*root, contents.playlist, result.error))
             return result;
-        if (!parseMixer(*root, contents.mixer, result.error))
+        if (!parseMixer(*root, contents.mixer, schemaVersion, result.error))
             return result;
     }
 

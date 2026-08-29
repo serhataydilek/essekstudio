@@ -324,6 +324,32 @@ std::string validateProjectContents(const ProjectContents& contents)
             return "invalid mixer pan";
     }
 
+    std::unordered_set<std::string> fxSlotIds;
+    auto validateFxChain = [&](const std::vector<MixerFxSlot>& slots) -> std::string
+    {
+        if (static_cast<int>(slots.size()) > maxMixerFxSlots)
+            return "too many mixer fx slots";
+        for (const auto& slot : slots)
+        {
+            std::string error;
+            if (!insertUniqueId(fxSlotIds, slot.id, "mixer fx slot", error))
+                return error;
+            if (mixerIds.find(slot.id.value) != mixerIds.end())
+                return "mixer fx slot id collides with mixer channel id";
+            if (!isValidMixerFxSlot(slot))
+                return "invalid mixer fx slot";
+        }
+        return {};
+    };
+
+    if (const auto error = validateFxChain(contents.mixer.master.fxSlots); !error.empty())
+        return error;
+    for (const auto& channel : contents.mixer.channels)
+    {
+        if (const auto error = validateFxChain(channel.fxSlots); !error.empty())
+            return error;
+    }
+
     for (const auto& track : contents.tracks)
     {
         for (const auto& clip : track.clips)
@@ -1428,6 +1454,189 @@ bool ProjectDocument::setMasterMute(bool mute)
 {
     mixerState.master.mute = mute;
     return true;
+}
+
+namespace {
+
+[[nodiscard]] int indexOfFxSlot(const std::vector<MixerFxSlot>& slots, const EntityId& slotId) noexcept
+{
+    if (slotId.empty())
+        return -1;
+    for (int i = 0; i < static_cast<int>(slots.size()); ++i)
+    {
+        if (slots[static_cast<std::size_t>(i)].id == slotId)
+            return i;
+    }
+    return -1;
+}
+
+MixerFxSlot* findFxSlotIn(std::vector<MixerFxSlot>& slots, const EntityId& slotId) noexcept
+{
+    const auto index = indexOfFxSlot(slots, slotId);
+    if (index < 0)
+        return nullptr;
+    return &slots[static_cast<std::size_t>(index)];
+}
+
+EntityId appendFxSlot(std::vector<MixerFxSlot>& slots, MixerFxType type)
+{
+    if (!isValidMixerFxType(type) || static_cast<int>(slots.size()) >= maxMixerFxSlots)
+        return {};
+    slots.push_back(makeDefaultMixerFxSlot(type));
+    return slots.back().id;
+}
+
+bool removeFxSlotAt(std::vector<MixerFxSlot>& slots, const EntityId& slotId)
+{
+    const auto index = indexOfFxSlot(slots, slotId);
+    if (index < 0)
+        return false;
+    slots.erase(slots.begin() + index);
+    return true;
+}
+
+bool moveFxSlotAt(std::vector<MixerFxSlot>& slots, const EntityId& slotId, int newIndex)
+{
+    const auto from = indexOfFxSlot(slots, slotId);
+    if (from < 0 || newIndex < 0 || newIndex >= static_cast<int>(slots.size()))
+        return false;
+    if (from == newIndex)
+        return true;
+    auto slot = slots[static_cast<std::size_t>(from)];
+    slots.erase(slots.begin() + from);
+    slots.insert(slots.begin() + newIndex, std::move(slot));
+    return true;
+}
+
+bool setFxBypassAt(std::vector<MixerFxSlot>& slots, const EntityId& slotId, bool bypass)
+{
+    auto* slot = findFxSlotIn(slots, slotId);
+    if (slot == nullptr)
+        return false;
+    slot->bypass = bypass;
+    return true;
+}
+
+} // namespace
+
+const MixerFxSlot* ProjectDocument::findMixerFxSlot(const EntityId& slotId) const noexcept
+{
+    if (slotId.empty())
+        return nullptr;
+    for (const auto& slot : mixerState.master.fxSlots)
+    {
+        if (slot.id == slotId)
+            return &slot;
+    }
+    for (const auto& channel : mixerState.channels)
+    {
+        for (const auto& slot : channel.fxSlots)
+        {
+            if (slot.id == slotId)
+                return &slot;
+        }
+    }
+    return nullptr;
+}
+
+EntityId ProjectDocument::addMixerFxSlot(const EntityId& mixerChannelId, MixerFxType type)
+{
+    auto* channel = findMixerChannel(mixerChannelId);
+    if (channel == nullptr)
+        return {};
+    return appendFxSlot(channel->fxSlots, type);
+}
+
+EntityId ProjectDocument::addMasterFxSlot(MixerFxType type)
+{
+    return appendFxSlot(mixerState.master.fxSlots, type);
+}
+
+bool ProjectDocument::removeMixerFxSlot(const EntityId& mixerChannelId, const EntityId& slotId)
+{
+    auto* channel = findMixerChannel(mixerChannelId);
+    if (channel == nullptr)
+        return false;
+    return removeFxSlotAt(channel->fxSlots, slotId);
+}
+
+bool ProjectDocument::removeMasterFxSlot(const EntityId& slotId)
+{
+    return removeFxSlotAt(mixerState.master.fxSlots, slotId);
+}
+
+bool ProjectDocument::setMixerFxBypass(const EntityId& mixerChannelId, const EntityId& slotId, bool bypass)
+{
+    auto* channel = findMixerChannel(mixerChannelId);
+    if (channel == nullptr)
+        return false;
+    return setFxBypassAt(channel->fxSlots, slotId, bypass);
+}
+
+bool ProjectDocument::setMasterFxBypass(const EntityId& slotId, bool bypass)
+{
+    return setFxBypassAt(mixerState.master.fxSlots, slotId, bypass);
+}
+
+bool ProjectDocument::moveMixerFxSlot(const EntityId& mixerChannelId, const EntityId& slotId, int newIndex)
+{
+    auto* channel = findMixerChannel(mixerChannelId);
+    if (channel == nullptr)
+        return false;
+    return moveFxSlotAt(channel->fxSlots, slotId, newIndex);
+}
+
+bool ProjectDocument::moveMasterFxSlot(const EntityId& slotId, int newIndex)
+{
+    return moveFxSlotAt(mixerState.master.fxSlots, slotId, newIndex);
+}
+
+bool ProjectDocument::setUtilityGainMilliDb(const EntityId& slotId, std::int32_t milliDb)
+{
+    if (!isValidUtilityGainMilliDb(milliDb))
+        return false;
+
+    auto apply = [&](std::vector<MixerFxSlot>& slots) -> bool
+    {
+        auto* slot = findFxSlotIn(slots, slotId);
+        if (slot == nullptr || slot->type != MixerFxType::UtilityGain)
+            return false;
+        slot->gainMilliDb = milliDb;
+        return true;
+    };
+
+    if (apply(mixerState.master.fxSlots))
+        return true;
+    for (auto& channel : mixerState.channels)
+    {
+        if (apply(channel.fxSlots))
+            return true;
+    }
+    return false;
+}
+
+bool ProjectDocument::setHardClipThresholdMilli(const EntityId& slotId, int thresholdMilli)
+{
+    if (!isValidHardClipThresholdMilli(thresholdMilli))
+        return false;
+
+    auto apply = [&](std::vector<MixerFxSlot>& slots) -> bool
+    {
+        auto* slot = findFxSlotIn(slots, slotId);
+        if (slot == nullptr || slot->type != MixerFxType::HardClip)
+            return false;
+        slot->thresholdMilli = thresholdMilli;
+        return true;
+    };
+
+    if (apply(mixerState.master.fxSlots))
+        return true;
+    for (auto& channel : mixerState.channels)
+    {
+        if (apply(channel.fxSlots))
+            return true;
+    }
+    return false;
 }
 
 bool ProjectDocument::setAudioClipMixerChannel(const EntityId& clipId, const EntityId& mixerChannelId)
