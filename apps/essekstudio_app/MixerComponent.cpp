@@ -9,7 +9,7 @@ constexpr int insertStripWidth = 76;
 constexpr int masterStripWidth = 92;
 constexpr int stripGap = 2;
 constexpr int fxRackHeight = 168;
-constexpr int fxRowHeight = 26;
+constexpr int fxRowHeight = 28;
 
 const auto mixerBackground = juce::Colour(0xff101214);
 const auto insertFace = juce::Colour(0xff1a1d22);
@@ -281,7 +281,12 @@ MixerComponent::FxSlotRow::FxSlotRow(core::ProjectDocument& projectDocument,
                                      core::EntityId id,
                                      int slotOrder,
                                      int length,
-                                     std::function<void()> edited)
+                                     std::function<void()> edited,
+                                     std::function<void(const core::EntityId&)> openPlugin,
+                                     std::function<void(const core::EntityId&)> recoverPlugin,
+                                     std::function<bool(const core::EntityId&)> missingFn,
+                                     std::function<bool(const core::EntityId&)> hasEditorFn,
+                                     std::function<int(const core::EntityId&)> latencyFn)
     : document(projectDocument),
       history(projectHistory),
       channelId(std::move(ownerId)),
@@ -289,7 +294,12 @@ MixerComponent::FxSlotRow::FxSlotRow(core::ProjectDocument& projectDocument,
       isMaster(master),
       order(slotOrder),
       chainLength(length),
-      onEdited(std::move(edited))
+      onEdited(std::move(edited)),
+      onOpenPlugin(std::move(openPlugin)),
+      onRecoverPlugin(std::move(recoverPlugin)),
+      isPluginMissing(std::move(missingFn)),
+      pluginHasEditor(std::move(hasEditorFn)),
+      pluginLatency(std::move(latencyFn))
 {
     orderLabel.setFont(juce::FontOptions(11.0f));
     orderLabel.setJustificationType(juce::Justification::centred);
@@ -328,7 +338,19 @@ MixerComponent::FxSlotRow::FxSlotRow(core::ProjectDocument& projectDocument,
     removeButton.onClick = [this] { removeSlot(); };
     addAndMakeVisible(upButton);
     addAndMakeVisible(downButton);
+    addAndMakeVisible(openButton);
+    addAndMakeVisible(recoverButton);
     addAndMakeVisible(removeButton);
+    openButton.onClick = [this]
+    {
+        if (onOpenPlugin)
+            onOpenPlugin(slotId);
+    };
+    recoverButton.onClick = [this]
+    {
+        if (onRecoverPlugin)
+            onRecoverPlugin(slotId);
+    };
     refresh();
 }
 
@@ -336,11 +358,13 @@ void MixerComponent::FxSlotRow::resized()
 {
     auto bounds = getLocalBounds().reduced(2, 2);
     orderLabel.setBounds(bounds.removeFromLeft(18));
-    typeLabel.setBounds(bounds.removeFromLeft(78));
+    typeLabel.setBounds(bounds.removeFromLeft(132));
     bypassButton.setBounds(bounds.removeFromLeft(28));
     removeButton.setBounds(bounds.removeFromRight(22));
     downButton.setBounds(bounds.removeFromRight(22));
     upButton.setBounds(bounds.removeFromRight(22));
+    recoverButton.setBounds(bounds.removeFromRight(56));
+    openButton.setBounds(bounds.removeFromRight(44));
     parameter.setBounds(bounds.reduced(4, 0));
 }
 
@@ -359,8 +383,30 @@ void MixerComponent::FxSlotRow::refresh()
         return;
     syncing = true;
     orderLabel.setText(juce::String(order + 1), juce::dontSendNotification);
-    typeLabel.setText(slot->type == core::MixerFxType::UtilityGain ? "Utility Gain" : "Hard Clip",
-                       juce::dontSendNotification);
+    juce::String label;
+    const bool missing = slot->type == core::MixerFxType::ExternalPlugin
+                         && isPluginMissing && isPluginMissing(slotId);
+    if (slot->type == core::MixerFxType::UtilityGain)
+        label = "Utility Gain";
+    else if (slot->type == core::MixerFxType::HardClip)
+        label = "Hard Clip";
+    else
+    {
+        label = juce::String::fromUTF8(slot->plugin.name.c_str());
+        if (label.isEmpty())
+            label = "VST3";
+        if (missing)
+            label += " [Missing]";
+        else
+            label += " [VST3]";
+        if (pluginLatency)
+        {
+            const auto latency = pluginLatency(slotId);
+            if (latency > 0)
+                label += " +" + juce::String(latency);
+        }
+    }
+    typeLabel.setText(label, juce::dontSendNotification);
     bypassButton.setToggleState(slot->bypass, juce::dontSendNotification);
     bypassButton.setColour(juce::ToggleButton::tickColourId,
                             slot->bypass ? juce::Colour(0xff8a8a4a) : juce::Colours::grey);
@@ -368,6 +414,9 @@ void MixerComponent::FxSlotRow::refresh()
                          slot->bypass ? juce::Colour(0xff888888) : juce::Colours::white);
     if (slot->type == core::MixerFxType::UtilityGain)
     {
+        parameter.setVisible(true);
+        openButton.setVisible(false);
+        recoverButton.setVisible(false);
         parameter.setRange(core::minUtilityGainMilliDb / 1000.0, core::maxUtilityGainMilliDb / 1000.0, 0.1);
         parameter.setValue(slot->gainMilliDb / 1000.0, juce::dontSendNotification);
         parameter.textFromValueFunction = [](double value)
@@ -375,8 +424,11 @@ void MixerComponent::FxSlotRow::refresh()
             return juce::String(value, 1) + " dB";
         };
     }
-    else
+    else if (slot->type == core::MixerFxType::HardClip)
     {
+        parameter.setVisible(true);
+        openButton.setVisible(false);
+        recoverButton.setVisible(false);
         parameter.setRange(core::minHardClipThresholdMilli / 1000.0,
                             core::maxHardClipThresholdMilli / 1000.0,
                             0.001);
@@ -385,6 +437,15 @@ void MixerComponent::FxSlotRow::refresh()
         {
             return juce::String(value, 3);
         };
+    }
+    else
+    {
+        parameter.setVisible(false);
+        const bool hasEditor = pluginHasEditor && pluginHasEditor(slotId);
+        openButton.setVisible(!missing);
+        openButton.setEnabled(hasEditor);
+        openButton.setButtonText(hasEditor ? "Open" : "No UI");
+        recoverButton.setVisible(missing);
     }
     upButton.setEnabled(order > 0);
     downButton.setEnabled(order + 1 < chainLength);
@@ -411,7 +472,7 @@ void MixerComponent::FxSlotRow::applyParameter()
     if (syncing)
         return;
     const auto* slot = document.findMixerFxSlot(slotId);
-    if (slot == nullptr)
+    if (slot == nullptr || slot->type == core::MixerFxType::ExternalPlugin)
         return;
     auto apply = [&]() -> bool
     {
@@ -476,6 +537,7 @@ MixerComponent::MixerComponent(core::ProjectDocument& projectDocument, core::Pro
     fxViewport.setScrollBarsShown(true, false);
     addTypeBox.addItem("Utility Gain", 1);
     addTypeBox.addItem("Hard Clip", 2);
+    addTypeBox.addItem("VST3 Plugins...", 3);
     addTypeBox.setSelectedId(1, juce::dontSendNotification);
     fxRack.addAndMakeVisible(addTypeBox);
     fxRack.addAndMakeVisible(addFxButton);
@@ -616,7 +678,12 @@ void MixerComponent::rebuildFxRack()
                     if (onEdited)
                         onEdited();
                     rebuildFxRack();
-                });
+                },
+                onOpenPlugin,
+                onRecoverPlugin,
+                isPluginMissing,
+                pluginHasEditor,
+                pluginLatency);
             fxBank.addAndMakeVisible(*row);
             fxRows.push_back(std::move(row));
         }
@@ -650,6 +717,12 @@ void MixerComponent::addInsert()
 
 void MixerComponent::addFx()
 {
+    if (addTypeBox.getSelectedId() == 3)
+    {
+        if (onChooseVst3)
+            onChooseVst3();
+        return;
+    }
     const auto type = addTypeBox.getSelectedId() == 2 ? core::MixerFxType::HardClip
                                                            : core::MixerFxType::UtilityGain;
     core::EntityId created;

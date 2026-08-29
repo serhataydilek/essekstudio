@@ -8,7 +8,9 @@
 #include <essekstudio/engine/ProjectIo.h>
 #include <essekstudio/engine/SampleWorkflow.h>
 #include <essekstudio/engine/TestToneRenderer.h>
+#include <essekstudio/engine/Vst3HostedProcessor.h>
 
+#include <algorithm>
 #include <cmath>
 
 namespace essekstudio::app {
@@ -183,7 +185,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
       channelRack(document, history),
       pianoRoll(pianoRollEditor, document, history),
       mixer(document, history),
-      browser(document),
+      browser(document, audioEngine.pluginCatalog()),
       deviceSelector(audioEngine.deviceManager(), 0, 0, 1, 2, false, false, true, false)
 {
     pianoRollEditor.bind(document);
@@ -436,12 +438,30 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     };
     mixer.onEdited = [this]
     {
+        refreshPluginEditors();
         publishDocument();
         syncClipMixerChoices();
         channelRack.refreshFromModel();
         pianoRoll.refreshFromModel();
         refreshUndoRedo();
     };
+    mixer.onChooseVst3 = [this] { showPluginChooser(); };
+    mixer.onOpenPlugin = [this](const core::EntityId& id) { openPluginEditor(id); };
+    mixer.onRecoverPlugin = [this](const core::EntityId& id) { recoverPlugin(id); };
+    mixer.isPluginMissing = [this](const core::EntityId& id)
+    {
+        return engine.hostedPlugins().isMissing(id);
+    };
+    mixer.pluginHasEditor = [this](const core::EntityId& id)
+    {
+        auto* processor = engine.hostedPlugins().controlProcessor(id);
+        return processor != nullptr && processor->hasEditor();
+    };
+    mixer.pluginLatency = [this](const core::EntityId& id)
+    {
+        return engine.hostedPlugins().latencySamples(id);
+    };
+    engine.setPluginDirtyCallback({});
     mixerBox.onChange = [this]
     {
         if (rebuildingClipMixer)
@@ -492,6 +512,8 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
 
 AudioFoundationComponent::~AudioFoundationComponent()
 {
+    closeAllPluginEditors();
+    engine.setPluginDirtyCallback({});
     engine.setAssetPreparedCallback({});
     stopTimer();
     if (exportCancel != nullptr)
@@ -687,6 +709,13 @@ void AudioFoundationComponent::resized()
 
 void AudioFoundationComponent::timerCallback()
 {
+    engine.drainHostedPlugins();
+    if (engine.consumePluginDirty())
+    {
+        history.markUnsaved();
+        refreshDirtyState();
+    }
+    browser.refreshPlugins();
     refreshStatus();
 }
 
@@ -804,10 +833,11 @@ void AudioFoundationComponent::exportWav()
         const auto frozen = document;
         const auto projectDirectory = lastProjectDirectory.getFullPathName().toStdString();
         const auto destinationPath = destination.getFullPathName().toStdString();
+        auto* factory = &engine.hostedFactory();
         juce::Component::SafePointer<AudioFoundationComponent> safeThis(this);
 
         exportThread = std::thread([frozen, projectDirectory, destinationPath, config,
-                                    cancel = exportCancel, safeThis]()
+                                    cancel = exportCancel, safeThis, factory]()
         {
             const auto result = engine::exportOfflineWav(
                 frozen,
@@ -822,7 +852,9 @@ void AudioFoundationComponent::exportWav()
                         if (safeThis != nullptr)
                             safeThis->setExportProgress(renderedFrames, totalFrames);
                     });
-                });
+                },
+                engine::OfflineExportFault::none,
+                factory);
 
             juce::MessageManager::callAsync([safeThis, result, path = juce::String::fromUTF8(destinationPath.c_str())]
             {
@@ -1089,6 +1121,15 @@ void AudioFoundationComponent::saveProject()
 
 void AudioFoundationComponent::saveProjectTo(const juce::File& directory)
 {
+    std::string captureError;
+    if (!engine.captureHostedPluginState(document, captureError))
+    {
+        setPersistenceMessage(captureError.empty() ? "Save failed: plugin state capture"
+                                                   : juce::String::fromUTF8(captureError.c_str()));
+        refreshDirtyState();
+        return;
+    }
+
     const auto saved = engine::saveProject(directory.getFullPathName().toStdString(), document);
     if (!saved.ok)
     {
@@ -1128,6 +1169,7 @@ void AudioFoundationComponent::openProject()
         document = loaded.document;
         pianoRollEditor.bind(document);
         history.clear();
+        closeAllPluginEditors();
         engine.openProject(document, directory.getFullPathName().toStdString());
         lastProjectDirectory = directory;
         projectPathLabel.setText(makeLine("Project file", directory.getFullPathName()), juce::dontSendNotification);
@@ -1485,6 +1527,275 @@ void AudioFoundationComponent::applyMidiFromBox()
         return;
     engine.selectMidiInput(midiDeviceIdentifiers[index]);
     rebuildMidiDeviceChoices();
+}
+
+class PluginEditorWindow final : public juce::DocumentWindow
+{
+public:
+    PluginEditorWindow(const juce::String& title, std::function<void()> onClose)
+        : juce::DocumentWindow(title, juce::Colour(0xff1a1d22), juce::DocumentWindow::closeButton),
+          onClose(std::move(onClose))
+    {
+        setUsingNativeTitleBar(true);
+        setResizable(true, false);
+    }
+
+    void closeButtonPressed() override
+    {
+        if (onClose)
+            juce::MessageManager::callAsync(onClose);
+    }
+
+private:
+    std::function<void()> onClose;
+};
+
+class PluginChooserPanel final : public juce::Component,
+                                 private juce::Timer
+{
+public:
+    PluginChooserPanel(engine::PluginCatalog& catalogIn, std::function<void(core::MixerFxPluginDescriptor)> choose)
+        : catalog(catalogIn),
+          onChoose(std::move(choose))
+    {
+        search.setTextToShowWhenEmpty("Search plugins", juce::Colours::grey);
+        search.onTextChange = [this] { rebuild(); };
+        addAndMakeVisible(search);
+        addAndMakeVisible(scanButton);
+        scanButton.onClick = [this] { catalog.scanAsync(); };
+        addAndMakeVisible(folderButton);
+        folderButton.onClick = [this]
+        {
+            folderChooser = std::make_unique<juce::FileChooser>("VST3 folder", juce::File{});
+            const auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories;
+            folderChooser->launchAsync(flags, [this](const juce::FileChooser& chooser)
+            {
+                const auto folder = chooser.getResult();
+                if (folder.isDirectory())
+                {
+                    catalog.addScanFolder(folder.getFullPathName().toStdString());
+                    catalog.scanAsync();
+                }
+            });
+        };
+        addAndMakeVisible(status);
+        addAndMakeVisible(list);
+        list.setModel(&model);
+        list.setRowHeight(22);
+        list.setColour(juce::ListBox::backgroundColourId, juce::Colour(0xff1a1d22));
+        rebuild();
+        startTimerHz(8);
+    }
+
+    void resized() override
+    {
+        auto bounds = getLocalBounds().reduced(8);
+        auto top = bounds.removeFromTop(24);
+        folderButton.setBounds(top.removeFromRight(72));
+        top.removeFromRight(6);
+        scanButton.setBounds(top.removeFromRight(72));
+        top.removeFromRight(6);
+        search.setBounds(top);
+        bounds.removeFromTop(6);
+        status.setBounds(bounds.removeFromTop(18));
+        list.setBounds(bounds);
+    }
+
+    void timerCallback() override { rebuild(); }
+
+    void rebuild()
+    {
+        rows = catalog.effects();
+        const auto query = search.getText().trim().toLowerCase();
+        if (query.isNotEmpty())
+        {
+            rows.erase(std::remove_if(rows.begin(),
+                                      rows.end(),
+                                      [&](const engine::PluginCatalogEntry& entry)
+                                      {
+                                          const auto name = juce::String::fromUTF8(entry.descriptor.name.c_str()).toLowerCase();
+                                          const auto maker = juce::String::fromUTF8(entry.descriptor.manufacturer.c_str()).toLowerCase();
+                                          return !name.contains(query) && !maker.contains(query);
+                                      }),
+                       rows.end());
+        }
+        status.setText(juce::String::fromUTF8(catalog.status().c_str()), juce::dontSendNotification);
+        list.updateContent();
+    }
+
+    int getNumRows() const { return static_cast<int>(rows.size()); }
+
+    void paintRow(int row, juce::Graphics& graphics, int width, int height, bool selected)
+    {
+        if (row < 0 || row >= static_cast<int>(rows.size()))
+            return;
+        graphics.fillAll(selected ? juce::Colour(0xff2a4a3a) : juce::Colour(0xff1a1d22));
+        graphics.setColour(juce::Colours::white);
+        graphics.setFont(13.0f);
+        const auto& entry = rows[static_cast<std::size_t>(row)];
+        auto label = juce::String::fromUTF8(entry.descriptor.name.c_str());
+        if (!entry.descriptor.manufacturer.empty())
+            label += "  —  " + juce::String::fromUTF8(entry.descriptor.manufacturer.c_str());
+        graphics.drawText(label, 8, 0, width - 16, height, juce::Justification::centredLeft);
+    }
+
+    void choose(int row)
+    {
+        if (row < 0 || row >= static_cast<int>(rows.size()) || !onChoose)
+            return;
+        onChoose(rows[static_cast<std::size_t>(row)].descriptor);
+    }
+
+    engine::PluginCatalog& catalog;
+    std::function<void(core::MixerFxPluginDescriptor)> onChoose;
+    juce::TextEditor search;
+    juce::TextButton scanButton { "Scan" };
+    juce::TextButton folderButton { "Folder" };
+    juce::Label status;
+    juce::ListBox list;
+    std::vector<engine::PluginCatalogEntry> rows;
+    std::unique_ptr<juce::FileChooser> folderChooser;
+
+    class Model final : public juce::ListBoxModel
+    {
+    public:
+        explicit Model(PluginChooserPanel& owner) : owner(owner) {}
+        int getNumRows() override { return owner.getNumRows(); }
+        void paintListBoxItem(int row, juce::Graphics& g, int w, int h, bool sel) override
+        {
+            owner.paintRow(row, g, w, h, sel);
+        }
+        void listBoxItemDoubleClicked(int row, const juce::MouseEvent&) override { owner.choose(row); }
+        PluginChooserPanel& owner;
+    } model { *this };
+};
+
+void AudioFoundationComponent::showPluginChooser()
+{
+    auto content = std::make_unique<PluginChooserPanel>(engine.pluginCatalog(), [this](core::MixerFxPluginDescriptor descriptor)
+    {
+        addVst3Effect(std::move(descriptor));
+        if (auto* window = pluginChooser.getComponent())
+            window->exitModalState(0);
+    });
+    content->setSize(420, 320);
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned(content.release());
+    options.dialogTitle = "VST3 Audio Effects";
+    options.dialogBackgroundColour = juce::Colour(0xff14171b);
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = true;
+    pluginChooser = options.launchAsync();
+}
+
+void AudioFoundationComponent::addVst3Effect(const core::MixerFxPluginDescriptor& descriptor)
+{
+    const auto* chain = mixer.masterIsSelected() ? &document.mixerMaster().fxSlots
+                                                 : (document.findMixerChannel(mixer.selectedInsert()) != nullptr
+                                                        ? &document.findMixerChannel(mixer.selectedInsert())->fxSlots
+                                                        : nullptr);
+    if (chain == nullptr || static_cast<int>(chain->size()) >= core::maxMixerFxSlots)
+        return;
+
+    auto rate = engine.deviceManager().getCurrentAudioDevice() != nullptr
+                    ? engine.deviceManager().getCurrentAudioDevice()->getCurrentSampleRate()
+                    : 48000.0;
+    if (!(rate > 0.0))
+        rate = 48000.0;
+    std::string error;
+    auto processor = engine.hostedFactory().create(descriptor, {}, rate, engine::maxMixerScratchFrames, error);
+    if (processor == nullptr)
+    {
+        setPersistenceMessage(error.empty() ? "Failed to load VST3" : juce::String::fromUTF8(error.c_str()));
+        return;
+    }
+
+    std::vector<std::uint8_t> state;
+    processor->getState(state);
+    auto slot = core::makeExternalPluginFxSlot(descriptor, std::move(state));
+    const auto id = slot.id;
+    const bool master = mixer.masterIsSelected();
+    const auto channelId = mixer.selectedInsert();
+    if (!history.perform(document, "Add VST3 Effect", [&]
+        {
+            const auto created = master ? document.addMasterFxSlot(slot)
+                                        : document.addMixerFxSlot(channelId, slot);
+            return !created.empty();
+        }))
+    {
+        return;
+    }
+
+    engine.hostedPlugins().activate(id, std::move(processor), false);
+    publishDocument();
+    mixer.refreshFromModel();
+    refreshUndoRedo();
+}
+
+void AudioFoundationComponent::openPluginEditor(const core::EntityId& slotId)
+{
+    history.markUnsaved();
+    refreshDirtyState();
+    if (pluginEditors.find(slotId.value) != pluginEditors.end())
+    {
+        pluginEditors[slotId.value]->toFront(true);
+        return;
+    }
+    auto* processor = engine.hostedPlugins().controlProcessor(slotId);
+    auto* vst = dynamic_cast<engine::Vst3HostedProcessor*>(processor);
+    if (vst == nullptr || vst->instance() == nullptr || !vst->hasEditor())
+        return;
+    auto* editor = vst->instance()->createEditorAndMakeActive();
+    if (editor == nullptr)
+        return;
+    const auto windowTitle = juce::String::fromUTF8(document.findMixerFxSlot(slotId) != nullptr
+                                                        ? document.findMixerFxSlot(slotId)->plugin.name.c_str()
+                                                        : "Plugin");
+    const auto key = slotId.value;
+    auto window = std::make_unique<PluginEditorWindow>(windowTitle, [this, key]
+    {
+        closePluginEditor(core::EntityId {key});
+    });
+    window->setContentOwned(editor, true);
+    window->centreWithSize(editor->getWidth() > 0 ? editor->getWidth() : 400,
+                            editor->getHeight() > 0 ? editor->getHeight() : 300);
+    window->setVisible(true);
+    pluginEditors[key] = std::move(window);
+}
+
+void AudioFoundationComponent::closePluginEditor(const core::EntityId& slotId)
+{
+    pluginEditors.erase(slotId.value);
+}
+
+void AudioFoundationComponent::closeAllPluginEditors()
+{
+    pluginEditors.clear();
+}
+
+void AudioFoundationComponent::recoverPlugin(const core::EntityId& slotId)
+{
+    publishDocument();
+    std::string error;
+    if (!engine.recoverMissingPlugin(slotId, error))
+    {
+        setPersistenceMessage(error.empty() ? "Recover failed" : juce::String::fromUTF8(error.c_str()));
+        return;
+    }
+    mixer.refreshFromModel();
+}
+
+void AudioFoundationComponent::refreshPluginEditors()
+{
+    std::vector<std::string> stale;
+    for (const auto& entry : pluginEditors)
+    {
+        if (document.findMixerFxSlot(core::EntityId {entry.first}) == nullptr)
+            stale.push_back(entry.first);
+    }
+    for (const auto& id : stale)
+        pluginEditors.erase(id);
 }
 
 }

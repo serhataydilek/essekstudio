@@ -171,11 +171,55 @@ void BrowserComponent::FileListModel::changeListenerCallback(juce::ChangeBroadca
     owner.fileList.repaint();
 }
 
-BrowserComponent::BrowserComponent(core::ProjectDocument& projectDocument)
+BrowserComponent::PluginListModel::PluginListModel(BrowserComponent& ownerComponent)
+    : owner(ownerComponent)
+{
+}
+
+int BrowserComponent::PluginListModel::getNumRows()
+{
+    return static_cast<int>(visible.size());
+}
+
+void BrowserComponent::PluginListModel::paintListBoxItem(int row,
+                                                         juce::Graphics& graphics,
+                                                         int width,
+                                                         int height,
+                                                         bool selected)
+{
+    if (row < 0 || row >= static_cast<int>(visible.size()))
+        return;
+    graphics.fillAll(selected ? juce::Colour(0xff2a4a3a) : sectionFill);
+    graphics.setColour(juce::Colours::white);
+    graphics.setFont(12.0f);
+    const auto& entry = visible[static_cast<std::size_t>(row)];
+    auto label = juce::String::fromUTF8(entry.descriptor.name.c_str());
+    if (!entry.descriptor.manufacturer.empty())
+        label += "  —  " + juce::String::fromUTF8(entry.descriptor.manufacturer.c_str());
+    graphics.drawText(label, 6, 0, width - 12, height, juce::Justification::centredLeft);
+}
+
+void BrowserComponent::PluginListModel::rebuild()
+{
+    visible.clear();
+    for (const auto& entry : owner.catalog.effects())
+    {
+        auto label = juce::String::fromUTF8(entry.descriptor.name.c_str());
+        if (!entry.descriptor.manufacturer.empty())
+            label += " " + juce::String::fromUTF8(entry.descriptor.manufacturer.c_str());
+        if (!owner.matchesSearch(label))
+            continue;
+        visible.push_back(entry);
+    }
+}
+
+BrowserComponent::BrowserComponent(core::ProjectDocument& projectDocument, engine::PluginCatalog& pluginCatalog)
     : document(projectDocument),
+      catalog(pluginCatalog),
       directoryList(&mediaFilter, directoryThread),
       assetModel(*this),
-      fileModel(*this)
+      fileModel(*this),
+      pluginModel(*this)
 {
     directoryThread.startThread(juce::Thread::Priority::low);
     directoryList.addChangeListener(&fileModel);
@@ -221,8 +265,24 @@ BrowserComponent::BrowserComponent(core::ProjectDocument& projectDocument)
     fileList.setColour(juce::ListBox::backgroundColourId, sectionFill);
     addAndMakeVisible(fileList);
 
+    pluginsCaption.setText("Plugins", juce::dontSendNotification);
+    pluginsCaption.setColour(juce::Label::textColourId, juce::Colour(0xff8fd5b0));
+    addAndMakeVisible(pluginsCaption);
+    pluginScanButton.onClick = [this] { catalog.scanAsync(); };
+    pluginFolderButton.onClick = [this] { choosePluginFolder(); };
+    addAndMakeVisible(pluginScanButton);
+    addAndMakeVisible(pluginFolderButton);
+    pluginStatus.setColour(juce::Label::textColourId, juce::Colours::grey);
+    pluginStatus.setFont(juce::FontOptions(11.0f));
+    addAndMakeVisible(pluginStatus);
+    pluginList.setModel(&pluginModel);
+    pluginList.setRowHeight(20);
+    pluginList.setColour(juce::ListBox::backgroundColourId, sectionFill);
+    addAndMakeVisible(pluginList);
+
     setFolder(juce::File::getSpecialLocation(juce::File::userHomeDirectory));
     refreshFromModel();
+    refreshPlugins();
 }
 
 BrowserComponent::~BrowserComponent()
@@ -242,7 +302,7 @@ void BrowserComponent::resized()
     searchEditor.setBounds(bounds.removeFromTop(22));
     bounds.removeFromTop(6);
     assetsCaption.setBounds(bounds.removeFromTop(18));
-    assetList.setBounds(bounds.removeFromTop(juce::jmax(72, bounds.getHeight() / 3)));
+    assetList.setBounds(bounds.removeFromTop(juce::jmax(64, bounds.getHeight() / 4)));
     bounds.removeFromTop(6);
     filesCaption.setBounds(bounds.removeFromTop(18));
     auto nav = bounds.removeFromTop(22);
@@ -251,7 +311,19 @@ void BrowserComponent::resized()
     folderButton.setBounds(nav.removeFromLeft(64));
     bounds.removeFromTop(2);
     pathLabel.setBounds(bounds.removeFromTop(18));
+    const auto pluginHeight = juce::jlimit(96, 180, bounds.getHeight() / 3);
+    auto pluginArea = bounds.removeFromBottom(pluginHeight);
     fileList.setBounds(bounds);
+    bounds.removeFromBottom(0);
+    pluginArea.removeFromTop(6);
+    pluginsCaption.setBounds(pluginArea.removeFromTop(18));
+    auto pluginNav = pluginArea.removeFromTop(22);
+    pluginScanButton.setBounds(pluginNav.removeFromLeft(56));
+    pluginNav.removeFromLeft(4);
+    pluginFolderButton.setBounds(pluginNav.removeFromLeft(56));
+    pluginArea.removeFromTop(2);
+    pluginStatus.setBounds(pluginArea.removeFromTop(16));
+    pluginList.setBounds(pluginArea);
 }
 
 void BrowserComponent::paint(juce::Graphics& graphics)
@@ -289,6 +361,14 @@ void BrowserComponent::refreshFromModel()
     assetList.repaint();
 }
 
+void BrowserComponent::refreshPlugins()
+{
+    pluginModel.rebuild();
+    pluginList.updateContent();
+    pluginList.repaint();
+    pluginStatus.setText(juce::String::fromUTF8(catalog.status().c_str()), juce::dontSendNotification);
+}
+
 void BrowserComponent::setCollapsed(bool collapsed)
 {
     if (collapsedState == collapsed)
@@ -307,6 +387,7 @@ void BrowserComponent::applySearch()
     fileList.updateContent();
     assetList.repaint();
     fileList.repaint();
+    refreshPlugins();
 }
 
 void BrowserComponent::chooseFolder()
@@ -318,6 +399,21 @@ void BrowserComponent::chooseFolder()
         const auto folder = chooser.getResult();
         if (folder.isDirectory())
             setFolder(folder);
+    });
+}
+
+void BrowserComponent::choosePluginFolder()
+{
+    folderChooser = std::make_unique<juce::FileChooser>("VST3 folder", juce::File{});
+    const auto browserFlags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories;
+    folderChooser->launchAsync(browserFlags, [this](const juce::FileChooser& chooser)
+    {
+        const auto folder = chooser.getResult();
+        if (folder.isDirectory())
+        {
+            catalog.addScanFolder(folder.getFullPathName().toStdString());
+            catalog.scanAsync();
+        }
     });
 }
 

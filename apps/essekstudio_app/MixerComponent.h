@@ -21,8 +21,16 @@ public:
     void resized() override;
     void paint(juce::Graphics& graphics) override;
     void refreshFromModel();
+    [[nodiscard]] bool masterIsSelected() const noexcept { return masterSelected; }
+    [[nodiscard]] const core::EntityId& selectedInsert() const noexcept { return selectedChannelId; }
 
     std::function<void()> onEdited;
+    std::function<void()> onChooseVst3;
+    std::function<void(const core::EntityId&)> onOpenPlugin;
+    std::function<void(const core::EntityId&)> onRecoverPlugin;
+    std::function<bool(const core::EntityId&)> isPluginMissing;
+    std::function<bool(const core::EntityId&)> pluginHasEditor;
+    std::function<int(const core::EntityId&)> pluginLatency;
 
 private:
     class ChannelStrip final : public juce::Component
@@ -79,7 +87,12 @@ private:
                    core::EntityId slotId,
                    int order,
                    int chainLength,
-                   std::function<void()> onEdited);
+                   std::function<void()> onEdited,
+                   std::function<void(const core::EntityId&)> onOpenPlugin,
+                   std::function<void(const core::EntityId&)> onRecoverPlugin,
+                   std::function<bool(const core::EntityId&)> isPluginMissing,
+                   std::function<bool(const core::EntityId&)> pluginHasEditor,
+                   std::function<int(const core::EntityId&)> pluginLatency);
 
         void resized() override;
         void paint(juce::Graphics& graphics) override;
@@ -105,8 +118,15 @@ private:
         juce::Slider parameter;
         juce::TextButton upButton { "^" };
         juce::TextButton downButton { "v" };
+        juce::TextButton openButton { "Open" };
+        juce::TextButton recoverButton { "Recover" };
         juce::TextButton removeButton { "x" };
         std::function<void()> onEdited;
+        std::function<void(const core::EntityId&)> onOpenPlugin;
+        std::function<void(const core::EntityId&)> onRecoverPlugin;
+        std::function<bool(const core::EntityId&)> isPluginMissing;
+        std::function<bool(const core::EntityId&)> pluginHasEditor;
+        std::function<int(const core::EntityId&)> pluginLatency;
     };
 
     void rebuildStrips();

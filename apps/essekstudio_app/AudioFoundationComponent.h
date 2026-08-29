@@ -22,7 +22,7 @@
 #include <memory>
 #include <string>
 #include <thread>
-#include <vector>
+#include <unordered_map>
 
 namespace essekstudio::app {
 
@@ -100,6 +100,13 @@ private:
     void suppressChromeKeyboardFocus();
     void rebuildMidiDeviceChoices();
     void applyMidiFromBox();
+    void showPluginChooser();
+    void addVst3Effect(const core::MixerFxPluginDescriptor& descriptor);
+    void openPluginEditor(const core::EntityId& slotId);
+    void closePluginEditor(const core::EntityId& slotId);
+    void closeAllPluginEditors();
+    void recoverPlugin(const core::EntityId& slotId);
+    void refreshPluginEditors();
 
     engine::AudioEngine& engine;
     core::ProjectDocument document;
@@ -201,6 +208,8 @@ private:
     float midiActivityLevel {0.0f};
     std::shared_ptr<std::atomic<bool>> exportCancel;
     std::thread exportThread;
+    juce::Component::SafePointer<juce::DialogWindow> pluginChooser;
+    std::unordered_map<std::string, std::unique_ptr<juce::DocumentWindow>> pluginEditors;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AudioFoundationComponent)
 };
