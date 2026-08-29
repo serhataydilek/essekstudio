@@ -16,6 +16,7 @@ add_library(essekstudio_engine STATIC
     src/OfflineRenderer.cpp
     src/SampleWorkflow.cpp
     src/MidiImport.cpp
+    src/LiveMidi.cpp
 )
 
 target_include_directories(essekstudio_engine
