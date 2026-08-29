@@ -2,7 +2,7 @@
 
 Phase 4A introduced a JUCE-independent pitched-note sequence and a dedicated Piano Roll workspace. Phase 4B compiles that sequence into deterministic, sample-accurate pitched sampler playback. Phase 4C promotes sequences from session-only editor state into **project-owned** musical data under **schema 5**. Phase 4D places those sequences on the Song arrangement as persistent `PianoRollClip`s under **schema 6**.
 
-The current write format is **schemaVersion 6**. Schema 1, 2, 3, 4, and 5 still load. Opening a legacy file does not rewrite it; an explicit save writes schema 6. PlaybackMode remains session-only (default Pattern). Opening a project still starts in Pattern mode.
+The current write format is **schemaVersion 7**. Schema 1, 2, 3, 4, 5, and 6 still load. Opening a legacy file does not rewrite it; an explicit save writes schema 7. PlaybackMode remains session-only (default Pattern). Opening a project still starts in Pattern mode.
 
 Pattern steps and Piano Roll notes remain separate domains. There is no conversion in either direction.
 
@@ -310,7 +310,7 @@ Domain operations on `ProjectDocument`:
 
 ## Persistence
 
-Newly saved projects write schemaVersion **6**. Musical fields only:
+Newly saved projects write schemaVersion **7**. Musical fields include `sequences[].mixerChannelId`. Piano Roll audition and Song Piano Roll clips both use that assignment.
 
 ```
 pianoRoll.selectedSequenceId

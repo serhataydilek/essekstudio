@@ -127,3 +127,13 @@ There is no automatic sequence looping inside a clip. Clip end hard-gates pitche
 Prepared clips are not pre-expanded. Unique referenced sequences compile once into `PreparedPianoRollArrangement`. The callback reads only the published arrangement. Live add/move/resize/remove publish a new snapshot without seek reconstruction. Transport discontinuities still reconstruct overlapping gated notes.
 
 A sequence referenced by any playlist Piano Roll clip cannot be deleted until those clips are removed. Duplicate sequence still copies sequence content only; it does not duplicate playlist clips. Pattern mode and Piano Roll mode ignore playlist Piano Roll clips. Song mode plays Pattern clips, Piano Roll clips, and existing audio clips together.
+
+## ADR-024: Schema 7 mixer foundation
+
+Newly saved projects write schemaVersion 7. `ProjectDocument` owns one Master bus and an ordered vector of regular `MixerChannel`s (stable EntityId, name, milli-dB volume, milli-pan, mute, solo). Sources persist `mixerChannelId` to a regular insert. Master is not a route target. Schema 6 (and 1–5 after existing migrations) loads Master + `Insert 1` and routes every legacy source to that insert. Opening a legacy file does not rewrite disk; an explicit save writes schema 7.
+
+Volume is milli-dB `[-60000, +12000]` with `0` = exact linear 1.0, compiled with `10^(dB/20)` outside the callback. `-60 dB` is finite, not `-inf`. Pan is stereo balance `[-1000, +1000]` matching clip pan so center remains L=1 R=1. Mute/solo are channel gates; mute wins. If any insert is soloed, only unmuted soloed inserts contribute.
+
+`PreparedMixer` carries precomputed gains, pan coefficients, and enabled flags. `MixerEngine` accumulates sources into preallocated per-channel scratch (64×512 frames, chunked) then applies insert processing and Master. Realtime and offline share that path. Live fader/pan/mute/solo apply to already-running signal at the snapshot boundary. Sampler/pitched voices capture mixer index at start; audio clips reroute at the snapshot boundary.
+
+Phase 5B (insert FX slots) is not implemented.

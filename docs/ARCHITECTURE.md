@@ -24,16 +24,17 @@ Persistent/editor state (`essekstudio_core::ProjectDocument`):
 - audio tracks and clips (stable IDs, asset ID, timeline start, source offset, duration, gain dB, balance pan, loop enable, loop length)
 - sequencer: Tempo (milli-BPM), Swing (milli-percent), `selectedPatternId`, ordered Pattern collection
 - playlist: ordered Pattern clips (`id`, `patternId`, `startStep`, `lengthSteps`) and ordered Piano Roll clips (`id`, `sequenceId`, `startTick`, `lengthTicks`)
-- piano roll: `selectedSequenceId` and ordered `PianoRollSequence` collection
+- piano roll: `selectedSequenceId` and ordered `PianoRollSequence` collection (including `mixerChannelId`)
+- mixer: Master volume/mute and ordered regular `MixerChannel`s; audio clips, Pattern channels, and sequences persist `mixerChannelId`
 
 Pattern collection (`essekstudio_core::Pattern` inside `ProjectDocument`):
 
 - pattern identity (`EntityId`) and display name
-- ordered sampler channels (`ChannelId`, `assetId` + `PatternStep { active, velocity }`)
+- ordered sampler channels (`ChannelId`, `assetId`, `mixerChannelId`, `PatternStep { active, velocity }`)
 - bounded step count (default 16, max 64)
 - per-step velocity 1..127 (default 127)
 
-That document round-trips through `essekstudio_engine::ProjectIo` as schema 6 `project.json` inside a `.essekstudio` directory. Schema 1 files load by existing clip migration then default sequencer, empty playlist, and default Piano Roll. Schema 2 files load with default sequencer, empty playlist, and default Piano Roll. Schema 3 files load with an empty Pattern-clip playlist and default Piano Roll. Schema 4 files load with a default empty Piano Roll sequence. Schema 5 files load with an empty Piano Roll clip vector. Opening a legacy file does not rewrite it; an explicit save writes schema 6. JSON parsing uses already-pinned `juce::JSON` at the engine boundary; `ProjectDocument` stays JUCE-free. `missing` is runtime-only and is recomputed from the filesystem on load. Linear gain multipliers and sample loop coordinates are compile-time only. Prepared Pattern/arrangement/Piano Roll sample positions, phase increments, and PlaybackMode are never persisted.
+That document round-trips through `essekstudio_engine::ProjectIo` as schema 7 `project.json` inside a `.essekstudio` directory. Schema 1 files load by existing clip migration then default sequencer, empty playlist, default Piano Roll, and default mixer routing. Schema 2 files load with default sequencer, empty playlist, default Piano Roll, and default mixer. Schema 3 files load with an empty Pattern-clip playlist, default Piano Roll, and default mixer. Schema 4 files load with a default empty Piano Roll sequence and default mixer. Schema 5 files load with an empty Piano Roll clip vector and default mixer. Schema 6 files load with default mixer routing for every source. Opening a legacy file does not rewrite it; an explicit save writes schema 7. JSON parsing uses already-pinned `juce::JSON` at the engine boundary; `ProjectDocument` stays JUCE-free. `missing` is runtime-only and is recomputed from the filesystem on load. Linear gain multipliers, mixer linear gains, pan coefficients, and sample loop coordinates are compile-time only. Prepared Pattern/arrangement/Piano Roll sample positions, phase increments, and PlaybackMode are never persisted.
 
 Runtime/prepared state (`essekstudio_engine`):
 
@@ -42,9 +43,9 @@ Runtime/prepared state (`essekstudio_engine`):
 - `EngineSnapshot` buffers and clip descriptors at the current render sample rate
 - snapshot mailbox publish/reclaim
 - device, transport, meters, test tone, CPU/xrun diagnostics
-- sampler compile input, `SamplerEngine` voice pool (per-voice gain, optional gated/pitched phase state), live sampler trigger queue, compiled `PreparedPattern` (one cycle, including event gain and milli-percent), compiled `PreparedArrangement` (unique Patterns plus bounded clip descriptors), compiled `PreparedPianoRoll` (finite notes from the selected sequence), compiled `PreparedPianoRollArrangement` (unique referenced sequences plus bounded clip descriptors), and session PlaybackMode
+- sampler compile input, `SamplerEngine` voice pool (per-voice gain, mixer channel index, optional gated/pitched phase state), live sampler trigger queue, compiled `PreparedPattern` (one cycle, including event gain, milli-percent, and mixer index), compiled `PreparedArrangement` (unique Patterns plus bounded clip descriptors), compiled `PreparedPianoRoll` (finite notes from the selected sequence), compiled `PreparedPianoRollArrangement` (unique referenced sequences plus bounded clip descriptors), compiled `PreparedMixer` (linear gains, pan coefficients, mute/solo enabled flags), and session PlaybackMode
 
-JUCE audio-device objects and decoded buffers are not project state. The UI never mutates a snapshot the callback is rendering. Sampler triggers, live one-shots, compiled Pattern/arrangement/Piano Roll event sample positions, and PlaybackMode are runtime state and are not written to `project.json`. Musical sequencer, playlist Pattern clips, playlist Piano Roll clips, and Piano Roll sequence state is persisted under schema 6. Editor snap/selection/scroll remain session-only.
+JUCE audio-device objects and decoded buffers are not project state. The UI never mutates a snapshot the callback is rendering. Sampler triggers, live one-shots, compiled Pattern/arrangement/Piano Roll event sample positions, prepared mixer gains, and PlaybackMode are runtime state and are not written to `project.json`. Musical sequencer, playlist Pattern clips, playlist Piano Roll clips, Piano Roll sequence state, mixer channels, and source routing are persisted under schema 7. Editor snap/selection/scroll remain session-only.
 
 ## Musical tick domain (Phase 4A / 4B)
 
@@ -114,4 +115,4 @@ The Phase 4D shell keeps Arrangement / Piano Roll workspace tabs. Shared chrome 
 
 ## Not in Phase 4D
 
-Automatic Piano Roll clip looping, source/slip offset, per-clip transpose/velocity/root/stretch/swing, MIDI devices, MIDI file import/export, pitch bend, MIDI CC, aftertouch, sustain, sample looping, time stretching, per-note pan or automation, note probability, tempo or swing automation, time-signature changes, Pattern ↔ note conversion, mixer, plugins, undo, MP3/FLAC, stems, normalisation, or schema 7.
+Automatic Piano Roll clip looping, source/slip offset, per-clip transpose/velocity/root/stretch/swing, MIDI devices, MIDI file import/export, pitch bend, MIDI CC, aftertouch, sustain, sample looping, time stretching, per-note pan or automation, note probability, tempo or swing automation, time-signature changes, Pattern ↔ note conversion, insert FX, VST3, sends, undo, MP3/FLAC, stems, normalisation, or schema 8.
