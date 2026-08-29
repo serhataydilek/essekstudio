@@ -22,6 +22,7 @@ add_executable(essekstudio_tests
     MixerTests.cpp
     MixerFxTests.cpp
     SampleWorkflowTests.cpp
+    MidiImportTests.cpp
     ProjectHistoryTests.cpp
 )
 
