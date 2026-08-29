@@ -145,3 +145,9 @@ Newly saved projects write schemaVersion 8. Each regular `MixerChannel` and Mast
 Phase 5B supports exactly two built-in types: Utility Gain (`gainMilliDb` −24..+24 dB) and Hard Clip (`thresholdMilli` 10..1000). Both are stateless. Prepared linear gain / threshold are compiled outside the callback. Channel FX run after source accumulation and before pan/fader/mute/solo. Master FX run after the summed bus and before Master volume/mute. Realtime and offline share `MixerEngine` in-place processing on existing scratch buffers.
 
 VST3 hosting is not implemented.
+
+## ADR-026: Session Browser and sample drag/drop
+
+Phase 5C does not bump schema. Browser folder, search, selection, width, and collapse are editor state only. Project Assets is a view of `ProjectDocument` assets. Filesystem drops import through `decodeWavFile` then `addAsset`; existing assets are referenced by EntityId. Channel Rack drop appends a PatternChannel with default mixer routing. Arrangement drop creates a normal audio clip on the existing tick timeline. There is no Browser audio callback path.
+
+Sample audition, undo, and VST3 hosting are not implemented.

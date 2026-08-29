@@ -113,6 +113,6 @@ Source routing changes capture mixer index on sampler/pitched voices at start. A
 
 The Mixer workspace is a third editor tab beside Arrangement and Piano Roll. Compact vertical strips show name, pan, mute, solo, and a dB fader. Master is a distinct strip on the right. Clicking a strip selects it (session-only; not persisted). A compact FX rack under the strips shows the selected insert or Master: slot order, effect name, bypass, parameter, move up/down, remove, and Add (Utility Gain / Hard Clip). Routing selectors live on the clip inspector, Channel Rack row, and Piano Roll toolbar.
 
-## Phase 5C boundary
+## Next boundary
 
-Schema-backed FX slots and prepared channel processing chains are the foundation for external plugin processor lifecycle / VST3 hosting. That is not implemented here.
+Schema-backed FX slots and prepared channel processing chains remain the foundation for external plugin processor lifecycle / VST3 hosting. Sample audition from Browser is also future work. Neither is implemented in Phase 5C.
