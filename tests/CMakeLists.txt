@@ -21,6 +21,7 @@ add_executable(essekstudio_tests
     PianoRollArrangementTests.cpp
     MixerTests.cpp
     MixerFxTests.cpp
+    SampleWorkflowTests.cpp
 )
 
 target_link_libraries(essekstudio_tests
