@@ -2,7 +2,7 @@
 
 Phase 3B added a pattern / channel-rack domain model and a minimal editor. Phase 3C turns that `Pattern` into deterministic, sample-accurate repeating sampler playback. Phase 3D adds per-step velocity and global swing. Phase 3E persists the sequencer in **schema 3** and supports multiple Patterns; only the selected Pattern plays. Phase 3F adds persistent playlist Pattern clips and Song-mode arrangement in **schema 4**.
 
-Schema is **8**. Schema 1, 2, 3, 4, 5, 6, and 7 still load. Opening a legacy file does not rewrite it; an explicit save writes schema 8.
+Schema is **9**. Schema 1 through 8 still load. Opening a legacy file does not rewrite it; an explicit save writes schema 9.
 
 ## Pattern (Phase 3B)
 

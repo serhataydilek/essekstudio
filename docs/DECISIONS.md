@@ -16,9 +16,9 @@ Keep the document independent of UI and compile it into immutable engine snapsho
 
 Use immutable UUID-like IDs and a schema-versioned `.essekstudio` project directory with JSON manifest and separate opaque plug-in state.
 
-## ADR-005: VST3 helper-process discovery
+## ADR-005: VST3 discovery (updated Phase 5G)
 
-Scan VST3 plug-ins through a dedicated helper beginning in Phase 6. Normal playback sandboxing and delay compensation are separate later decisions.
+Phase 5G scans VST3 effects **in-process** with JUCE `PluginDirectoryScanner` / `KnownPluginList` on a background thread. Catalog XML may persist under application data. Out-of-process helper scanning, crash sandboxing, and delay compensation remain later decisions. Third-party plugins can crash the host.
 
 ## ADR-006: Sample-accurate transport clock
 
@@ -162,4 +162,8 @@ Phase 5E does not bump schema. JUCE `MidiFile` parses Standard MIDI Files with p
 
 ## ADR-029: Session-only live MIDI input
 
-Phase 5F does not bump schema. Exactly one MIDI input device may be open. JUCE `MidiInput` identifiers are authoritative; names are labels. The MIDI callback pushes POD `LiveMidiEvent`s into a 1024-slot SPSC. The audio thread consumes them at the next mix boundary (not sample-accurate hardware timestamps). Live notes use `PreparedLiveMidiInstrument` from the selected Piano Roll sequence. Overflow and device change request a live-MIDI-only panic. Incoming notes, device selection, and Panic never enter `ProjectHistory` or `project.json`. `OfflineRenderer` uses a fresh sampler and ignores the live queue. Recording, output, CC, sustain, pitch bend, MPE, and VST3 remain out of scope.
+Phase 5F does not bump schema. Exactly one MIDI input device may be open. JUCE `MidiInput` identifiers are authoritative; names are labels. The MIDI callback pushes POD `LiveMidiEvent`s into a 1024-slot SPSC. The audio thread consumes them at the next mix boundary (not sample-accurate hardware timestamps). Live notes use `PreparedLiveMidiInstrument` from the selected Piano Roll sequence. Overflow and device change request a live-MIDI-only panic. Incoming notes, device selection, and Panic never enter `ProjectHistory` or `project.json`. `OfflineRenderer` uses a fresh sampler and ignores the live queue. Recording, output, CC, sustain, pitch bend, and MPE remain out of scope.
+
+## ADR-030: Schema 9 VST3 insert hosting
+
+Newly saved projects write schemaVersion 9. Mixer FX slots may be `externalPlugin` with a VST3 descriptor and Base64 state (max 16 MiB). Schema 8 loads with built-in FX only. Opening a legacy file does not rewrite disk. Hosted instances are runtime objects handed through a bounded SPSC mailbox; destruction is never on the audio callback. Offline render uses isolated instances. VST3 instruments, MIDI into plugins, PDC, and sandboxing are out of scope.

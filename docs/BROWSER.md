@@ -2,7 +2,7 @@
 
 Phase 5C adds a persistent left **Browser** panel so samples enter the project by drag/drop instead of only the Import WAV button. Phase 5E extends Files to show Standard MIDI files and typed MIDI drags into Piano Roll / Arrangement note lanes. See `docs/MIDI.md`.
 
-This phase does **not** implement VST/plugin browsing, preview/audition playback, time stretching, slicing, BPM/key detection, waveform editing, recording, automation, favorites, live MIDI devices, or schema 9.
+This phase does **not** implement preview/audition playback, time stretching, slicing, BPM/key detection, waveform editing, recording, automation, or favorites. Phase 5G adds a Plugins section for scanned VST3 **audio effects** (not mixed into WAV/MIDI file listing). See `docs/PLUGIN_HOSTING.md`.
 
 ## Layout
 

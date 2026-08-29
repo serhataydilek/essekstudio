@@ -2,7 +2,7 @@
 
 A project is a directory whose name ends in `.essekstudio` and contains `project.json`. Audio files stay at their referenced paths; this phase does not copy, collect, or rewrite media.
 
-The current write format is **schemaVersion 8**. Schema 1, 2, 3, 4, 5, 6, and 7 remain readable. Unknown, missing, or future (`> 8`) `schemaVersion` values are rejected and the currently open document is left unchanged. Opening a schema-1, schema-2, schema-3, schema-4, schema-5, schema-6, or schema-7 file does not rewrite it; the migrated document exists only in memory until the user saves, which writes schema 8. Browser UI state, undo/redo history, MIDI import provenance (original bytes, file PPQ, source path), and live MIDI device/queue/held-note state are session-only or discarded after conversion and are never serialized. Imported MIDI notes persist as ordinary Piano Roll fields.
+The current write format is **schemaVersion 9**. Schema 1 through 8 remain readable. Unknown, missing, or future (`> 9`) `schemaVersion` values are rejected and the currently open document is left unchanged. Opening a schema-1 through schema-8 file does not rewrite it; the migrated document exists only in memory until the user saves, which writes schema 9. Browser UI state, the plugin catalog, undo/redo history, MIDI import provenance (original bytes, file PPQ, source path), and live MIDI device/queue/held-note state are session-only or discarded after conversion and are never serialized. Imported MIDI notes persist as ordinary Piano Roll fields. Hosted VST3 instances persist as Mixer FX descriptors plus opaque Base64 state blobs (max 16 MiB decoded per slot).
 
 Saves write `project.json.tmp` in the project directory, flush that file, then replace `project.json` with `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`. If the temporary write fails, the existing `project.json` is not touched. If the replace fails, save reports failure.
 
@@ -78,7 +78,7 @@ Schema 2 has no sequencer object. On load it receives default in-memory sequence
 - `swingMilliPercent`: `50000`
 - `selectedPatternId` pointing at that Pattern
 
-Existing schema-2 assets, tracks, and clips are preserved exactly. Audio clips are not converted into Pattern channels. Opening the file does not rewrite it. An explicit save writes schema 8, including the default sequencer, an empty playlist, a default Piano Roll sequence, default mixer routing, and empty FX chains.
+Existing schema-2 assets, tracks, and clips are preserved exactly. Audio clips are not converted into Pattern channels. Opening the file does not rewrite it. An explicit save writes schema 9, including the default sequencer, an empty playlist, a default Piano Roll sequence, default mixer routing, and empty FX chains.
 
 Schema 1 still migrates clips as in Schema 1 → 2, then receives the same sequencer defaults.
 
@@ -126,7 +126,7 @@ Sequencer field notes:
 
 ## Schema 3 → 4
 
-Schema 3 has no playlist object. On load it receives an empty in-memory Pattern-clip playlist. Sequencer state, assets, tracks, and audio clips are preserved exactly. Opening the file does not rewrite it. An explicit save writes schema 8.
+Schema 3 has no playlist object. On load it receives an empty in-memory Pattern-clip playlist. Sequencer state, assets, tracks, and audio clips are preserved exactly. Opening the file does not rewrite it. An explicit save writes schema 9.
 
 Schema 1 and 2 still take their existing migrations, then receive the same empty playlist.
 
@@ -188,7 +188,7 @@ Schema 4 has no `pianoRoll` object. On load it receives default in-memory Piano 
 - zero notes
 - `selectedSequenceId` pointing at that sequence
 
-Existing schema-4 assets, tracks, audio clips, sequencer, and playlist are preserved exactly. Pattern steps, Pattern clips, and audio clips are not converted into Piano Roll notes. Opening the file does not rewrite it. An explicit save writes schema 8, including the default sequence, default mixer routing, and empty FX chains.
+Existing schema-4 assets, tracks, audio clips, sequencer, and playlist are preserved exactly. Pattern steps, Pattern clips, and audio clips are not converted into Piano Roll notes. Opening the file does not rewrite it. An explicit save writes schema 9, including the default sequence, default mixer routing, and empty FX chains.
 
 Schema 1, 2, and 3 still take their existing migrations, then receive the same default Piano Roll sequence.
 
@@ -255,7 +255,7 @@ Piano Roll field notes:
 
 ## Schema 5 → 6
 
-Schema 5 has no `playlist.pianoRollClips` field. On load it receives an empty in-memory Piano Roll clip vector. Sequences, Pattern clips, audio clips, and sequencer state are preserved exactly. Opening the file does not rewrite it. An explicit save writes schema 8, including `"pianoRollClips": []` when none exist, default mixer routing, and empty FX chains.
+Schema 5 has no `playlist.pianoRollClips` field. On load it receives an empty in-memory Piano Roll clip vector. Sequences, Pattern clips, audio clips, and sequencer state are preserved exactly. Opening the file does not rewrite it. An explicit save writes schema 9, including `"pianoRollClips": []` when none exist, default mixer routing, and empty FX chains.
 
 Schema 1, 2, 3, and 4 still take their existing migrations, then receive the same empty Piano Roll clip vector.
 
@@ -328,13 +328,13 @@ Schema 6 has no mixer object and no source `mixerChannelId` fields. On load it r
 - one regular insert named `Insert 1` (unity, center, unmuted, unsoloed)
 - every audio clip, Pattern channel, and Piano Roll sequence routed to that insert
 
-Opening the file does not rewrite it. An explicit save writes schema 8 with `"mixer"` and `mixerChannelId` on sources.
+Opening the file does not rewrite it. An explicit save writes schema 9 with `"mixer"` and `mixerChannelId` on sources.
 
 Schema 1–5 still take their existing migrations, then receive the same default mixer and legacy routing.
 
 ## Schema 7 → 8
 
-Schema 7 has mixer channels and routing but no FX chains. On load it receives empty `fxSlots` arrays on Master and every regular insert. Mixer IDs, names, volume, pan, mute, solo, and source routing are preserved. Opening the file does not rewrite it. An explicit save writes schema 8.
+Schema 7 has mixer channels and routing but no FX chains. On load it receives empty `fxSlots` arrays on Master and every regular insert. Mixer IDs, names, volume, pan, mute, solo, and source routing are preserved. Opening the file does not rewrite it. An explicit save writes schema 9.
 
 ## Schema 8
 
@@ -383,10 +383,64 @@ Mixer field notes:
 - `pan` is an integer in `[-1000, +1000]` (stereo balance, center unity).
 - `mute` / `solo` are booleans. Master has volume and mute only; it is not a routing target.
 - Audio clips, Pattern channels, and Piano Roll sequences persist `mixerChannelId` referring to a regular insert. Dangling ids are rejected.
-- `fxSlots` is ordered processing order, 0..8 slots per insert and on Master. Slot `id` is unique among mixer FX slots. `type` is `utilityGain` or `hardClip`. Unknown types are rejected.
+- `fxSlots` is ordered processing order, 0..8 slots per insert and on Master. Slot `id` is unique among mixer FX slots. Schema 8 `type` is `utilityGain` or `hardClip`. Schema 9 also allows `externalPlugin`. Unknown types are rejected.
 - Utility Gain persists `gainMilliDb` in `[-24000, +24000]`. Hard Clip persists `thresholdMilli` in `[10, 1000]`. Prepared linear gain and float threshold are not written.
-- Transient meters, fader pixels, and prepared linear gains are not written.
+- Transient meters, fader pixels, prepared linear gains, and plugin runtime objects are not written.
 
-Device preferences remain at the JUCE user-application-data path (`essekstudio/audio-device.xml`) and are not part of the project.
+## Schema 8 → 9
+
+Schema 8 has built-in FX only. On load those Utility Gain / Hard Clip slots are preserved with empty VST fields. Opening the file does not rewrite it. Audio output of a schema-8 project is unchanged. An explicit save writes schema 9.
+
+## Schema 9
+
+```json
+{
+  "schemaVersion": 9,
+  "mixer": {
+    "master": {
+      "volumeMilliDb": 0,
+      "mute": false,
+      "fxSlots": []
+    },
+    "channels": [
+      {
+        "id": "dddddddddddddddddddddddddddddddd",
+        "name": "Insert 1",
+        "volumeMilliDb": 0,
+        "pan": 0,
+        "mute": false,
+        "solo": false,
+        "fxSlots": [
+          {
+            "id": "ffffffffffffffffffffffffffffffff",
+            "type": "externalPlugin",
+            "bypass": false,
+            "parameters": {
+              "format": "VST3",
+              "name": "Example EQ",
+              "manufacturer": "Example",
+              "uniqueId": "12345",
+              "fileOrIdentifier": "C:/Program Files/Common Files/VST3/Example.vst3",
+              "identifierString": "VST3-…",
+              "version": "1.0",
+              "descriptiveName": "Example EQ",
+              "state": "AQIDBA=="
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+External plugin field notes:
+
+- `format` must be `VST3`. Other formats are malformed.
+- Descriptor identity uses format + uniqueId, then identifierString if both sides have it, else fileOrIdentifier. Display name is not sufficient.
+- `state` is optional Base64 of opaque plugin bytes. Invalid Base64, or decoded size above 16 MiB, is malformed. A missing plugin on this machine is still valid project JSON.
+- Runtime `AudioPluginInstance` pointers, editors, and the KnownPluginList catalog are not project schema. Future schema 10 is rejected.
+
+Device preferences remain at the JUCE user-application-data path (`essekstudio/audio-device.xml`) and are not part of the project. The scanned plugin catalog may live at `essekstudio/plugin-catalog.xml` in the same application-data directory.
 
 Exported 24-bit stereo PCM WAV files are external render outputs. They are not stored inside the `.essekstudio` directory and are not project schema.

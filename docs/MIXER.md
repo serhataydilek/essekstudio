@@ -4,7 +4,9 @@ Phase 5A adds a persistent mixer graph: regular insert channels plus one Master 
 
 Phase 5B adds ordered insert FX chains on every regular insert and on Master. Two built-in stateless effects exercise the chain: Utility Gain and Hard Clip.
 
-This phase does **not** implement VST3/AU/CLAP, plugin scanning, third-party plugin GUIs or state, sends, aux buses, arbitrary routing, sidechain, automation, latency compensation, recording, input monitoring, EQ, compression, reverb, delay, or schema 9.
+This phase does **not** implement AU/CLAP, VST3 instruments, MIDI into VST3, sends, aux buses, arbitrary routing, sidechain, automation, latency compensation, recording, input monitoring, or schema 10.
+
+See `docs/PLUGIN_HOSTING.md` for VST3 audio-effect hosting (Phase 5G).
 
 ## Domain
 
@@ -61,18 +63,23 @@ Closed `MixerFxType` enum:
 | --- | --- | --- | --- | --- | --- |
 | Utility Gain | `utilityGain` | `gainMilliDb` | `-24000..+24000` (−24..+24 dB) | `0` | linear `10^(dB/20)`, `0` is exact `1.0f` |
 | Hard Clip | `hardClip` | `thresholdMilli` | `10..1000` (0.010..1.000 FS) | `1000` | `thresholdMilli / 1000.0f` |
+| External plugin | `externalPlugin` | descriptor + Base64 state | state ≤ 16 MiB | n/a | hosted runtime, not snapshot DSP |
 
 Bypass performs identity. It does not delete the slot or reset parameters.
 
 Unknown types are malformed. Wrong-type parameter edits fail without mutation. Both built-ins are stateless: no delay lines, filters, tails, or seek reconstruction.
 
-## Schema 8
+## Schema 8 / 9
 
-Write schema is **8**. Schemas 1–7 still load. Opening a legacy file does not rewrite disk. Future schema 9 is rejected.
+Write schema is **9**. Schemas 1–8 still load. Opening a legacy file does not rewrite disk. Future schema 10 is rejected.
 
 Schemas 1–6 have no mixer object. Load creates Master + `Insert 1` and routes every source to that insert, with empty FX chains.
 
-Schema 7 has mixer channels and routing but no FX chains. Load preserves mixer IDs, settings, and routing and injects empty `fxSlots` on every insert and Master. Existing audio is unchanged. An explicit Save writes schema 8 with `"fxSlots"` arrays.
+Schema 7 has mixer channels and routing but no FX chains. Load preserves mixer IDs, settings, and routing and injects empty `fxSlots` on every insert and Master.
+
+Schema 8 has built-in FX only. Load preserves Utility Gain / Hard Clip slots. Existing audio is unchanged. An explicit Save writes schema 9.
+
+Host bypass on a VST3 slot skips `processBlock` (plugin state freezes). A missing plugin is dry identity; descriptor and state remain. Recovery uses exact descriptor match.
 
 Malformed mixer/FX JSON, dangling routing, duplicate channel or slot ids, unknown effect types, out-of-range parameters, inconsistent parameter payloads, more than 8 slots per chain, or more than 64 inserts are rejected.
 
@@ -111,8 +118,8 @@ Source routing changes capture mixer index on sampler/pitched voices at start. A
 
 ## UI
 
-The Mixer workspace is a third editor tab beside Arrangement and Piano Roll. Compact vertical strips show name, pan, mute, solo, and a dB fader. Master is a distinct strip on the right. Clicking a strip selects it (session-only; not persisted). A compact FX rack under the strips shows the selected insert or Master: slot order, effect name, bypass, parameter, move up/down, remove, and Add (Utility Gain / Hard Clip). Routing selectors live on the clip inspector, Channel Rack row, and Piano Roll toolbar.
+The Mixer workspace is a third editor tab beside Arrangement and Piano Roll. Compact vertical strips show name, pan, mute, solo, and a dB fader. Master is a distinct strip on the right. Clicking a strip selects it (session-only; not persisted). A compact FX rack under the strips shows the selected insert or Master: slot order, effect name, VST3/Missing markers, bypass, built-in parameter or Open/Recover, move up/down, remove, and Add (Utility Gain / Hard Clip / VST3 Plugins…). Routing selectors live on the clip inspector, Channel Rack row, and Piano Roll toolbar.
 
 ## Next boundary
 
-Schema-backed FX slots and prepared channel processing chains remain the foundation for external plugin processor lifecycle / VST3 hosting. Sample audition from Browser is also future work. Neither is implemented in Phase 5F. Undo/redo of mixer and FX edits is session history (see `docs/HISTORY.md`). Imported MIDI sequences and live MIDI audition use the same Mixer/FX path as any other Piano Roll sequence.
+VST3 audio-effect hosting is Phase 5G (`docs/PLUGIN_HOSTING.md`). Built-in FX remain a separate DSP path. Sample audition from Browser, VST3 instruments, MIDI into plugins, PDC, and sandboxing are not started. Undo/redo of mixer and FX slot edits is session history (see `docs/HISTORY.md`). Native plugin-editor knobs are not per-parameter undo.

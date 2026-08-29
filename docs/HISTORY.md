@@ -110,20 +110,15 @@ Compact Undo / Redo buttons sit on the top project row. They disable when unavai
 
 ## Persistence
 
-Schema remains 8. Opening or navigating the Browser, or merely having undo available, does not rewrite `project.json`. History stacks, cursor, saved token, and key bindings are never serialized.
+Schema remains 9. Opening or navigating the Browser, or merely having undo available, does not rewrite `project.json`. History stacks, cursor, saved token, and key bindings are never serialized.
 
 ## Next boundaries
 
-Undo/Redo + efficient workflow is in place. Phase 5E MIDI **file** import uses the same history (see `docs/MIDI.md`). Phase 5F live MIDI audition creates **no** history entries (device select, Panic, and incoming notes).
+Undo/Redo + efficient workflow is in place. Phase 5E MIDI **file** import uses the same history (see `docs/MIDI.md`). Phase 5F live MIDI audition creates **no** history entries (device select, Panic, and incoming notes). Phase 5G VST3 slot add/remove/bypass/reorder are history transactions; native plugin-editor parameter moves dirty the project without per-knob undo.
 
 Next likely work:
 
 - MIDI recording into the selected Piano Roll sequence
-- VST3 hosting
+- VST3 instrument hosting
 
-Do not start those in this phase.
-
-- live MIDI device input / audition
-- external plugin hosting / VST3
-
-Neither is implemented in Phase 5E. Sample audition remains future Browser work.
+Do not start those in this phase. Sample audition remains future Browser work.

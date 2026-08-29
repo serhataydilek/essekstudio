@@ -140,8 +140,8 @@ Global shortcuts (Ctrl+Z / Ctrl+S / Space) are not stolen by MIDI device handlin
 
 ## Out of scope
 
-MIDI recording, output, thru, clock/sync, export, sustain, CC, pitch bend, aftertouch, program changes, MIDI learn/mapping, multiple simultaneous input devices, per-channel instruments, MPE, VST3, schema 9.
+MIDI recording, output, thru, clock/sync, export, sustain, CC, pitch bend, aftertouch, program changes, MIDI learn/mapping, multiple simultaneous input devices, per-channel instruments, MPE, MIDI into VST3 inserts, VST3 instruments.
 
 ## Next boundary
 
-Safe live MIDI audition + persistent Piano Roll + Undo/Redo → either MIDI recording into Piano Roll, or external plugin/VST3 hosting. Phase 5F does not start that work.
+Safe live MIDI audition + persistent Piano Roll + Mixer VST3 **audio-effect** inserts (Phase 5G) → MIDI recording into Piano Roll, or VST3 **instrument** hosting. Phase 5F does not start that work. Insert VST3 effects receive an empty MIDI buffer.

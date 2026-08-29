@@ -145,4 +145,4 @@ Import is message/control-thread work only: file read, JUCE parse, tick conversi
 
 ## Next boundary
 
-Persistent MIDI file import + live MIDI audition (Phase 5F) + existing pitched Piano Roll engine → **MIDI recording into Piano Roll** or **VST3 hosting**. Phase 5E does not implement recording, output, thru, clock/sync, MIDI export, CC, sustain, pitch bend, aftertouch, program-change instruments, tempo-map import, time-signature import, SMPTE support, per-channel routing, General MIDI, VST3, or schema 9.
+Persistent MIDI file import + live MIDI audition (Phase 5F) + VST3 **audio-effect** insert hosting (Phase 5G) + existing pitched Piano Roll engine → **MIDI recording into Piano Roll** or **VST3 instrument hosting**. Phase 5E does not implement recording, output, thru, clock/sync, MIDI export, CC, sustain, pitch bend, aftertouch, program-change instruments, tempo-map import, time-signature import, SMPTE support, per-channel routing, General MIDI, or schema 10. Live MIDI and Piano Roll MIDI are not routed into Mixer VST3 insert effects.
