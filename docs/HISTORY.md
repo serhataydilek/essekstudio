@@ -114,9 +114,14 @@ Schema remains 8. Opening or navigating the Browser, or merely having undo avail
 
 ## Next boundaries
 
-Undo/Redo + efficient workflow is in place. Phase 5E MIDI **file** import uses the same history (see `docs/MIDI.md`).
+Undo/Redo + efficient workflow is in place. Phase 5E MIDI **file** import uses the same history (see `docs/MIDI.md`). Phase 5F live MIDI audition creates **no** history entries (device select, Panic, and incoming notes).
 
 Next likely work:
+
+- MIDI recording into the selected Piano Roll sequence
+- VST3 hosting
+
+Do not start those in this phase.
 
 - live MIDI device input / audition
 - external plugin hosting / VST3

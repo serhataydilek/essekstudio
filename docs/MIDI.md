@@ -1,6 +1,6 @@
 # MIDI file import (Phase 5E)
 
-Phase 5E adds **Standard MIDI File** import into the existing persistent Piano Roll domain. Imported notes become ordinary `PianoRollSequence` / `PianoRollNote` objects. Schema remains **8**. There is no live MIDI device, recording, output, clock, or file export.
+Phase 5E adds **Standard MIDI File** import into the existing persistent Piano Roll domain. Imported notes become ordinary `PianoRollSequence` / `PianoRollNote` objects. Schema remains **8**. Live MIDI **device** input is Phase 5F (`docs/LIVE_MIDI.md`). This file documents file import only.
 
 ## Formats
 
@@ -108,7 +108,7 @@ After import the original `.mid` file is **not** required. Note data lives in `p
 
 Imported sequences are silent until the user assigns Source in the Piano Roll. That is expected.
 
-Playback is the existing pitched Piano Roll engine. There is no MIDI-specific renderer, MIDI queue, or device path.
+Playback is the existing pitched Piano Roll engine. File import has no MIDI device path. Live keyboard audition is Phase 5F (`docs/LIVE_MIDI.md`).
 
 ## Workflow
 
@@ -145,4 +145,4 @@ Import is message/control-thread work only: file read, JUCE parse, tick conversi
 
 ## Next boundary
 
-Persistent MIDI file import + existing pitched Piano Roll engine → **live MIDI device input / audition**. Phase 5E does not implement live MIDI input, recording, output, thru, clock/sync, MIDI export, CC, sustain, pitch bend, aftertouch, program-change instruments, tempo-map import, time-signature import, SMPTE support, per-channel routing, General MIDI, VST3, or schema 9.
+Persistent MIDI file import + live MIDI audition (Phase 5F) + existing pitched Piano Roll engine → **MIDI recording into Piano Roll** or **VST3 hosting**. Phase 5E does not implement recording, output, thru, clock/sync, MIDI export, CC, sustain, pitch bend, aftertouch, program-change instruments, tempo-map import, time-signature import, SMPTE support, per-channel routing, General MIDI, VST3, or schema 9.

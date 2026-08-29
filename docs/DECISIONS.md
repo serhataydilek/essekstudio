@@ -158,4 +158,8 @@ Phase 5D does not bump schema. `ProjectHistory` stores compact `ProjectContents`
 
 ## ADR-028: MIDI file import into persistent Piano Roll notes
 
-Phase 5E does not bump schema. JUCE `MidiFile` parses Standard MIDI Files with positive PPQ time division. File ticks convert independently to internal 960 PPQ with round-half-up. One note-bearing MIDI track becomes one `PianoRollSequence`; empty tracks are omitted; channels in a track are flattened. SMPTE timing, tempo maps, CC, sustain, and live devices are out of scope. Import is a control-thread preflight then one history transaction. The original `.mid` file is not a runtime dependency and is not serialized.
+Phase 5E does not bump schema. JUCE `MidiFile` parses Standard MIDI Files with positive PPQ time division. File ticks convert independently to internal 960 PPQ with round-half-up. One note-bearing MIDI track becomes one `PianoRollSequence`; empty tracks are omitted; channels in a track are flattened. SMPTE timing, tempo maps, CC, sustain, and live devices are out of scope for 5E. Import is a control-thread preflight then one history transaction. The original `.mid` file is not a runtime dependency and is not serialized.
+
+## ADR-029: Session-only live MIDI input
+
+Phase 5F does not bump schema. Exactly one MIDI input device may be open. JUCE `MidiInput` identifiers are authoritative; names are labels. The MIDI callback pushes POD `LiveMidiEvent`s into a 1024-slot SPSC. The audio thread consumes them at the next mix boundary (not sample-accurate hardware timestamps). Live notes use `PreparedLiveMidiInstrument` from the selected Piano Roll sequence. Overflow and device change request a live-MIDI-only panic. Incoming notes, device selection, and Panic never enter `ProjectHistory` or `project.json`. `OfflineRenderer` uses a fresh sampler and ignores the live queue. Recording, output, CC, sustain, pitch bend, MPE, and VST3 remain out of scope.

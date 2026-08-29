@@ -2,7 +2,7 @@
 
 Phase 4A introduced a JUCE-independent pitched-note sequence and a dedicated Piano Roll workspace. Phase 4B compiles that sequence into deterministic, sample-accurate pitched sampler playback. Phase 4C promotes sequences from session-only editor state into **project-owned** musical data under **schema 5**. Phase 4D places those sequences on the Song arrangement as persistent `PianoRollClip`s under **schema 6**.
 
-The current write format is **schemaVersion 8**. Schema 1, 2, 3, 4, 5, 6, and 7 still load. Opening a legacy file does not rewrite it; an explicit save writes schema 8. PlaybackMode remains session-only (default Pattern). Opening a project still starts in Pattern mode.
+The current write format is **schemaVersion 8**. Schema 1, 2, 3, 4, 5, 6, and 7 still load. Opening a legacy file does not rewrite it; an explicit save writes schema 8. PlaybackMode remains session-only (default Pattern). Opening a project still starts in Pattern mode. Live MIDI audition (Phase 5F) uses the selected sequence as an instrument and does not persist device or held-note state.
 
 Pattern steps and Piano Roll notes remain separate domains. There is no conversion in either direction.
 
@@ -355,8 +355,12 @@ Same-sample order in Song:
 
 Live add/move/resize/remove and live sequence edits publish a new snapshot without seek: already-started voices keep captured pitch/gain/note-off; past note-ons of the new arrangement do not retro-fire. Transport discontinuities still reconstruct overlapping gated notes.
 
-## Phase 4E / live MIDI boundary (not implemented)
+## Live MIDI audition (Phase 5F)
 
-Not in Phase 4D or 5E Piano Roll playback: automatic Piano Roll clip looping, source/slip offset, per-clip transpose/velocity/root/stretch/swing, MIDI devices, MIDI recording/output, pitch bend, MIDI CC, aftertouch, sustain, sample looping, time stretching, formant correction, per-note pan or automation, note probability, arbitrary tuning, tempo/swing automation, time-signature editing, Pattern ↔ note conversion, or schema 9.
+The selected sequence is also the live MIDI instrument (source, root, Mixer route). Incoming device notes are not written onto the sequence. See `docs/LIVE_MIDI.md`.
 
-Phase 5E MIDI **file** import is documented in `docs/MIDI.md`. Imported files become ordinary persistent Piano Roll notes; they do not add a MIDI realtime path.
+## Out of scope
+
+Not in Phase 4D–5F Piano Roll playback: automatic Piano Roll clip looping, source/slip offset, per-clip transpose/velocity/root/stretch/swing, MIDI recording/output, pitch bend, MIDI CC, aftertouch, sustain, sample looping, time stretching, formant correction, per-note pan or automation, note probability, arbitrary tuning, tempo/swing automation, time-signature editing, Pattern ↔ note conversion, or schema 9.
+
+Phase 5E MIDI **file** import is documented in `docs/MIDI.md`. Imported files become ordinary persistent Piano Roll notes.

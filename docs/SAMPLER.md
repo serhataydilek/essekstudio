@@ -22,7 +22,7 @@ Phase 4B Piano Roll notes use the same pool as duration-gated pitched voices: `g
 
 Overlapping triggers or notes of the same source occupy distinct voices and **sum**, each at its captured gain. Same-pitch Piano Roll overlaps are independent; note-off does not key by pitch. There is no normalisation by voice count. Changing Pattern velocity, Piano Roll pitch/velocity/length, or root pitch after a voice has started does not change that voice.
 
-When a render block is not contiguous with the previous block, the pool resets. Triggers, pattern events, arrangement events, Piano Roll mode notes, and Piano Roll arrangement notes whose voices still overlap the new block are reconstructed at the matching source frame or 32.32 phase so a nonzero offline start stays sample-accurate. A new snapshot generation (pattern/tempo/Piano Roll/arrangement republish) does **not** reset voices: already-started voices continue and future events use the new prepared schedule.
+When a render block is not contiguous with the previous block, the pool resets except for active live MIDI voices. Triggers, pattern events, arrangement events, Piano Roll mode notes, and Piano Roll arrangement notes whose voices still overlap the new block are reconstructed at the matching source frame or 32.32 phase so a nonzero offline start stays sample-accurate. A new snapshot generation (pattern/tempo/Piano Roll/arrangement republish) does **not** reset voices: already-started voices continue and future events use the new prepared schedule.
 
 ## Capacity
 
@@ -49,5 +49,7 @@ Sampler schedule state is **not** project data. Musical sequencer, playlist, and
 Phase 3B stores Patterns and steps. Phase 3C compiles `enumerateActiveSteps` plus Tempo into a one-cycle `PreparedPattern` on the snapshot. Phase 3D adds compiled per-event gain from step velocity and milli-percent swing. Phase 3E persists the Pattern collection in the project and compiles **only the selected Pattern** in Pattern mode. Phase 3F adds `PreparedArrangement`: unique referenced Patterns compiled once, bounded playlist clip descriptors, and Song-mode scheduling from absolute song ordinals. Repetitions are not pre-expanded. `SamplerEngine` starts one-shots with the event’s captured gain. Clip end does not mute tails.
 
 The Phase 3A live `requestLiveTrigger` queue is **not** the sequencer path. It remains a development one-shot at the next mixed block start, always at unity gain.
+
+Phase 5F live MIDI uses a **separate** 1024-slot SPSC. Overflow panics live-MIDI voices only; it does not drop-oldest like Trigger Sample. See `docs/LIVE_MIDI.md`.
 
 Phase 4C Piano Roll notes are project-owned sequence state compiled into `PreparedPianoRoll` only in Piano Roll playback mode, from the selected sequence. Phase 4D compiles playlist Piano Roll clips into `PreparedPianoRollArrangement` only in Song mode. Sequence notes are not Pattern events. Piano Roll clip end hard-gates pitched voices; Pattern clip end does not mute one-shot tails. See `docs/PIANO_ROLL.md`.
