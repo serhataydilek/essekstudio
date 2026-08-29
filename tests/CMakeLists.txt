@@ -19,6 +19,7 @@ add_executable(essekstudio_tests
     PianoRollPlaybackTests.cpp
     PianoRollPersistenceTests.cpp
     PianoRollArrangementTests.cpp
+    MixerTests.cpp
 )
 
 target_link_libraries(essekstudio_tests
