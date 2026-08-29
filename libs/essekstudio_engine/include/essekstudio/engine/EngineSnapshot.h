@@ -177,6 +177,20 @@ struct PreparedPianoRollArrangement
     std::vector<PreparedPianoRollArrangementClip> clips;
 };
 
+inline constexpr int liveMidiPitchCount = 128;
+inline constexpr int liveMidiVelocityCount = 128;
+
+// Compiled from the selected PianoRollSequence on the control thread.
+// Audio callback NoteOn reads these tables; it does not call exp2/pow.
+struct PreparedLiveMidiInstrument
+{
+    bool playable {false};
+    int sourceIndex {-1};
+    int mixerChannelIndex {0};
+    std::uint64_t phaseIncrementQ32[liveMidiPitchCount] {};
+    float velocityGain[liveMidiVelocityCount] {};
+};
+
 struct EngineSnapshot
 {
     std::uint64_t generation {0};
@@ -189,6 +203,7 @@ struct EngineSnapshot
     PreparedArrangement arrangement;
     PreparedPianoRoll pianoRoll;
     PreparedPianoRollArrangement pianoRollArrangement;
+    PreparedLiveMidiInstrument liveMidi;
     PreparedMixer mixer;
 };
 

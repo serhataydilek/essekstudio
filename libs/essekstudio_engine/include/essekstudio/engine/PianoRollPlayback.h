@@ -25,6 +25,11 @@ void compilePreparedPianoRoll(const core::PianoRollSequence& sequence,
                               PreparedPianoRoll& out,
                               std::string& warning);
 
+void compilePreparedLiveMidiInstrument(const core::PianoRollSequence* sequence,
+                                       const std::unordered_map<std::string, int>& samplerIndexByAsset,
+                                       int mixerChannelIndex,
+                                       PreparedLiveMidiInstrument& out);
+
 // Global on/off samples for sequence-relative note N in clip C.
 // Uses sampleForMusicalTick on absolute global ticks. No clip+local rounding.
 // Returns false if the note cannot start (start >= clip length) or off <= on.

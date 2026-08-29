@@ -1,4 +1,5 @@
 #include <essekstudio/engine/PianoRollPlayback.h>
+#include <essekstudio/core/MusicalTime.h>
 #include <essekstudio/core/Pattern.h>
 #include <essekstudio/core/Tempo.h>
 
@@ -153,6 +154,37 @@ bool pianoRollArrangementOccurrence(core::MusicalTick clipStartTick,
     onSample = core::sampleForMusicalTick(globalOn, sampleRate, milliBpm);
     offSample = core::sampleForMusicalTick(globalOff, sampleRate, milliBpm);
     return offSample > onSample;
+}
+
+void compilePreparedLiveMidiInstrument(const core::PianoRollSequence* sequence,
+                                       const std::unordered_map<std::string, int>& samplerIndexByAsset,
+                                       int mixerChannelIndex,
+                                       PreparedLiveMidiInstrument& out)
+{
+    out = PreparedLiveMidiInstrument {};
+    out.mixerChannelIndex = mixerChannelIndex < 0 ? 0 : mixerChannelIndex;
+
+    for (int velocity = 0; velocity < liveMidiVelocityCount; ++velocity)
+        out.velocityGain[velocity] = core::stepVelocityToGain(velocity);
+
+    if (sequence == nullptr || sequence->assetId().empty() || !core::isValidNotePitch(sequence->rootPitch()))
+        return;
+
+    const auto sourceIt = samplerIndexByAsset.find(sequence->assetId().value);
+    if (sourceIt == samplerIndexByAsset.end())
+        return;
+
+    const int root = sequence->rootPitch();
+    for (int pitch = 0; pitch < liveMidiPitchCount; ++pitch)
+    {
+        std::uint64_t increment = 0;
+        if (phaseIncrementForSemitones(pitch - root, increment))
+            out.phaseIncrementQ32[static_cast<std::size_t>(pitch)] = increment;
+    }
+
+    out.sourceIndex = sourceIt->second;
+    out.mixerChannelIndex = mixerChannelIndex < 0 ? 0 : mixerChannelIndex;
+    out.playable = out.sourceIndex >= 0 && out.phaseIncrementQ32[static_cast<std::size_t>(root)] == phaseOneQ32;
 }
 
 }

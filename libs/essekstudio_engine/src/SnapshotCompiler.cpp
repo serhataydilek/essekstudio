@@ -570,6 +570,55 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
                                warning);
     }
 
+    for (const auto& sequence : document.pianoRollSequences())
+    {
+        if (sequence.assetId().empty())
+            continue;
+        if (samplerIndexByAsset.find(sequence.assetId().value) != samplerIndexByAsset.end())
+            continue;
+        const auto* asset = document.findAsset(sequence.assetId());
+        const auto preparedIt = preparedAssets.find(sequence.assetId().value);
+        if (asset == nullptr
+            || asset->missing
+            || preparedIt == preparedAssets.end()
+            || !preparedIt->second.available)
+        {
+            continue;
+        }
+        PreparedSamplerSource source;
+        source.bufferIndex = ensureBuffer(preparedIt->second);
+        samplerIndexByAsset.emplace(sequence.assetId().value,
+                                    static_cast<int>(result.snapshot.samplerSources.size()));
+        result.snapshot.samplerSources.push_back(source);
+    }
+
+    const auto* liveSequence = pattern.pianoRoll != nullptr
+                                   ? pattern.pianoRoll
+                                   : document.selectedPianoRollSequence();
+    if (liveSequence != nullptr && !liveSequence->assetId().empty()
+        && samplerIndexByAsset.find(liveSequence->assetId().value) == samplerIndexByAsset.end())
+    {
+        const auto& assetId = liveSequence->assetId();
+        const auto* asset = document.findAsset(assetId);
+        const auto preparedIt = preparedAssets.find(assetId.value);
+        if (asset != nullptr
+            && !asset->missing
+            && preparedIt != preparedAssets.end()
+            && preparedIt->second.available)
+        {
+            PreparedSamplerSource source;
+            source.bufferIndex = ensureBuffer(preparedIt->second);
+            samplerIndexByAsset.emplace(assetId.value,
+                                        static_cast<int>(result.snapshot.samplerSources.size()));
+            result.snapshot.samplerSources.push_back(source);
+        }
+    }
+
+    compilePreparedLiveMidiInstrument(liveSequence,
+                                      samplerIndexByAsset,
+                                      liveSequence != nullptr ? mixerIndexFor(liveSequence->mixerChannelId()) : 0,
+                                      result.snapshot.liveMidi);
+
     result.warning = std::move(warning);
     result.ok = true;
     return result;
