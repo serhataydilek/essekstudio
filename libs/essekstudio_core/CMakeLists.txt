@@ -9,6 +9,8 @@ add_library(essekstudio_core STATIC
     src/MusicalTime.cpp
     src/PianoRollSequence.cpp
     src/Mixer.cpp
+    src/ProjectHistory.cpp
+    src/ShortcutRouter.cpp
 )
 
 target_include_directories(essekstudio_core
