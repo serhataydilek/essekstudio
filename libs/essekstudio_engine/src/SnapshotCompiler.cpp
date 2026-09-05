@@ -627,6 +627,55 @@ CompileResult compileSnapshot(const core::ProjectDocument& document,
                                       liveSequence != nullptr ? mixerIndexFor(liveSequence->mixerChannelId()) : 0,
                                       result.snapshot.liveMidi);
 
+    for (const auto& sequence : document.pianoRollSequences())
+    {
+        if (!sequence.instrument()) continue;
+        const auto& slot = sequence.instrument()->slot;
+        PreparedInstrument instrument;
+        instrument.hostedIndex = hosted ? hosted->indexOf(slot.id) : -1;
+        instrument.runtimeToken = hosted ? hosted->tokenAt(instrument.hostedIndex) : 0;
+        instrument.mixerChannelIndex = mixerIndexFor(sequence.mixerChannelId());
+        instrument.bypass = slot.bypass;
+        auto append = [&](core::MusicalTick start, core::MusicalTick length)
+        {
+            for (const auto& note : sequence.notesInMusicalOrder())
+            {
+                PreparedPianoRollNote prepared;
+                prepared.startTick = note.startTick;
+                prepared.lengthTicks = note.lengthTicks;
+                std::int64_t on = 0, off = 0;
+                if (!pianoRollArrangementOccurrence(start, length, prepared, rate, pattern.milliBpm, on, off)) continue;
+                instrument.events.push_back({on, note.pitch, note.velocity});
+                instrument.events.push_back({off, note.pitch, 0});
+            }
+        };
+        if (pattern.mode == PlaybackMode::Song)
+        {
+            for (const auto& clip : document.pianoRollClips())
+            {
+                if (clip.sequenceId == sequence.id()) append(clip.startTick, clip.lengthTicks);
+                if (instrument.events.size() > core::maxNotesPerSequence * 2u) break;
+            }
+        }
+        else if (pattern.mode == PlaybackMode::PianoRoll && liveSequence && liveSequence->id() == sequence.id())
+            append(0, sequence.endTick());
+        if (instrument.events.size() > core::maxNotesPerSequence * 2u)
+        {
+            result.error = "Instrument timeline exceeds 65536 note occurrences";
+            return result;
+        }
+        std::stable_sort(instrument.events.begin(), instrument.events.end(), [](const auto& a, const auto& b)
+        {
+            if (a.sample != b.sample) return a.sample < b.sample;
+            return (a.velocity == 0) > (b.velocity == 0); // release before retrigger
+        });
+        if (liveSequence && liveSequence->id() == sequence.id())
+        {
+            result.snapshot.liveHostedIndex = instrument.hostedIndex;
+            result.snapshot.liveMidi.playable = !slot.bypass && hosted && !hosted->isMissing(slot.id);
+        }
+        result.snapshot.instruments.push_back(std::move(instrument));
+    }
     result.warning = std::move(warning);
     result.ok = true;
     return result;

@@ -69,7 +69,7 @@ void compilePreparedPianoRoll(const core::PianoRollSequence& sequence,
         return;
     }
 
-    if (sequence.assetId().empty())
+    if (sequence.instrument() || sequence.assetId().empty())
         return;
 
     const auto sourceIt = samplerIndexByAsset.find(sequence.assetId().value);
@@ -167,7 +167,7 @@ void compilePreparedLiveMidiInstrument(const core::PianoRollSequence* sequence,
     for (int velocity = 0; velocity < liveMidiVelocityCount; ++velocity)
         out.velocityGain[velocity] = core::stepVelocityToGain(velocity);
 
-    if (sequence == nullptr || sequence->assetId().empty() || !core::isValidNotePitch(sequence->rootPitch()))
+    if (sequence == nullptr || sequence->instrument() || sequence->assetId().empty() || !core::isValidNotePitch(sequence->rootPitch()))
         return;
 
     const auto sourceIt = samplerIndexByAsset.find(sequence->assetId().value);

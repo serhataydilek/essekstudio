@@ -81,6 +81,28 @@ void MixerEngine::mix(const EngineSnapshot& snapshot,
     if (output == nullptr || sampleCount <= 0 || channelCount <= 0 || blockStart < 0)
         return;
 
+    const bool reset = resetRequested.exchange(false, std::memory_order_acq_rel)
+        || instrumentGeneration != snapshot.generation || wasPlaying != playing
+        || (playing && expectedStart != blockStart);
+    if (hosted && reset) hosted->resetInstrumentNotes();
+    instrumentGeneration = snapshot.generation;
+    expectedStart = blockStart + sampleCount;
+    wasPlaying = playing;
+    HostedNoteEvent liveEvents[liveMidiQueueCapacity];
+    std::size_t liveCount = 0;
+    if (snapshot.liveHostedIndex >= 0)
+    {
+        auto& queue = sampler.liveMidiQueue();
+        if (queue.consumePanic())
+        {
+            if (hosted) hosted->resetInstrumentNotes();
+            queue.drain();
+        }
+        LiveMidiEvent event;
+        while (liveCount < liveMidiQueueCapacity && queue.pop(event))
+            liveEvents[liveCount++] = {blockStart, event.pitch,
+                event.kind == LiveMidiKind::NoteOn ? event.velocity : 0};
+    }
     const auto& mixer = snapshot.mixer;
     if (mixer.channels.empty())
     {
@@ -133,6 +155,34 @@ void MixerEngine::mix(const EngineSnapshot& snapshot,
             mixPreparedClips(snapshot, chunkStart, chunk, output, channelCount, &accum);
         sampler.mix(snapshot, chunkStart, chunk, output, channelCount, &accum, playing);
 
+        if (hosted)
+        {
+            const auto head = makeHostPlayHead(playing, chunkStart, snapshot.renderSampleRate, snapshot.milliBpm);
+            for (const auto& instrument : snapshot.instruments)
+            {
+                if (!hosted->audioMatches(instrument.hostedIndex, instrument.runtimeToken)) continue;
+                std::fill_n(instrumentLeft, chunk, 0.0f);
+                std::fill_n(instrumentRight, chunk, 0.0f);
+                auto first = std::lower_bound(instrument.events.begin(), instrument.events.end(), chunkStart,
+                    [](const auto& event, auto sample) { return event.sample < sample; });
+                auto last = std::lower_bound(first, instrument.events.end(), chunkStart + chunk,
+                    [](const auto& event, auto sample) { return event.sample < sample; });
+                std::span<const HostedNoteEvent> notes;
+                if (playing && !instrument.bypass) notes = {first, last};
+                std::span<const HostedNoteEvent> live;
+                if (done == 0 && !instrument.bypass && instrument.hostedIndex == snapshot.liveHostedIndex)
+                    live = {liveEvents, liveCount};
+                // Process bypassed instruments with no new notes so reset messages are delivered.
+                hosted->processInstrument(instrument.hostedIndex, instrumentLeft, instrumentRight, chunk, head, notes, live);
+                const int bus = instrument.mixerChannelIndex;
+                if (!instrument.bypass && accum.validIndex(bus))
+                    for (int i = 0; i < chunk; ++i)
+                    {
+                        accum.left[bus][i] += instrumentLeft[i];
+                        accum.right[bus][i] += instrumentRight[i];
+                    }
+            }
+        }
         float* masterLeft = scratch.data() + channelScratch;
         float* masterRight = masterLeft + maxMixerScratchFrames;
         std::fill(masterLeft, masterLeft + chunk, 0.0f);

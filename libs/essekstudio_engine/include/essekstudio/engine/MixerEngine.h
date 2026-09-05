@@ -25,6 +25,7 @@ public:
     MixerEngine(const MixerEngine&) = delete;
     MixerEngine& operator=(const MixerEngine&) = delete;
 
+    void requestInstrumentReset() noexcept { resetRequested.store(true, std::memory_order_release); }
     void mix(const EngineSnapshot& snapshot,
              SamplerEngine& sampler,
              std::int64_t blockStart,
@@ -37,6 +38,12 @@ public:
 
 private:
     std::vector<float> scratch;
+    float instrumentLeft[maxMixerScratchFrames] {};
+    float instrumentRight[maxMixerScratchFrames] {};
+    std::atomic<bool> resetRequested {false};
+    std::uint64_t instrumentGeneration {0};
+    std::int64_t expectedStart {-1};
+    bool wasPlaying {false};
 };
 
 } // namespace essekstudio::engine

@@ -213,11 +213,13 @@ void AudioEngine::play() noexcept
 void AudioEngine::stop() noexcept
 {
     transport.requestStop();
+    mixerGraph.requestInstrumentReset();
 }
 
 void AudioEngine::returnToStart() noexcept
 {
     transport.requestReturnToStart();
+    mixerGraph.requestInstrumentReset();
 }
 
 void AudioEngine::triggerSamplerNow() noexcept
@@ -311,6 +313,7 @@ void AudioEngine::setProject(const core::ProjectDocument& document)
 
 void AudioEngine::openProject(const core::ProjectDocument& document, const std::string& projectDirectory)
 {
+    hosted.replaceProject();
     preparedAssets.clear();
     openProjectDirectory = projectDirectory;
     projectDocument = document;
@@ -436,6 +439,9 @@ void AudioEngine::drainHostedPlugins()
 
 bool AudioEngine::captureHostedPluginState(core::ProjectDocument& document, std::string& error)
 {
+    for (const auto& sequence : document.pianoRollSequences())
+        if (sequence.instrument())
+            document.findPianoRollSequence(sequence.id())->instrument()->missing = hosted.isMissing(sequence.instrument()->slot.id);
     const auto ids = externalPluginSlotIds(document);
     if (ids.empty())
         return true;
@@ -458,7 +464,7 @@ bool AudioEngine::captureHostedPluginState(core::ProjectDocument& document, std:
 
 bool AudioEngine::recoverMissingPlugin(const core::EntityId& slotId, std::string& error)
 {
-    const auto* slot = projectDocument.findMixerFxSlot(slotId);
+    const auto* slot = projectDocument.findHostedPluginSlot(slotId);
     if (slot == nullptr || slot->type != core::MixerFxType::ExternalPlugin)
     {
         error = "slot is not an external plugin";
