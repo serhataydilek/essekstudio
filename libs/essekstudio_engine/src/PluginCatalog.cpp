@@ -14,6 +14,7 @@ namespace {
 core::MixerFxPluginDescriptor descriptorFromDescription(const juce::PluginDescription& description)
 {
     core::MixerFxPluginDescriptor descriptor;
+    descriptor.role = description.isInstrument ? core::PluginRole::Instrument : core::PluginRole::AudioEffect;
     descriptor.format = core::pluginFormatVst3;
     descriptor.name = description.name.toStdString();
     descriptor.manufacturer = description.manufacturerName.toStdString();
@@ -103,7 +104,7 @@ bool PluginCatalog::findExact(const core::MixerFxPluginDescriptor& descriptor, j
     for (const auto& type : known.getTypes())
     {
         const auto mapped = descriptorFromDescription(type);
-        if (core::pluginDescriptorsMatch(mapped, descriptor) && isCompatibleVst3AudioEffect(type))
+        if (core::pluginDescriptorsMatch(mapped, descriptor) && type.pluginFormatName == juce::VST3PluginFormat::getFormatName())
         {
             out = type;
             return true;

@@ -195,6 +195,22 @@ struct PreparedLiveMidiInstrument
     float velocityGain[liveMidiVelocityCount] {};
 };
 
+struct HostedNoteEvent
+{
+    std::int64_t sample {0};
+    int pitch {60};
+    int velocity {0}; // zero means note off
+};
+
+struct PreparedInstrument
+{
+    std::uint64_t runtimeToken {0};
+    int hostedIndex {-1};
+    int mixerChannelIndex {0};
+    bool bypass {false};
+    std::vector<HostedNoteEvent> events;
+};
+
 struct EngineSnapshot
 {
     std::uint64_t generation {0};
@@ -210,6 +226,8 @@ struct EngineSnapshot
     PreparedPianoRollArrangement pianoRollArrangement;
     PreparedLiveMidiInstrument liveMidi;
     PreparedMixer mixer;
+    std::vector<PreparedInstrument> instruments;
+    int liveHostedIndex {-1};
 };
 
 [[nodiscard]] inline const float* snapshotChannel(const PreparedBuffer& buffer, int channel) noexcept

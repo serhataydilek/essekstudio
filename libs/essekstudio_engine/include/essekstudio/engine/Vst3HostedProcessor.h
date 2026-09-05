@@ -11,6 +11,18 @@
 
 namespace essekstudio::engine {
 
+// JUCE requires explicit notification before deleting an active hosted editor.
+// Shared by the existing editor window and deterministic lifecycle tests.
+struct HostedEditorDeleter
+{
+    void operator()(juce::AudioProcessorEditor* editor) const noexcept
+    {
+        if (!editor) return;
+        editor->getAudioProcessor()->editorBeingDeleted(editor);
+        delete editor;
+    }
+};
+
 class Vst3HostedProcessor final : public HostedProcessor,
                                   private juce::AudioPlayHead,
                                   private juce::AudioProcessorListener
@@ -24,6 +36,9 @@ public:
     void prepare(double sampleRate, int maxBlockSize) override;
     void releaseResources() override;
     void processStereo(float* left, float* right, int frames, const HostPlayHeadState& playhead) noexcept override;
+    void processInstrument(float* left, float* right, int frames, const HostPlayHeadState& head,
+                           std::span<const HostedNoteEvent> events, std::span<const HostedNoteEvent> liveEvents = {}) noexcept override;
+    void resetNotes() noexcept override { notesResetPending = true; }
     bool getState(std::vector<std::uint8_t>& out) override;
     bool setState(const std::vector<std::uint8_t>& in) override;
     [[nodiscard]] int latencySamples() const noexcept override;
@@ -50,6 +65,7 @@ private:
     std::unique_ptr<juce::AudioPluginInstance> plugin;
     DirtyCallback onDirty;
     juce::MidiBuffer midi;
+    bool notesResetPending {true};
     HostPlayHeadState lastHead {};
     mutable HostPlayHeadState playheadCopy {};
     std::atomic<int> processCalls {0};

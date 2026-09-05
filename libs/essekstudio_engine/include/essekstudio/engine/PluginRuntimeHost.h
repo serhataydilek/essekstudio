@@ -19,7 +19,7 @@ namespace essekstudio::engine {
 inline constexpr std::uint32_t hostedCommandCapacity = 256;
 inline constexpr std::uint32_t hostedRetireCapacity = 256;
 inline constexpr int maxHostedRuntimeSlots = (core::maxMixerChannels * core::maxMixerFxSlots)
-                                           + core::maxMixerFxSlots;
+                                           + core::maxMixerFxSlots + core::maxProjectPianoRollSequences;
 
 enum class HostedCommandType : std::uint8_t
 {
@@ -34,6 +34,7 @@ struct HostedCommand
     HostedCommandType type {HostedCommandType::Activate};
     int index {-1};
     HostedProcessor* incoming {nullptr};
+    std::uint64_t token {0};
 };
 
 static_assert(std::is_trivially_copyable_v<HostedCommand>,
@@ -55,6 +56,8 @@ public:
     void deactivate(const core::EntityId& slotId);
     void markMissing(const core::EntityId& slotId);
     void retainExisting(const core::EntityId& slotId);
+    [[nodiscard]] std::uint64_t tokenAt(int index) const noexcept;
+    [[nodiscard]] bool audioMatches(int index, std::uint64_t token) const noexcept;
     [[nodiscard]] int indexOf(const core::EntityId& slotId) const;
     [[nodiscard]] bool isMissing(const core::EntityId& slotId) const;
     [[nodiscard]] int latencySamples(const core::EntityId& slotId) const;
@@ -84,6 +87,10 @@ public:
                  float* right,
                  int frames,
                  const HostPlayHeadState& playhead) noexcept;
+    void processInstrument(int index, float* left, float* right, int frames,
+                           const HostPlayHeadState& head, std::span<const HostedNoteEvent> events, std::span<const HostedNoteEvent> liveEvents = {}) noexcept;
+    void resetInstrumentNotes() noexcept;
+    void replaceProject(); // Control thread, while editors are closed.
     [[nodiscard]] int audioLatency(int hostedIndex) const noexcept;
     [[nodiscard]] bool audioMissing(int hostedIndex) const noexcept;
     [[nodiscard]] bool audioSuspended() const noexcept { return suspended.load(std::memory_order_acquire); }
@@ -107,8 +114,11 @@ private:
         std::atomic<int> latency {0};
         std::unique_ptr<HostedProcessor> owned;
         bool allocated {false};
+        std::uint64_t controlToken {0};
+        std::atomic<std::uint64_t> audioToken {0};
     };
 
+    std::uint64_t nextToken {1};
     Slot slots[maxHostedRuntimeSlots];
     std::unordered_map<std::string, int> indexById;
 

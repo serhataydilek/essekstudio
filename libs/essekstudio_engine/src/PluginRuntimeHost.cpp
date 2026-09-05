@@ -37,10 +37,11 @@ int PluginRuntimeHost::allocateIndex()
 
 bool PluginRuntimeHost::pushCommand(const HostedCommand& command)
 {
+    drainRetired();
     const auto write = commandWrite.load(std::memory_order_relaxed);
     const auto next = nextIndex(write, hostedCommandCapacity);
     if (next == commandRead.load(std::memory_order_acquire))
-        return false;
+        waitApplied(postedGeneration.load(std::memory_order_acquire));
     commands[write] = command;
     commandWrite.store(next, std::memory_order_release);
     postedGeneration.fetch_add(1, std::memory_order_release);
@@ -58,6 +59,17 @@ bool PluginRuntimeHost::pushRetire(HostedProcessor* processor) noexcept
     retire[write] = processor;
     retireWrite.store(next, std::memory_order_release);
     return true;
+}
+
+std::uint64_t PluginRuntimeHost::tokenAt(int index) const noexcept
+{
+    return index >= 0 && index < maxHostedRuntimeSlots ? slots[index].controlToken : 0;
+}
+
+bool PluginRuntimeHost::audioMatches(int index, std::uint64_t token) const noexcept
+{
+    return index >= 0 && index < maxHostedRuntimeSlots && token != 0
+        && slots[index].audioToken.load(std::memory_order_acquire) == token;
 }
 
 int PluginRuntimeHost::indexOf(const core::EntityId& slotId) const
@@ -97,10 +109,12 @@ HostedProcessor* PluginRuntimeHost::controlProcessorAt(int index) noexcept
 
 void PluginRuntimeHost::waitApplied(std::uint64_t generation)
 {
-    if (!audioCallbackActive.load(std::memory_order_acquire))
-        applyPending();
     while (appliedGeneration.load(std::memory_order_acquire) < generation)
-        std::this_thread::yield();
+    {
+        drainRetired();
+        if (!audioCallbackActive.load(std::memory_order_acquire)) applyPending();
+        else std::this_thread::yield();
+    }
 }
 
 int PluginRuntimeHost::activate(const core::EntityId& slotId,
@@ -116,6 +130,7 @@ int PluginRuntimeHost::activate(const core::EntityId& slotId,
     if (index < 0)
         return -1;
 
+    slots[index].controlToken = nextToken++;
     slots[index].id = slotId;
     indexById[slotId.value] = index;
 
@@ -129,7 +144,7 @@ int PluginRuntimeHost::activate(const core::EntityId& slotId,
         slots[index].missing.store(false, std::memory_order_relaxed);
         slots[index].owned = std::move(processor);
         incoming = slots[index].owned.get();
-        if (!pushCommand({HostedCommandType::Activate, index, incoming}))
+        if (!pushCommand({HostedCommandType::Activate, index, incoming, slots[index].controlToken}))
             return -1;
     }
     else
@@ -255,6 +270,9 @@ void PluginRuntimeHost::reconcile(const core::ProjectDocument& document,
             consider(slot);
     }
 
+    for (const auto& sequence : document.pianoRollSequences())
+        if (sequence.instrument()) consider(sequence.instrument()->slot);
+
     std::vector<core::EntityId> stale;
     for (int i = 0; i < maxHostedRuntimeSlots; ++i)
     {
@@ -287,7 +305,9 @@ void PluginRuntimeHost::reconcile(const core::ProjectDocument& document,
             return;
         }
         std::string error;
-        auto processor = factory.create(slot.plugin, slot.pluginState, sampleRate, maxBlockSize, error);
+        std::unique_ptr<HostedProcessor> processor;
+        try { processor = factory.create(slot.plugin, slot.pluginState, sampleRate, maxBlockSize, error); }
+        catch (...) { markMissing(slot.id); return; }
         if (processor == nullptr)
             markMissing(slot.id);
         else
@@ -301,8 +321,10 @@ void PluginRuntimeHost::reconcile(const core::ProjectDocument& document,
         for (const auto& slot : channel.fxSlots)
             activateSlot(slot);
     }
+    for (const auto& sequence : document.pianoRollSequences())
+        if (sequence.instrument()) activateSlot(sequence.instrument()->slot);
     if (!audioCallbackActive.load(std::memory_order_acquire))
-        applyPending();
+        waitApplied(postedGeneration.load(std::memory_order_acquire));
     drainRetired();
 }
 
@@ -345,6 +367,14 @@ void PluginRuntimeHost::applyPending() noexcept
         if (read == commandWrite.load(std::memory_order_acquire))
             break;
         command = commands[read];
+        if (command.index >= 0 && command.index < maxHostedRuntimeSlots)
+        {
+            auto* previous = slots[command.index].active.load(std::memory_order_relaxed);
+            if (previous && previous != command.incoming
+                && nextIndex(retireWrite.load(std::memory_order_relaxed), hostedRetireCapacity)
+                    == retireRead.load(std::memory_order_acquire))
+                break; // Control drains retirement; audio never waits or destroys a processor.
+        }
         commandRead.store(nextIndex(read, hostedCommandCapacity), std::memory_order_release);
 
         if (command.type == HostedCommandType::Suspend)
@@ -357,6 +387,7 @@ void PluginRuntimeHost::applyPending() noexcept
         }
         else if (command.index >= 0 && command.index < maxHostedRuntimeSlots)
         {
+            slots[command.index].audioToken.store(command.token, std::memory_order_release);
             auto* previous = slots[command.index].active.exchange(command.incoming, std::memory_order_acq_rel);
             slots[command.index].missing.store(command.incoming == nullptr, std::memory_order_release);
             if (previous != nullptr && previous != command.incoming)
@@ -380,6 +411,34 @@ void PluginRuntimeHost::process(int hostedIndex,
     if (processor == nullptr)
         return;
     processor->processStereo(left, right, frames, playhead);
+}
+
+void PluginRuntimeHost::processInstrument(int index, float* left, float* right, int frames,
+    const HostPlayHeadState& head, std::span<const HostedNoteEvent> events, std::span<const HostedNoteEvent> liveEvents) noexcept
+{
+    if (index < 0 || index >= maxHostedRuntimeSlots || suspended.load(std::memory_order_acquire)) return;
+    if (auto* processor = slots[index].active.load(std::memory_order_acquire))
+        processor->processInstrument(left, right, frames, head, events, liveEvents);
+}
+
+void PluginRuntimeHost::resetInstrumentNotes() noexcept
+{
+    if (suspended.load(std::memory_order_acquire)) return;
+    for (auto& slot : slots)
+        if (auto* processor = slot.active.load(std::memory_order_acquire)) processor->resetNotes();
+}
+
+void PluginRuntimeHost::replaceProject()
+{
+    // Drain each replacement before reusing indices. Destruction stays on control thread.
+    std::vector<core::EntityId> ids;
+    for (const auto& [id, index] : indexById) { (void)index; ids.push_back({id}); }
+    for (const auto& id : ids)
+    {
+        deactivate(id);
+        waitApplied(postedGeneration.load(std::memory_order_acquire));
+        drainRetired();
+    }
 }
 
 int PluginRuntimeHost::audioLatency(int hostedIndex) const noexcept

@@ -3,8 +3,17 @@
 namespace essekstudio::engine {
 namespace {
 
-bool configureStereoLayout(juce::AudioPluginInstance& instance)
+bool configureStereoLayout(juce::AudioPluginInstance& instance, bool instrument)
 {
+    if (instrument)
+    {
+        auto layout = instance.getBusesLayout();
+        for (auto& input : layout.inputBuses) input = juce::AudioChannelSet::disabled();
+        for (auto& output : layout.outputBuses) output = juce::AudioChannelSet::disabled();
+        if (layout.outputBuses.isEmpty()) return false;
+        layout.outputBuses.getReference(0) = juce::AudioChannelSet::stereo();
+        return instance.setBusesLayout(layout) && instance.acceptsMidi();
+    }
     juce::AudioProcessor::BusesLayout layout;
     layout.inputBuses.add(juce::AudioChannelSet::stereo());
     layout.outputBuses.add(juce::AudioChannelSet::stereo());
@@ -50,6 +59,8 @@ void Vst3HostedProcessor::prepare(double sampleRate, int maxBlockSize)
 {
     if (plugin == nullptr)
         return;
+    if (plugin->getPluginDescription().isInstrument)
+        midi.ensureSize(16 * (core::maxNotesPerSequence * 2 + 1024 + 16));
     preparedRate = sampleRate;
     preparedBlock = maxBlockSize;
     plugin->setRateAndBufferSizeDetails(sampleRate, maxBlockSize);
@@ -75,6 +86,38 @@ void Vst3HostedProcessor::processStereo(float* left, float* right, int frames, c
     plugin->processBlock(buffer, midi);
 }
 
+void Vst3HostedProcessor::processInstrument(float* left, float* right, int frames,
+    const HostPlayHeadState& head, std::span<const HostedNoteEvent> events, std::span<const HostedNoteEvent> liveEvents) noexcept
+{
+    if (!plugin || !left || !right || frames <= 0) return;
+    midi.clear();
+    if (notesResetPending)
+    {
+        for (int channel = 1; channel <= 16; ++channel)
+            midi.addEvent(juce::MidiMessage::allSoundOff(channel), 0);
+        notesResetPending = false;
+    }
+    auto append = [&](std::span<const HostedNoteEvent> batch)
+    {
+    for (const auto& event : batch)
+    {
+        const auto offset = event.sample - head.samplePosition;
+        if (offset < 0 || offset >= frames || event.pitch < 0 || event.pitch > 127) continue;
+        const auto message = event.velocity > 0
+            ? juce::MidiMessage::noteOn(1, event.pitch, static_cast<juce::uint8>(event.velocity))
+            : juce::MidiMessage::noteOff(1, event.pitch);
+        midi.addEvent(message, static_cast<int>(offset));
+    }
+    };
+    append(events);
+    append(liveEvents);
+    lastHead = playheadCopy = head;
+    float* channels[] {left, right};
+    juce::AudioBuffer<float> buffer(channels, 2, frames);
+    processCalls.fetch_add(1, std::memory_order_relaxed);
+    plugin->processBlock(buffer, midi);
+}
+
 bool Vst3HostedProcessor::getState(std::vector<std::uint8_t>& out)
 {
     if (plugin == nullptr)
@@ -83,6 +126,7 @@ bool Vst3HostedProcessor::getState(std::vector<std::uint8_t>& out)
     plugin->getStateInformation(block);
     if (block.getSize() > core::maxPluginStateBytes)
         return false;
+    if (block.getSize() == 0) { out.clear(); return true; }
     const auto* data = static_cast<const std::uint8_t*>(block.getData());
     out.assign(data, data + block.getSize());
     return true;
@@ -92,6 +136,7 @@ bool Vst3HostedProcessor::setState(const std::vector<std::uint8_t>& in)
 {
     if (plugin == nullptr)
         return false;
+    if (in.size() > core::maxPluginStateBytes) return false;
     if (in.empty())
         return true;
     plugin->setStateInformation(in.data(), static_cast<int>(in.size()));
@@ -143,9 +188,9 @@ std::unique_ptr<Vst3HostedProcessor> Vst3HostedProcessor::create(juce::AudioPlug
                                                                 DirtyCallback onDirty,
                                                                 std::string& error)
 {
-    if (!isCompatibleVst3AudioEffect(description))
+    if (description.pluginFormatName != juce::VST3PluginFormat::getFormatName())
     {
-        error = "plugin is not a VST3 audio effect";
+        error = "plugin is not VST3";
         return nullptr;
     }
 
@@ -159,9 +204,9 @@ std::unique_ptr<Vst3HostedProcessor> Vst3HostedProcessor::create(juce::AudioPlug
         return nullptr;
     }
 
-    if (!configureStereoLayout(*instance))
+    if (!configureStereoLayout(*instance, description.isInstrument))
     {
-        error = "plugin does not support stereo insert layout";
+        error = "plugin does not support the required stereo layout";
         return nullptr;
     }
 

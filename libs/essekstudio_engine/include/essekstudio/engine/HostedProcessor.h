@@ -4,6 +4,8 @@
 #include <essekstudio/core/ProjectDocument.h>
 #include <essekstudio/engine/HostPlayHead.h>
 
+#include <essekstudio/engine/EngineSnapshot.h>
+#include <span>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -21,6 +23,10 @@ public:
     virtual void prepare(double sampleRate, int maxBlockSize) = 0;
     virtual void releaseResources() = 0;
     virtual void processStereo(float* left, float* right, int frames, const HostPlayHeadState& playhead) noexcept = 0;
+    // Events use absolute sample positions; only the VST wrapper translates to MIDI offsets.
+    virtual void processInstrument(float*, float*, int, const HostPlayHeadState&,
+                                   std::span<const HostedNoteEvent>, std::span<const HostedNoteEvent>) noexcept {}
+    virtual void resetNotes() noexcept {}
     virtual bool getState(std::vector<std::uint8_t>& out) = 0;
     virtual bool setState(const std::vector<std::uint8_t>& in) = 0;
     [[nodiscard]] virtual int latencySamples() const noexcept = 0;

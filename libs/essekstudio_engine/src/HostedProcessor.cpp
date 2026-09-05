@@ -159,6 +159,8 @@ std::vector<core::EntityId> externalPluginSlotIds(const core::ProjectDocument& d
         for (const auto& slot : channel.fxSlots)
             consider(slot);
     }
+    for (const auto& sequence : document.pianoRollSequences())
+        if (sequence.instrument()) consider(sequence.instrument()->slot);
     return ids;
 }
 
