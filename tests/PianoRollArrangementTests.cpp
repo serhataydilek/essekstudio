@@ -210,7 +210,7 @@ TEST_CASE("schema 5 loads empty piano roll playlist without rewriting the file")
 
     REQUIRE(saveProject(directory.getFullPathName().toStdString(), loaded.document).ok);
     const auto saved = directory.getChildFile("project.json").loadFileAsString();
-    REQUIRE(saved.contains("\"schemaVersion\": 9"));
+    REQUIRE(saved.contains("\"schemaVersion\": 10"));
     REQUIRE(saved.contains("\"pianoRollClips\""));
     const auto reloaded = loadProject(directory.getFullPathName().toStdString());
     REQUIRE(reloaded.ok);

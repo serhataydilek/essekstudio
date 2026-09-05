@@ -15,7 +15,7 @@
 namespace essekstudio::core {
 
 inline constexpr int minimumProjectSchemaVersion = 1;
-inline constexpr int currentProjectSchemaVersion = 9;
+inline constexpr int currentProjectSchemaVersion = 10;
 inline constexpr const char* projectFileName = "project.json";
 inline constexpr const char* projectDirectoryExtension = ".essekstudio";
 inline constexpr const char* projectTempFileName = "project.json.tmp";
@@ -217,6 +217,7 @@ public:
     bool setMasterVolume(std::int32_t milliDb);
     bool setMasterMute(bool mute);
 
+    [[nodiscard]] const MixerFxSlot* findHostedPluginSlot(const EntityId& slotId) const noexcept;
     [[nodiscard]] const MixerFxSlot* findMixerFxSlot(const EntityId& slotId) const noexcept;
     EntityId addMixerFxSlot(const EntityId& mixerChannelId, MixerFxType type);
     EntityId addMixerFxSlot(const EntityId& mixerChannelId, MixerFxSlot slot);

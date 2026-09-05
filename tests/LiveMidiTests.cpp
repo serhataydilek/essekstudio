@@ -878,7 +878,7 @@ TEST_CASE("live midi state is not persisted and creates no history")
     REQUIRE_FALSE(history.canUndo());
     REQUIRE_FALSE(history.isDirty());
     const auto json = serializeProjectJson(fixture.document);
-    REQUIRE(json.find("\"schemaVersion\": 9") != std::string::npos);
+    REQUIRE(json.find("\"schemaVersion\": 10") != std::string::npos);
     REQUIRE(json.find("midiInput") == std::string::npos);
     REQUIRE(json.find("liveMidi") == std::string::npos);
     REQUIRE(json.find("MIDIINPUT") == std::string::npos);

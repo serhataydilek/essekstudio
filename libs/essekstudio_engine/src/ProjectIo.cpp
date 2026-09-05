@@ -828,6 +828,8 @@ bool parsePianoRollNote(const juce::var& value, core::PianoRollNote& note, std::
     return true;
 }
 
+bool parseFxSlots(const juce::DynamicObject&, std::vector<core::MixerFxSlot>&, int, std::string&);
+
 bool parsePianoRollSequence(const juce::var& value, core::PianoRollSequence& sequence, int schemaVersion, std::string& error)
 {
     auto* object = value.getDynamicObject();
@@ -881,6 +883,19 @@ bool parsePianoRollSequence(const juce::var& value, core::PianoRollSequence& seq
         parsedNotes.push_back(std::move(note));
     }
 
+    if (schemaVersion >= 10 && object->hasProperty("instrument"))
+    {
+        auto* instrument = object->getProperty("instrument").getDynamicObject();
+        std::vector<core::MixerFxSlot> slots;
+        bool missing = false;
+        if (instrument == nullptr) { error = "instrument must be an object"; return false; }
+        if (!parseFxSlots(*instrument, slots, schemaVersion, error)) return false;
+        if (slots.size() != 1 || slots[0].plugin.role != core::PluginRole::Instrument
+            || slots[0].type != core::MixerFxType::ExternalPlugin)
+        { error = "instrument requires one instrument plugin slot"; return false; }
+        if (!readRequiredBool(instrument->getProperty("missing"), "missing", missing, error)) return false;
+        sequence.instrument() = core::InstrumentInstance {std::move(slots[0]), missing};
+    }
     core::EntityId sequenceId;
     sequenceId.value = std::move(id);
     core::EntityId sourceId;
@@ -1081,6 +1096,13 @@ bool parseFxSlots(const juce::DynamicObject& object, std::vector<core::MixerFxSl
             }
         }
 
+        if (schemaVersion >= 10 && slotObject->hasProperty("role"))
+        {
+            std::string role;
+            if (!readRequiredString(*slotObject, "role", role, error)) return false;
+            if (role == "instrument") slot.plugin.role = core::PluginRole::Instrument;
+            else if (role != "audioEffect") { error = "unknown plugin role"; return false; }
+        }
         slot.id.value = std::move(id);
         slots.push_back(std::move(slot));
     }
@@ -1412,36 +1434,6 @@ std::string serializeProjectJson(const core::ProjectDocument& document, const st
 
     auto* pianoRoll = new juce::DynamicObject();
     pianoRoll->setProperty("selectedSequenceId", utf8(document.selectedPianoRollSequenceId().value));
-    juce::Array<juce::var> sequences;
-    for (const auto& sequence : document.pianoRollSequences())
-    {
-        auto* sequenceObject = new juce::DynamicObject();
-        sequenceObject->setProperty("id", utf8(sequence.id().value));
-        sequenceObject->setProperty("name", utf8(sequence.name()));
-        sequenceObject->setProperty("assetId", utf8(sequence.assetId().value));
-        const auto mixerId = sequence.mixerChannelId().empty()
-                                 ? document.defaultMixerChannelId()
-                                 : sequence.mixerChannelId();
-        sequenceObject->setProperty("mixerChannelId", utf8(mixerId.value));
-        sequenceObject->setProperty("rootPitch", sequence.rootPitch());
-
-        juce::Array<juce::var> notes;
-        for (const auto& note : sequence.notes())
-        {
-            auto* noteObject = new juce::DynamicObject();
-            noteObject->setProperty("id", utf8(note.id.value));
-            noteObject->setProperty("startTick", static_cast<juce::int64>(note.startTick));
-            noteObject->setProperty("lengthTicks", static_cast<juce::int64>(note.lengthTicks));
-            noteObject->setProperty("pitch", note.pitch);
-            noteObject->setProperty("velocity", note.velocity);
-            notes.add(juce::var(noteObject));
-        }
-        sequenceObject->setProperty("notes", notes);
-        sequences.add(juce::var(sequenceObject));
-    }
-    pianoRoll->setProperty("sequences", sequences);
-    root->setProperty("pianoRoll", juce::var(pianoRoll));
-
     auto serializeFxSlots = [](const std::vector<core::MixerFxSlot>& slots)
     {
         juce::Array<juce::var> array;
@@ -1451,6 +1443,7 @@ std::string serializeProjectJson(const core::ProjectDocument& document, const st
             slotObject->setProperty("id", utf8(slot.id.value));
             slotObject->setProperty("type", utf8(core::mixerFxTypeName(slot.type)));
             slotObject->setProperty("bypass", slot.bypass);
+            slotObject->setProperty("role", slot.plugin.role == core::PluginRole::Instrument ? "instrument" : "audioEffect");
             auto* parameters = new juce::DynamicObject();
             if (slot.type == core::MixerFxType::UtilityGain)
             {
@@ -1485,6 +1478,44 @@ std::string serializeProjectJson(const core::ProjectDocument& document, const st
         }
         return array;
     };
+
+    juce::Array<juce::var> sequences;
+    for (const auto& sequence : document.pianoRollSequences())
+    {
+        auto* sequenceObject = new juce::DynamicObject();
+        sequenceObject->setProperty("id", utf8(sequence.id().value));
+        sequenceObject->setProperty("name", utf8(sequence.name()));
+        sequenceObject->setProperty("assetId", utf8(sequence.assetId().value));
+        const auto mixerId = sequence.mixerChannelId().empty()
+                                 ? document.defaultMixerChannelId()
+                                 : sequence.mixerChannelId();
+        sequenceObject->setProperty("mixerChannelId", utf8(mixerId.value));
+        sequenceObject->setProperty("rootPitch", sequence.rootPitch());
+
+        juce::Array<juce::var> notes;
+        for (const auto& note : sequence.notes())
+        {
+            auto* noteObject = new juce::DynamicObject();
+            noteObject->setProperty("id", utf8(note.id.value));
+            noteObject->setProperty("startTick", static_cast<juce::int64>(note.startTick));
+            noteObject->setProperty("lengthTicks", static_cast<juce::int64>(note.lengthTicks));
+            noteObject->setProperty("pitch", note.pitch);
+            noteObject->setProperty("velocity", note.velocity);
+            notes.add(juce::var(noteObject));
+        }
+        if (sequence.instrument())
+        {
+            const auto& instance = *sequence.instrument();
+            auto* instrument = new juce::DynamicObject();
+            instrument->setProperty("fxSlots", serializeFxSlots({instance.slot}));
+            instrument->setProperty("missing", instance.missing);
+            sequenceObject->setProperty("instrument", juce::var(instrument));
+        }
+        sequenceObject->setProperty("notes", notes);
+        sequences.add(juce::var(sequenceObject));
+    }
+    pianoRoll->setProperty("sequences", sequences);
+    root->setProperty("pianoRoll", juce::var(pianoRoll));
 
     auto* mixer = new juce::DynamicObject();
     auto* master = new juce::DynamicObject();

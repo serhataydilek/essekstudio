@@ -275,7 +275,7 @@ TEST_CASE("schema 6 migrates mixer routing without rewriting disk")
 
     REQUIRE(saveProject(directory.getFullPathName().toStdString(), loaded.document).ok);
     const auto saved = directory.getChildFile("project.json").loadFileAsString();
-    REQUIRE(saved.contains("\"schemaVersion\": 9"));
+    REQUIRE(saved.contains("\"schemaVersion\": 10"));
     REQUIRE(saved.contains("\"mixer\""));
     REQUIRE(saved.contains("\"mixerChannelId\""));
     const auto reloaded = loadProject(directory.getFullPathName().toStdString());

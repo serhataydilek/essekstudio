@@ -266,7 +266,7 @@ TEST_CASE("new project serializes schema 8 piano roll defaults")
     REQUIRE(document.pianoRollSequences().front().assetId().empty());
     REQUIRE(document.selectedPianoRollSequenceId() == document.pianoRollSequences().front().id());
     const auto json = serializeProjectJson(document);
-    REQUIRE(json.find("\"schemaVersion\": 9") != std::string::npos);
+    REQUIRE(json.find("\"schemaVersion\": 10") != std::string::npos);
     REQUIRE(json.find("\"pianoRoll\"") != std::string::npos);
     REQUIRE(json.find("\"rootPitch\"") != std::string::npos);
     REQUIRE(json.find("PlaybackMode") == std::string::npos);

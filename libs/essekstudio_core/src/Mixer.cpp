@@ -44,7 +44,8 @@ bool isValidHardClipThresholdMilli(int thresholdMilli) noexcept
 
 bool isValidMixerFxPluginDescriptor(const MixerFxPluginDescriptor& descriptor) noexcept
 {
-    return descriptor.format == pluginFormatVst3
+    return (descriptor.role == PluginRole::AudioEffect || descriptor.role == PluginRole::Instrument)
+        && descriptor.format == pluginFormatVst3
         && !descriptor.name.empty()
         && !descriptor.uniqueId.empty()
         && !descriptor.fileOrIdentifier.empty();
@@ -52,7 +53,7 @@ bool isValidMixerFxPluginDescriptor(const MixerFxPluginDescriptor& descriptor) n
 
 bool pluginDescriptorsMatch(const MixerFxPluginDescriptor& left, const MixerFxPluginDescriptor& right) noexcept
 {
-    if (left.format != right.format || left.uniqueId != right.uniqueId)
+    if (left.role != right.role || left.format != right.format || left.uniqueId != right.uniqueId)
         return false;
     if (!left.identifierString.empty() && !right.identifierString.empty())
         return left.identifierString == right.identifierString;

@@ -165,7 +165,7 @@ TEST_CASE("new project has schema 8 default sequencer playlist piano roll and mi
     REQUIRE(document.pianoRollSequences().front().notes().empty());
     REQUIRE(document.selectedPianoRollSequenceId() == document.pianoRollSequences().front().id());
     const auto json = serializeProjectJson(document);
-    REQUIRE(json.find("\"schemaVersion\": 9") != std::string::npos);
+    REQUIRE(json.find("\"schemaVersion\": 10") != std::string::npos);
     REQUIRE(json.find("\"sequencer\"") != std::string::npos);
     REQUIRE(json.find("\"playlist\"") != std::string::npos);
     REQUIRE(json.find("\"pianoRoll\"") != std::string::npos);
@@ -261,7 +261,7 @@ TEST_CASE("schema 2 loads default sequencer without rewriting the file")
 
     REQUIRE(saveProject(directory.getFullPathName().toStdString(), loaded.document).ok);
     const auto saved = directory.getChildFile("project.json").loadFileAsString();
-    REQUIRE(saved.contains("\"schemaVersion\": 9"));
+    REQUIRE(saved.contains("\"schemaVersion\": 10"));
     REQUIRE(saved.contains("\"sequencer\""));
     REQUIRE(saved.contains("\"playlist\""));
     REQUIRE(saved.contains("\"pianoRoll\""));

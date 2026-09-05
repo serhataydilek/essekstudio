@@ -3,6 +3,8 @@
 #include <essekstudio/core/EntityId.h>
 #include <essekstudio/core/MusicalTime.h>
 
+#include <essekstudio/core/Mixer.h>
+#include <optional>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -26,6 +28,14 @@ struct PianoRollNote
     std::uint64_t insertionOrder {0};
 };
 
+// Persistent instrument identity and state reuse the hosted slot serialization contract.
+// The enclosing sequence owns note targeting and mixer routing; no runtime pointers.
+struct InstrumentInstance
+{
+    MixerFxSlot slot;
+    bool missing {false};
+};
+
 // Project-owned pitched-note sequence. Identity is EntityId, not name or index.
 class PianoRollSequence
 {
@@ -43,6 +53,10 @@ public:
     [[nodiscard]] PianoRollNote* findNote(const EntityId& noteId) noexcept;
     [[nodiscard]] std::vector<PianoRollNote> notesInMusicalOrder() const;
 
+    [[nodiscard]] const std::optional<InstrumentInstance>& instrument() const noexcept { return hostedInstrument; }
+    [[nodiscard]] std::optional<InstrumentInstance>& instrument() noexcept { return hostedInstrument; }
+    bool assignInstrument(MixerFxPluginDescriptor descriptor, std::vector<std::uint8_t> state = {});
+    void clearInstrument() noexcept { hostedInstrument.reset(); }
     bool setName(std::string name);
     void setAssetId(EntityId assetId);
     void setMixerChannelId(EntityId mixerChannelId);
@@ -70,6 +84,7 @@ public:
     void assignFreshIdentities();
 
 private:
+    std::optional<InstrumentInstance> hostedInstrument;
     EntityId sequenceId;
     std::string sequenceName {"Piano Roll"};
     EntityId sourceAssetId;

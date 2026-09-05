@@ -253,9 +253,19 @@ bool PianoRollSequence::adoptPersisted(EntityId id,
     return true;
 }
 
+bool PianoRollSequence::assignInstrument(MixerFxPluginDescriptor descriptor, std::vector<std::uint8_t> state)
+{
+    if (descriptor.role != PluginRole::Instrument || !isValidMixerFxPluginDescriptor(descriptor)
+        || state.size() > maxPluginStateBytes)
+        return false;
+    hostedInstrument = InstrumentInstance {makeExternalPluginFxSlot(std::move(descriptor), std::move(state)), false};
+    return true;
+}
+
 void PianoRollSequence::assignFreshIdentities()
 {
     sequenceId = makeEntityId();
+    if (hostedInstrument) hostedInstrument->slot.id = makeEntityId();
     for (auto& note : noteList)
         note.id = makeEntityId();
 }

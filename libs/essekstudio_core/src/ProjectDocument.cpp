@@ -336,7 +336,7 @@ std::string validateProjectContents(const ProjectContents& contents)
                 return error;
             if (mixerIds.find(slot.id.value) != mixerIds.end())
                 return "mixer fx slot id collides with mixer channel id";
-            if (!isValidMixerFxSlot(slot))
+            if (!isValidMixerFxSlot(slot) || slot.plugin.role != PluginRole::AudioEffect)
                 return "invalid mixer fx slot";
         }
         return {};
@@ -374,6 +374,15 @@ std::string validateProjectContents(const ProjectContents& contents)
 
     for (const auto& sequence : contents.pianoRoll.sequences)
     {
+        if (sequence.instrument())
+        {
+            const auto& slot = sequence.instrument()->slot;
+            std::string error;
+            if (!insertUniqueId(fxSlotIds, slot.id, "instrument", error)) return error;
+            if (!isValidMixerFxSlot(slot) || slot.type != MixerFxType::ExternalPlugin
+                || slot.plugin.role != PluginRole::Instrument)
+                return "invalid instrument slot";
+        }
         if (!sequence.mixerChannelId().empty()
             && mixerIds.find(sequence.mixerChannelId().value) == mixerIds.end())
         {
@@ -1492,7 +1501,7 @@ EntityId appendFxSlot(std::vector<MixerFxSlot>& slots, MixerFxSlot slot)
         return {};
     if (slot.id.empty())
         slot.id = makeEntityId();
-    if (!isValidMixerFxSlot(slot))
+    if (!isValidMixerFxSlot(slot) || slot.plugin.role != PluginRole::AudioEffect)
         return {};
     slots.push_back(std::move(slot));
     return slots.back().id;
@@ -1530,6 +1539,14 @@ bool setFxBypassAt(std::vector<MixerFxSlot>& slots, const EntityId& slotId, bool
 }
 
 } // namespace
+
+const MixerFxSlot* ProjectDocument::findHostedPluginSlot(const EntityId& slotId) const noexcept
+{
+    for (const auto& sequence : pianoRollList)
+        if (sequence.instrument() && sequence.instrument()->slot.id == slotId)
+            return &sequence.instrument()->slot;
+    return findMixerFxSlot(slotId);
+}
 
 const MixerFxSlot* ProjectDocument::findMixerFxSlot(const EntityId& slotId) const noexcept
 {
@@ -1666,6 +1683,13 @@ bool ProjectDocument::setHardClipThresholdMilli(const EntityId& slotId, int thre
 
 bool ProjectDocument::setMixerFxPluginState(const EntityId& slotId, std::vector<std::uint8_t> pluginState)
 {
+    if (pluginState.size() > maxPluginStateBytes) return false;
+    for (auto& sequence : pianoRollList)
+        if (sequence.instrument() && sequence.instrument()->slot.id == slotId)
+        {
+            sequence.instrument()->slot.pluginState = std::move(pluginState);
+            return true;
+        }
     if (pluginState.size() > maxPluginStateBytes)
         return false;
 

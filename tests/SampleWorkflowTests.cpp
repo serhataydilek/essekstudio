@@ -280,7 +280,7 @@ TEST_CASE("browser workflow save reload stays schema 8")
     auto clip = dropSampleToArrangement(document, projectAssetSampleSource(rack.assetId), secondsToTicks(0.25));
     REQUIRE(clip.ok);
     const auto json = serializeProjectJson(document);
-    REQUIRE(json.find("\"schemaVersion\": 9") != std::string::npos);
+    REQUIRE(json.find("\"schemaVersion\": 10") != std::string::npos);
     REQUIRE(json.find("\"browser\"") == std::string::npos);
     const auto loaded = parseProjectJson(json, {});
     REQUIRE(loaded.ok);
@@ -297,7 +297,7 @@ TEST_CASE("browser workflow save reload stays schema 8")
     REQUIRE(saveProject(directory.getFullPathName().toStdString(), document).ok);
     const auto reopened = loadProject(directory.getFullPathName().toStdString());
     REQUIRE(reopened.ok);
-    REQUIRE(directory.getChildFile("project.json").loadFileAsString().contains("\"schemaVersion\": 9"));
+    REQUIRE(directory.getChildFile("project.json").loadFileAsString().contains("\"schemaVersion\": 10"));
     directory.deleteRecursively();
     file.deleteFile();
 }

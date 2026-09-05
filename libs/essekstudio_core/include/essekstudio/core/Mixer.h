@@ -30,8 +30,11 @@ enum class MixerFxType
     ExternalPlugin
 };
 
+enum class PluginRole { AudioEffect, Instrument };
+
 struct MixerFxPluginDescriptor
 {
+    PluginRole role {PluginRole::AudioEffect};
     std::string format {pluginFormatVst3};
     std::string name;
     std::string manufacturer;

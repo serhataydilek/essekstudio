@@ -311,7 +311,7 @@ TEST_CASE("schema 3 loads empty playlist without rewriting the file")
 
     REQUIRE(saveProject(directory.getFullPathName().toStdString(), loaded.document).ok);
     const auto saved = directory.getChildFile("project.json").loadFileAsString();
-    REQUIRE(saved.contains("\"schemaVersion\": 9"));
+    REQUIRE(saved.contains("\"schemaVersion\": 10"));
     REQUIRE(saved.contains("\"playlist\""));
     REQUIRE(saved.contains("\"pianoRoll\""));
     const auto reloaded = loadProject(directory.getFullPathName().toStdString());

@@ -706,14 +706,14 @@ TEST_CASE("external plugin slots count toward the eight slot limit")
     REQUIRE(static_cast<int>(document.mixerChannels().front().fxSlots.size()) == maxMixerFxSlots);
 }
 
-TEST_CASE("schema 8 fx loads without vst slots and save writes schema 9")
+TEST_CASE("schema 8 fx loads without vst slots and save writes schema 10")
 {
     ProjectDocument seed;
     const auto insert = seed.defaultMixerChannelId();
     const auto gain = seed.addMixerFxSlot(insert, MixerFxType::UtilityGain);
     REQUIRE(seed.setUtilityGainMilliDb(gain, 1000));
     const auto json = serializeProjectJson(seed);
-    auto forced8 = juce::String::fromUTF8(json.c_str()).replace("\"schemaVersion\": 9", "\"schemaVersion\": 8");
+    auto forced8 = juce::String::fromUTF8(json.c_str()).replace("\"schemaVersion\": 10", "\"schemaVersion\": 8");
     auto directory = makeProjectDirectory("essek-5g-schema8");
     REQUIRE(directory.getChildFile("project.json").replaceWithText(forced8));
     const auto original = directory.getChildFile("project.json").loadFileAsString();
@@ -727,7 +727,7 @@ TEST_CASE("schema 8 fx loads without vst slots and save writes schema 9")
 
     REQUIRE(saveProject(directory.getFullPathName().toStdString(), loaded.document).ok);
     const auto saved = directory.getChildFile("project.json").loadFileAsString();
-    REQUIRE(saved.contains("\"schemaVersion\": 9"));
+    REQUIRE(saved.contains("\"schemaVersion\": 10"));
     REQUIRE_FALSE(saved.contains("\"externalPlugin\""));
     directory.deleteRecursively();
 }
@@ -812,7 +812,7 @@ TEST_CASE("schema 9 missing plugin is valid project state")
     auto slot = essekstudio::core::makeExternalPluginFxSlot(descriptor, std::vector<std::uint8_t>(4, 1));
     REQUIRE_FALSE(document.addMixerFxSlot(document.defaultMixerChannelId(), slot).empty());
     const auto json = serializeProjectJson(document);
-    REQUIRE(json.find("\"schemaVersion\": 9") != std::string::npos);
+    REQUIRE(json.find("\"schemaVersion\": 10") != std::string::npos);
     REQUIRE(json.find("\"externalPlugin\"") != std::string::npos);
     const auto loaded = parseProjectJson(json, {});
     REQUIRE(loaded.ok);
