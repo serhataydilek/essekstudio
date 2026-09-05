@@ -384,6 +384,7 @@ void PluginRuntimeHost::applyPending() noexcept
         else if (command.type == HostedCommandType::Resume)
         {
             suspended.store(false, std::memory_order_release);
+            resetInstrumentNotes(); // Note-offs may have fallen inside the capture gap.
         }
         else if (command.index >= 0 && command.index < maxHostedRuntimeSlots)
         {

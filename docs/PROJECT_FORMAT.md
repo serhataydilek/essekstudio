@@ -2,7 +2,7 @@
 
 A project is a directory whose name ends in `.essekstudio` and contains `project.json`. Audio files stay at their referenced paths; this phase does not copy, collect, or rewrite media.
 
-The current write format is **schemaVersion 9**. Schema 1 through 8 remain readable. Unknown, missing, or future (`> 9`) `schemaVersion` values are rejected and the currently open document is left unchanged. Opening a schema-1 through schema-8 file does not rewrite it; the migrated document exists only in memory until the user saves, which writes schema 9. Browser UI state, the plugin catalog, undo/redo history, MIDI import provenance (original bytes, file PPQ, source path), and live MIDI device/queue/held-note state are session-only or discarded after conversion and are never serialized. Imported MIDI notes persist as ordinary Piano Roll fields. Hosted VST3 instances persist as Mixer FX descriptors plus opaque Base64 state blobs (max 16 MiB decoded per slot).
+The current write format is **schemaVersion 10**. Schema 1 through 9 remain readable. Unknown, missing, or future (`> 10`) `schemaVersion` values are rejected and the currently open document is left unchanged. Opening a schema-1 through schema-9 file does not rewrite it; the migrated document exists only in memory until the user saves, which writes schema 10. Browser UI state, the plugin catalog, undo/redo history, MIDI import provenance (original bytes, file PPQ, source path), and live MIDI device/queue/held-note state are session-only or discarded after conversion and are never serialized. Imported MIDI notes persist as ordinary Piano Roll fields. Hosted VST3 instances persist as Mixer FX descriptors plus opaque Base64 state blobs (max 16 MiB decoded per slot).
 
 Saves write `project.json.tmp` in the project directory, flush that file, then replace `project.json` with `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`. If the temporary write fails, the existing `project.json` is not touched. If the replace fails, save reports failure.
 
@@ -444,3 +444,11 @@ External plugin field notes:
 Device preferences remain at the JUCE user-application-data path (`essekstudio/audio-device.xml`) and are not part of the project. The scanned plugin catalog may live at `essekstudio/plugin-catalog.xml` in the same application-data directory.
 
 Exported 24-bit stereo PCM WAV files are external render outputs. They are not stored inside the `.essekstudio` directory and are not project schema.
+
+## Schema 9 to 10: instrument slots
+
+Schema 9 migrates deterministically without adding instruments or changing source behavior. A schema 10 Piano Roll sequence may contain `instrument`, an object with `missing` and a single-element `fxSlots` array. Its slot reuses the bounded Base64 descriptor/state format and has `role: "instrument"`. Effect slots write `role: "audioEffect"`; legacy effects default to that role. Unknown roles are rejected.
+
+The instrument slot ID is unique across instrument and effect slots. Sequence duplication gives the instrument a fresh ID. The enclosing sequence ID targets notes and its `mixerChannelId` routes the instrument output. Existing sampler asset metadata is retained for recovery after removing the instrument. An assigned instrument takes precedence over the sample source.
+
+Missing instruments retain name, exact descriptor, state, ID, bypass, and routing. Availability is checked at runtime and captured into `missing` on save; failure produces silence for that source. Runtime instances and editor pointers are never serialized.

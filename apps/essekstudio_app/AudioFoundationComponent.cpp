@@ -1863,6 +1863,7 @@ void AudioFoundationComponent::recoverPlugin(const core::EntityId& slotId)
         return;
     }
     mixer.refreshFromModel();
+    pianoRoll.refreshFromModel();
 }
 
 void AudioFoundationComponent::refreshPluginEditors()
@@ -1878,4 +1879,3 @@ void AudioFoundationComponent::refreshPluginEditors()
 }
 
 }
-

@@ -1,10 +1,10 @@
-# Plug-in hosting (Phase 5G)
+# Plug-in hosting (Phases 5G and 5H)
 
 Phase 5G hosts **VST3 audio effects** in the existing Mixer insert FX chain (regular inserts and Master). Built-in Utility Gain and Hard Clip keep their lightweight DSP path. There is one ordered chain per strip; VST3 slots occupy the same 8-slot limit.
 
 EssekStudio is a **host**. It does not build plugins. Hosting uses JUCE 8.0.15 (`juce_audio_processors`): `AudioPluginFormatManager`, `VST3PluginFormat`, `KnownPluginList`, `PluginDirectoryScanner`, `AudioPluginInstance`, `PluginDescription`. Build defines `JUCE_PLUGINHOST_VST3=1`; AU/CLAP/LV2/VST2 host flags stay off.
 
-This phase does **not** implement VST3 instruments/synths, MIDI into VST3, AU, CLAP, LV2, sends, sidechain, automation, parameter mapping, plugin delay compensation, sandboxing/out-of-process hosting, 32-bit bridging, a plugin preset browser, recording, or schema 10.
+Phase 5H adds VST3 instruments, note delivery, and schema 10 as described below. AU, CLAP, LV2, sends, sidechain additions, automation, parameter mapping, plugin delay compensation, sandboxing, 32-bit bridging, a plugin preset browser, and recording remain outside this work.
 
 ## Discovery (session / preferences, not project state)
 
@@ -62,3 +62,19 @@ Browser **Plugins** lists compatible scanned effects (not `.vst3` mixed into WAV
 ## Next boundary
 
 VST3 **effect** hosting + live MIDI + Piano Roll → later VST3 **instrument** hosting. Do not treat this phase as instrument support.
+
+## Phase 5H: VST3 instruments
+
+Piano Roll's Instrument button opens assignment, editor, enabled, removal, and recovery controls. Assignment filters catalog metadata by instrument role. Instruments use a single stereo main output with input/auxiliary buses disabled; MIDI input support is required. Unsupported layouts fail loading without removing the stored slot.
+
+InstrumentInstance lives on the existing PianoRollSequence, with a stable hosted slot ID and the sequence's mixer route. Piano Roll and Song note occurrences use the existing musical tick/clip-end calculation. Notes are compiled on control into a sorted immutable timeline: sample position, pitch, and velocity (zero denotes off). At equal sample positions, note offs precede note ons, with stable order otherwise. Processing uses half-open block intervals. Step-sequencer sample channels retain their existing drum semantics.
+
+The shared MixerEngine renders prepared instruments into reusable stereo scratch, accumulates into existing insert buses, and runs existing inserts, gain/pan/mute/solo and master processing. Live queued notes for an assigned sequence use the same host boundary; stopped audition works. No new MIDI device or import feature is introduced. Offline rendering owns fresh plugin instances and uses the same MixerEngine; UI export captures current hosted state before freezing the document.
+
+Transport stop/return, timeline discontinuities (including a return to zero), snapshot generation changes, audition panic, and resume after state capture reset instrument notes. The VST boundary sends all-sound-off on all MIDI channels before further note events. A seek into an already-held note starts silent until a subsequent note-on; no old voices are carried across seek. Bypass suppresses new notes and output while allowing reset delivery. Export does not extend plugin tails beyond the requested range.
+
+Host instance ownership remains control-thread unique_ptr ownership with audio-thread raw pointer access and bounded commands/retirement. Explicit project open retires even same-ID instances. Instrument snapshots carry an activation token so stale snapshots cannot play replacements at reused runtime indices. Command pressure waits only on control; retirement pressure defers audio command consumption rather than destroying on audio.
+
+The existing plugin window now owns editors through HostedEditorDeleter, notifying JUCE before deletion. Closing an editor retains its processor. No custom editor uses JUCE's generic parameter editor. Removal/project open closes editors before runtime retirement.
+
+Automated coverage uses a deterministic pitch/velocity-to-level instrument plus a JUCE AudioPluginInstance fake for actual MidiBuffer offsets and active-editor lifecycle. No installed VST3 is required. Manual third-party compatibility and audible device playback remain separate validation.
