@@ -422,6 +422,45 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
         playlist.refreshFromModel();
         refreshUndoRedo();
     };
+    pianoRoll.onInstrumentMenu = [this]
+    {
+        auto* sequence = document.selectedPianoRollSequence();
+        if (!sequence) return;
+        juce::PopupMenu menu;
+        menu.addItem(1, "Assign VST3 instrument...");
+        if (sequence->instrument())
+        {
+            const auto& slot = sequence->instrument()->slot;
+            menu.addItem(2, "Open editor", !engine.hostedPlugins().isMissing(slot.id));
+            menu.addItem(3, "Enabled", true, !slot.bypass);
+            menu.addItem(4, "Remove instrument");
+            menu.addItem(5, "Retry unavailable instrument");
+        }
+        const auto sequenceId = sequence->id();
+        menu.showMenuAsync(juce::PopupMenu::Options(), [safe = juce::Component::SafePointer<AudioFoundationComponent>(this), sequenceId](int choice)
+        {
+            if (!safe) return;
+            auto* sequence = safe->document.findPianoRollSequence(sequenceId);
+            if (!sequence) return;
+            if (choice == 1) { safe->showPluginChooser(true); return; }
+            if (!sequence->instrument()) return;
+            const auto id = sequence->instrument()->slot.id;
+            if (choice == 2) { safe->openPluginEditor(id); return; }
+            if (choice == 5) { safe->recoverPlugin(id); return; }
+            if (choice != 3 && choice != 4) return;
+            safe->closePluginEditor(id);
+            safe->history.perform(safe->document, "Change instrument", [&]
+            {
+                if (choice == 4) sequence->clearInstrument();
+                else sequence->instrument()->slot.bypass = !sequence->instrument()->slot.bypass;
+                return true;
+            });
+            safe->publishDocument();
+            safe->pianoRoll.refreshFromModel();
+            safe->refreshUndoRedo();
+        });
+    };
+    pianoRoll.onInstrumentMissing = [this](const core::EntityId& id) { return engine.hostedPlugins().isMissing(id); };
     pianoRoll.onEdited = [this]
     {
         publishDocument();
@@ -808,6 +847,12 @@ void AudioFoundationComponent::exportWav()
         if (!destination.hasFileExtension(".wav"))
             destination = destination.withFileExtension(".wav");
 
+        std::string captureError;
+        if (!engine.captureHostedPluginState(document, captureError))
+        {
+            setPersistenceMessage(juce::String::fromUTF8(captureError.c_str()));
+            return;
+        }
         engine::OfflineRenderConfig config;
         config.startTicks = 0;
         config.endTicks = endTicks;
@@ -906,6 +951,7 @@ void AudioFoundationComponent::finishExport(const engine::OfflineRenderResult& r
 
 void AudioFoundationComponent::publishDocument()
 {
+    refreshPluginEditors();
     engine.setProject(document);
 }
 
@@ -1540,6 +1586,12 @@ public:
         setResizable(true, false);
     }
 
+    ~PluginEditorWindow() override { clearContentComponent(); }
+    void setHostedEditor(juce::AudioProcessorEditor* editor)
+    {
+        hostedEditor.reset(editor);
+        setContentNonOwned(editor, true);
+    }
     void closeButtonPressed() override
     {
         if (onClose)
@@ -1548,15 +1600,16 @@ public:
 
 private:
     std::function<void()> onClose;
+    std::unique_ptr<juce::AudioProcessorEditor, engine::HostedEditorDeleter> hostedEditor;
 };
 
 class PluginChooserPanel final : public juce::Component,
                                  private juce::Timer
 {
 public:
-    PluginChooserPanel(engine::PluginCatalog& catalogIn, std::function<void(core::MixerFxPluginDescriptor)> choose)
+    PluginChooserPanel(engine::PluginCatalog& catalogIn, std::function<void(core::MixerFxPluginDescriptor)> choose, bool instruments = false)
         : catalog(catalogIn),
-          onChoose(std::move(choose))
+          onChoose(std::move(choose)), instrumentMode(instruments)
     {
         search.setTextToShowWhenEmpty("Search plugins", juce::Colours::grey);
         search.onTextChange = [this] { rebuild(); };
@@ -1605,7 +1658,10 @@ public:
 
     void rebuild()
     {
-        rows = catalog.effects();
+        rows = instrumentMode ? catalog.all() : catalog.effects();
+        if (instrumentMode)
+            rows.erase(std::remove_if(rows.begin(), rows.end(), [](const auto& entry)
+                { return !entry.instrument; }), rows.end());
         const auto query = search.getText().trim().toLowerCase();
         if (query.isNotEmpty())
         {
@@ -1646,6 +1702,7 @@ public:
         onChoose(rows[static_cast<std::size_t>(row)].descriptor);
     }
 
+    bool instrumentMode {false};
     engine::PluginCatalog& catalog;
     std::function<void(core::MixerFxPluginDescriptor)> onChoose;
     juce::TextEditor search;
@@ -1670,23 +1727,44 @@ public:
     } model { *this };
 };
 
-void AudioFoundationComponent::showPluginChooser()
+void AudioFoundationComponent::showPluginChooser(bool instrument)
 {
-    auto content = std::make_unique<PluginChooserPanel>(engine.pluginCatalog(), [this](core::MixerFxPluginDescriptor descriptor)
+    auto content = std::make_unique<PluginChooserPanel>(engine.pluginCatalog(), [this, instrument](core::MixerFxPluginDescriptor descriptor)
     {
-        addVst3Effect(std::move(descriptor));
+        if (instrument) addVst3Instrument(descriptor);
+        else addVst3Effect(descriptor);
         if (auto* window = pluginChooser.getComponent())
             window->exitModalState(0);
-    });
+    }, instrument);
     content->setSize(420, 320);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned(content.release());
-    options.dialogTitle = "VST3 Audio Effects";
+    options.dialogTitle = instrument ? "VST3 Instruments" : "VST3 Audio Effects";
     options.dialogBackgroundColour = juce::Colour(0xff14171b);
     options.escapeKeyTriggersCloseButton = true;
     options.useNativeTitleBar = true;
     options.resizable = true;
     pluginChooser = options.launchAsync();
+}
+
+void AudioFoundationComponent::addVst3Instrument(const core::MixerFxPluginDescriptor& descriptor)
+{
+    auto* sequence = document.selectedPianoRollSequence();
+    if (!sequence || descriptor.role != core::PluginRole::Instrument) return;
+    std::string error;
+    auto processor = engine.hostedFactory().create(descriptor, {}, 48000.0, engine::maxMixerScratchFrames, error);
+    if (!processor) { setPersistenceMessage(juce::String::fromUTF8(error.c_str())); return; }
+    std::vector<std::uint8_t> state;
+    if (!processor->getState(state)) { setPersistenceMessage("Instrument state capture failed"); return; }
+    if (sequence->instrument()) closePluginEditor(sequence->instrument()->slot.id);
+    if (!history.perform(document, "Assign VST3 instrument", [&] { return sequence->assignInstrument(descriptor, state); })) return;
+    const auto id = sequence->instrument()->slot.id;
+    auto* device = engine.deviceManager().getCurrentAudioDevice();
+    processor->prepare(device ? device->getCurrentSampleRate() : 48000.0, engine::maxMixerScratchFrames);
+    engine.hostedPlugins().activate(id, std::move(processor), false);
+    publishDocument();
+    pianoRoll.refreshFromModel();
+    refreshUndoRedo();
 }
 
 void AudioFoundationComponent::addVst3Effect(const core::MixerFxPluginDescriptor& descriptor)
@@ -1744,20 +1822,21 @@ void AudioFoundationComponent::openPluginEditor(const core::EntityId& slotId)
     }
     auto* processor = engine.hostedPlugins().controlProcessor(slotId);
     auto* vst = dynamic_cast<engine::Vst3HostedProcessor*>(processor);
-    if (vst == nullptr || vst->instance() == nullptr || !vst->hasEditor())
+    if (vst == nullptr || vst->instance() == nullptr)
         return;
-    auto* editor = vst->instance()->createEditorAndMakeActive();
+    auto* editor = vst->hasEditor() ? vst->instance()->createEditorAndMakeActive()
+                                    : new juce::GenericAudioProcessorEditor(*vst->instance());
     if (editor == nullptr)
         return;
-    const auto windowTitle = juce::String::fromUTF8(document.findMixerFxSlot(slotId) != nullptr
-                                                        ? document.findMixerFxSlot(slotId)->plugin.name.c_str()
+    const auto windowTitle = juce::String::fromUTF8(document.findHostedPluginSlot(slotId) != nullptr
+                                                        ? document.findHostedPluginSlot(slotId)->plugin.name.c_str()
                                                         : "Plugin");
     const auto key = slotId.value;
     auto window = std::make_unique<PluginEditorWindow>(windowTitle, [this, key]
     {
         closePluginEditor(core::EntityId {key});
     });
-    window->setContentOwned(editor, true);
+    window->setHostedEditor(editor);
     window->centreWithSize(editor->getWidth() > 0 ? editor->getWidth() : 400,
                             editor->getHeight() > 0 ? editor->getHeight() : 300);
     window->setVisible(true);
@@ -1791,7 +1870,7 @@ void AudioFoundationComponent::refreshPluginEditors()
     std::vector<std::string> stale;
     for (const auto& entry : pluginEditors)
     {
-        if (document.findMixerFxSlot(core::EntityId {entry.first}) == nullptr)
+        if (document.findHostedPluginSlot(core::EntityId {entry.first}) == nullptr)
             stale.push_back(entry.first);
     }
     for (const auto& id : stale)
@@ -1799,3 +1878,4 @@ void AudioFoundationComponent::refreshPluginEditors()
 }
 
 }
+

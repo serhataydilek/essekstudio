@@ -100,7 +100,8 @@ private:
     void suppressChromeKeyboardFocus();
     void rebuildMidiDeviceChoices();
     void applyMidiFromBox();
-    void showPluginChooser();
+    void showPluginChooser(bool instrument = false);
+    void addVst3Instrument(const core::MixerFxPluginDescriptor& descriptor);
     void addVst3Effect(const core::MixerFxPluginDescriptor& descriptor);
     void openPluginEditor(const core::EntityId& slotId);
     void closePluginEditor(const core::EntityId& slotId);

@@ -31,6 +31,8 @@ public:
     void itemDragExit(const SourceDetails& details) override;
     void itemDropped(const SourceDetails& details) override;
 
+    std::function<void()> onInstrumentMenu;
+    std::function<bool(const core::EntityId&)> onInstrumentMissing;
     std::function<void()> onEdited;
     std::function<void(bool ok, const std::string& message)> onImportStatus;
 
@@ -83,6 +85,7 @@ private:
         bool syncing {false};
     };
 
+    juce::TextButton instrumentButton {"Instrument: Sampler"};
     void rebuildAssetChoices();
     void applyInspector();
     void syncInspector();

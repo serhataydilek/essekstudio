@@ -350,6 +350,8 @@ PianoRollComponent::PianoRollComponent(core::PianoRollEditor& rollEditor,
     lengthEditor.onFocusLost = [this] { applyInspector(); };
     velocityEditor.onFocusLost = [this] { applyInspector(); };
 
+    addAndMakeVisible(instrumentButton);
+    instrumentButton.onClick = [this] { if (onInstrumentMenu) onInstrumentMenu(); };
     addAndMakeVisible(sequenceBox);
     addAndMakeVisible(sequenceNameEditor);
     addAndMakeVisible(newSequenceButton);
@@ -381,6 +383,9 @@ PianoRollComponent::PianoRollComponent(core::PianoRollEditor& rollEditor,
 void PianoRollComponent::resized()
 {
     auto bounds = getLocalBounds();
+    auto instrumentBar = bounds.removeFromTop(24);
+    instrumentButton.setBounds(instrumentBar);
+    bounds.removeFromTop(2);
     auto sequenceBar = bounds.removeFromTop(26);
     sequenceBox.setBounds(sequenceBar.removeFromLeft(180));
     sequenceBar.removeFromLeft(6);
@@ -442,6 +447,17 @@ void PianoRollComponent::paint(juce::Graphics& graphics)
 
 void PianoRollComponent::refreshFromModel()
 {
+    const auto& instrument = editor.sequence().instrument();
+    juce::String text = "Instrument: Sampler";
+    if (instrument)
+    {
+        text = "Instrument: " + juce::String::fromUTF8(instrument->slot.plugin.name.c_str());
+        if (onInstrumentMissing ? onInstrumentMissing(instrument->slot.id) : instrument->missing) text += " [Unavailable]";
+        if (instrument->slot.bypass) text += " [Disabled]";
+    }
+    instrumentButton.setButtonText(text);
+    sourceBox.setEnabled(!instrument);
+    rootEditor.setEnabled(!instrument);
     rebuildSequenceSelector();
     rebuildAssetChoices();
     rebuildMixerChoices();
