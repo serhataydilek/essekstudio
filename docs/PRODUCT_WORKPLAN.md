@@ -1,6 +1,6 @@
 # Product workplan
 
-Written 2026-12-22 against commit `3b9b2ba`. This plan covers the way from the current engineering build to a DAW other people can install, trust and finish a song in. It does not replace `ROADMAP.md` until the decisions below are confirmed.
+Written 2026-12-22 against commit `3b9b2ba`. This plan covers the way from the current engineering build to a DAW other people can install, trust and finish a song in. It is free, open source, and meant for every kind of music maker.
 
 ## Where the project stands
 
@@ -40,15 +40,33 @@ Ordered by how much they hurt a user.
 
 Repository problems: no licence file, no automated builds, and the README still says Phase 5G and schema 9 with instruments "not started" (the code is at schema 10 with instruments and MIDI recording). MIDI recording arrived in a commit named "Initial commit" with no validation record.
 
-## Decisions to make first
+## Decisions
+
+Made by the project owner on 2026-12-22:
+
+| Decision | Choice | What follows |
+| --- | --- | --- |
+| Audience | **All kinds of users** | Audio recording is part of 1.0. So are accessibility and translations. |
+| Source and price | **Open source, free for everyone** | No payments, licence keys or paid tiers to build. |
+
+Still open:
 
 | Decision | Recommendation | Why |
 | --- | --- | --- |
-| Who is it for? | **Windows beat makers who work from samples and VST3 plugins** and find the big DAWs heavy. | It matches what exists: channel rack, patterns, piano roll. Bands and vocalists need audio recording, which doesn't exist. |
-| Open or closed source? | **Closed for now: make the repository private** until this is decided. | JUCE requires either AGPLv3 (your source must be open) or its commercial licence. Going open later is easy; taking published code back is not. |
-| Which JUCE licence? | **JUCE Starter** if closed. | Announced as free up to $20,000 yearly revenue, then Indie at $40 per month or $800 once. These are 2024 figures: confirm on juce.com. |
-| Price? | **Free beta, then a one-time price.** Decide after the beta. | Nobody can judge the price before people finish songs in it. |
+| Which open source licence? | **AGPLv3** | JUCE is free to use in open source projects under AGPLv3, so this needs no paid licence or revenue limit. Anyone can use, change and share the app, but shared versions must stay open. Until a licence file exists, nobody has clear permission to use or contribute to the public code. |
 | Name? | **Search trademarks and domains before the first public release.** | Renaming later also means changing the project file extension. |
+
+### All users, but not all at once
+
+Serving everyone is the destination. Building for everyone in parallel would leave every group with half a tool. Each stage below makes the app complete for one more group:
+
+| Group | Needs | Complete after |
+| --- | --- | --- |
+| Beat makers and electronic producers | Patterns, piano roll, samples, plugins | Stages 2 and 3 |
+| Singers, songwriters, podcasters | Recording a microphone, editing takes | Stage 4 |
+| Beginners without plugins | Built-in effects and sounds, tutorials | Stage 5 |
+| Bands | Recording several inputs at once | Stage 4 for the basics, more after 1.0 |
+| Mac and Linux users | Their own builds | After 1.0 |
 
 ## The plan
 
@@ -57,12 +75,14 @@ Sizes compare stages with each other (S, M, L, XL); they are not dates. Each sta
 ### Stage 0: Solid ground (S)
 
 1. Add GitHub Actions on Windows: build Debug and Release and run all tests on every push. Protect `main`.
-2. Make the licence decision, then add the licence file and third-party notices.
-3. Update README, roadmap and scope to the real state. Write the missing MIDI recording validation.
+2. Add the AGPLv3 licence file and third-party notices.
+3. Update README, `ROADMAP.md` and `PRODUCT_SCOPE.md` to the real state and the new goal (the scope still says "personal" and rules out Linux and macOS). Write the missing MIDI recording validation.
 4. **Try 5 free VST3 plugins by hand** (2 synths, 3 effects): scan, play, open the editor, save, reopen, export. This is the cheapest way to find out whether plugin support works, and it can reorder Stage 3.
 5. Fix the garbled text (P12).
+6. Prepare for contributors: `CONTRIBUTING.md`, issue and pull request templates, a code of conduct, and a few issues marked "good first issue".
+7. Add a Linux build to CI. The trial build needed only small fixes, and catching portability problems now makes later Linux and Mac versions much cheaper.
 
-**Exit test:** a fresh clone builds and passes in CI, and the plugin results are written down.
+**Exit test:** a stranger can clone, build and pass the tests by following the README, and the plugin results are written down.
 
 ### Stage 1: Never lose work (M)
 
@@ -80,13 +100,14 @@ The biggest stage and the one that turns this into a product. Do item 1 first; t
 
 1. Cache prepared audio by asset and sample rate, so edits share buffers instead of rebuilding them (P2). Send fader and pan moves as small parameter changes instead of full recompiles. Stop resetting held notes on unrelated edits (P3).
 2. Rebuild the main screen: transport on top, browser left, arrangement in the centre, channel rack and mixer below. Move diagnostics into a settings window (P6).
-3. One timeline with multiple tracks, bars and beats, scroll, zoom and snap (P5).
+3. One timeline with multiple tracks, bars and beats, scroll, zoom and snap (P5). Allow time signatures other than 4/4, which is fixed today.
 4. Clips of all three kinds: select, drag, trim, split, duplicate, delete, copy and paste (P4).
 5. Piano Roll: multi-select, copy and paste, quantize, zoom, more than 16 bars, velocity lane, hear a note when placing it.
 6. Loop region, metronome and count-in. Click the ruler to move the playhead.
 7. Level meters on every mixer channel.
 8. Preview samples in the browser before importing.
-9. Break up `AudioFoundationComponent.cpp` (about 2,000 lines) as part of item 2, not as a separate project.
+9. Build accessibility in while the screen is new: full keyboard control, screen reader labels, readable contrast, display scaling. Keep all interface text in one place so it can be translated, starting with English and Turkish.
+10. Break up `AudioFoundationComponent.cpp` (about 2,000 lines) as part of item 2, not as a separate project.
 
 **Exit test:** someone who has never seen the app makes a 2-minute beat from samples and one synth without help. Edits stay under 16 ms in a project with 50 samples.
 
@@ -101,48 +122,63 @@ The biggest stage and the one that turns this into a product. Do item 1 first; t
 
 **Exit test:** the 20 plugins scan, play, save, reopen and export correctly, and a deliberately crashing test plugin cannot stop a scan.
 
-### Stage 4: Enough sound to finish a track (L)
+### Stage 4: Record and edit audio (L)
+
+New in this plan because the app is for everyone. The engine currently opens no audio inputs at all.
+
+1. Choose an input per track, arm it, see its level and hear yourself.
+2. Record straight to disk, so a crash keeps the take.
+3. Play long files from disk. Today every file is loaded into memory and capped at 8 minutes at 48 kHz.
+4. Line recordings up with the beat by measuring and correcting the device delay.
+5. Add ASIO for low latency. Its SDK is available under GPLv3, which can be combined with an AGPLv3 app.
+6. Fades, crossfades and take lanes for choosing the best parts.
+7. Record several inputs at once.
+
+**Exit test:** record a singer over a backing track, fix one bad line with a second take, and export the result in time.
+
+### Stage 5: Enough sound to finish a track (L)
 
 1. Built-in EQ, compressor, reverb, delay and limiter. Today there are only gain and hard clip.
 2. Sampler: attack/release envelope, start and end points, filter, choke groups.
 3. Automation for volume, pan and plugin parameters.
 4. Send channels for shared reverb and delay.
 5. Import MP3, FLAC and AIFF. Export 16-bit, float and stems.
-6. A small starter kit of samples and 2 or 3 demo projects, with written rights for every sound.
+6. A small starter kit of samples and 2 or 3 demo projects, with written rights for every sound. Use sounds that can be shared freely, such as CC0.
 
 **Exit test:** a complete, release-quality track made with no third-party plugins.
 
-### Stage 5: Ready to hand out (M)
+### Stage 6: Ready to hand out (M)
 
 1. Installer and uninstaller, file association for projects, app icon and version number.
-2. **Code signing.** Unsigned installers trigger Windows warnings. Microsoft's Artifact Signing accepts individual developers only in the USA and Canada; elsewhere, use a registered company in a supported country or buy a certificate from a certificate authority.
-3. ASIO support for low latency. Steinberg offers the SDK under GPLv3 or its own proprietary licence; a closed-source app needs the second.
+2. **Code signing.** Unsigned installers trigger Windows warnings. Apply to SignPath Foundation, which signs open source projects for free. It requires a fully automated build and a published signing policy, and it appears as the publisher. The fallback is a paid certificate, because Microsoft's own service accepts individual developers only in the USA and Canada.
+3. Publish every release on GitHub with source code, installer and checksums.
 4. Update notification. Crash reports and usage data only if the user opts in.
-5. Website with download, short manual, first-run tour, privacy policy and licence terms.
-6. A support channel and a bug template that attaches the log.
+5. Website with download, short manual, first-run tour, and privacy policy. In English and Turkish first.
+6. A community space for help, and a bug template that attaches the log.
+7. Optional donations, such as GitHub Sponsors, to cover costs.
 
 **Exit test:** install, update and uninstall cleanly on a fresh Windows 11 machine.
 
-### Stage 6: Beta, then 1.0 (M)
+### Stage 7: Beta, then 1.0 (M)
 
-1. Closed beta with 10 to 20 producers. Watch at least 5 of them work, live or on video.
+1. Open beta. Recruit people from each group: beat makers, singers, podcasters and complete beginners. Watch at least 2 from each work, live or on video.
 2. Fix what stops them from finishing songs before adding anything new.
-3. Open beta, then set the price and release 1.0.
+3. Release 1.0.
 
-**Ready for 1.0 when:** at least 10 people outside the project have finished a song, no known bug loses data, and crash-free sessions are above 99% among users who share reports.
+**Ready for 1.0 when:** at least 10 people outside the project, from at least three of the groups, have finished something they wanted to share, no known bug loses data, and crash-free sessions are above 99% among users who share reports.
 
 ## Fastest route to real feedback
 
-Don't wait for Stage 5. After **Stages 0, 1 and 2**, give an unsigned zip to 3 to 5 producers you know. If they don't come back to it on their own, rethink the audience before spending on Stages 3 to 6.
+Don't wait for Stage 6. After **Stages 0, 1 and 2**, publish an early test version on GitHub and give it to 3 to 5 beat makers you know, since they are the first group it can serve. If they don't come back to it on their own, find out why before starting Stage 3. Do the same with singers after Stage 4.
 
 ## Not in 1.0
 
-Audio recording, time stretching, macOS and Linux, CLAP, cloud sync, collaboration, mobile and AI features. Audio recording is the first candidate for 1.1, or moves into Stage 4 if the audience becomes singers and bands.
+Time stretching, pitch correction, tempo changes within a song, finished macOS and Linux versions, CLAP, video, notation, cloud sync, collaboration, mobile and AI features. Linux is the first candidate after 1.0, because the app already starts there.
 
 ## First ten tasks
 
-1. Decide the audience and open or closed source.
-2. Windows CI for build and tests.
+1. Add the AGPLv3 licence.
+2. CI for build and tests on Windows, then Linux.
 3. Hand test with 5 real plugins.
 4. Save prompt on close and open.
 5. Fix the garbled text.
@@ -156,6 +192,8 @@ Audio recording, time stretching, macOS and Linux, CLAP, cloud sync, collaborati
 
 Licensing and signing terms were looked up on 2026-12-22 through search results, not legal review.
 
-- JUCE tiers: <https://forum.juce.com/t/amendments-to-the-juce-end-user-licence-agreement-for-juce-8/61265>
+- JUCE licensing: `third_party/JUCE/LICENSE.md` (AGPLv3 or commercial)
 - ASIO and VST3 licences: <https://www.soundonsound.com/news/steinberg-adopt-mit-license-vst3>, <https://librearts.org/2025/11/steinberg-relicenses-vst3-and-asio/>. VST3 is MIT-licensed in the bundled SDK, so it needs no separate agreement.
+- GPLv3 and AGPLv3 together: <https://lwn.net/Articles/833404>
+- SignPath Foundation terms: <https://signpath.org/terms>
 - Artifact Signing eligibility: <https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart>
