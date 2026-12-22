@@ -1,3 +1,4 @@
+#include "Diagnostics.h"
 #include "MainWindow.h"
 
 #include <essekstudio/core/Version.h>
@@ -27,6 +28,7 @@ public:
 
     void initialise(const juce::String&) override
     {
+        essekstudio::app::startDiagnostics(getApplicationName(), getApplicationVersion());
         audioEngine = std::make_unique<essekstudio::engine::AudioEngine>();
         audioEngine->initialise();
         mainWindow = std::make_unique<essekstudio::app::MainWindow>(*audioEngine);
@@ -38,11 +40,15 @@ public:
         if (audioEngine != nullptr)
             audioEngine->shutdown();
         audioEngine.reset();
+        essekstudio::app::stopDiagnostics();
     }
 
     void systemRequestedQuit() override
     {
-        quit();
+        if (mainWindow != nullptr)
+            mainWindow->requestClose([] { quit(); });
+        else
+            quit();
     }
 
 private:

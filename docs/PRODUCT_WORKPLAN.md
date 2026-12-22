@@ -94,6 +94,8 @@ Sizes compare stages with each other (S, M, L, XL); they are not dates. Each sta
 
 **Exit test:** kill the app at random moments 20 times and lose no more than one autosave interval. A project moved to another PC opens complete.
 
+**Status:** built. Both exit tests pass on Linux with a virtual display. They still have to pass on Windows; use [WORK_SAFETY_TEST_CHECKLIST.md](WORK_SAFETY_TEST_CHECKLIST.md). There is no separate "Collect files" command, because every save collects them.
+
 ### Stage 2: An arrangement people can use (XL)
 
 The biggest stage and the one that turns this into a product. Do item 1 first; the rest is unpleasant without it.

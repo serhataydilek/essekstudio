@@ -14,6 +14,9 @@ target_sources(essekstudio_app
         MainWindow.h
         AudioFoundationComponent.cpp
         AudioFoundationComponent.h
+        AudioFoundationProject.cpp
+        Diagnostics.cpp
+        Diagnostics.h
         ChannelRackComponent.cpp
         ChannelRackComponent.h
         PlaylistComponent.cpp
@@ -48,5 +51,9 @@ target_link_libraries(essekstudio_app
         juce::juce_gui_basics
         juce::juce_recommended_config_flags
 )
+
+if(WIN32)
+    target_link_libraries(essekstudio_app PRIVATE dbghelp)
+endif()
 
 essekstudio_configure_target(essekstudio_app)

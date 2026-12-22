@@ -91,12 +91,15 @@ Resolved by `essekstudio_core::resolveShortcut` (JUCE-free) then applied in the 
 | Ctrl+Z | Undo |
 | Ctrl+Shift+Z | Redo |
 | Ctrl+Y | Redo |
-| Ctrl+S | existing Save (in-place if a project directory is already known, otherwise Save As) |
+| Ctrl+S | Save (in-place if a project directory is already known, otherwise Save As) |
+| Ctrl+Shift+S | Save As |
+| Ctrl+N | New project |
+| Ctrl+O | Open |
 | Space | Play / Stop |
 | Delete / Backspace | contextual musical delete |
 | Escape | cancel active gesture |
 
-Text-field focus: Space, Delete, Backspace, and Ctrl+Z/Y stay with the editor (native text undo while uncommitted). Ctrl+S still saves.
+Text-field focus: Space, Delete, Backspace, and Ctrl+Z/Y stay with the editor (native text undo while uncommitted). Ctrl+S and Ctrl+Shift+S still save.
 
 Contextual Delete uses the visible workspace, not a hidden selection in another tab:
 

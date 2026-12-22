@@ -1,4 +1,5 @@
 #include "AudioFoundationComponent.h"
+#include "Diagnostics.h"
 #include "SampleDrag.h"
 
 #include <essekstudio/core/MusicalTime.h>
@@ -260,6 +261,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     addAndMakeVisible(importButton);
     addAndMakeVisible(saveProjectButton);
     addAndMakeVisible(openProjectButton);
+    addAndMakeVisible(projectMenuButton);
     addAndMakeVisible(undoButton);
     addAndMakeVisible(redoButton);
     addAndMakeVisible(exportWavButton);
@@ -351,6 +353,7 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     importButton.onClick = [this] { importWav(); };
     saveProjectButton.onClick = [this] { saveProject(); };
     openProjectButton.onClick = [this] { openProject(); };
+    projectMenuButton.onClick = [this] { showProjectMenu(); };
     undoButton.onClick = [this] { undoEdit(); };
     redoButton.onClick = [this] { redoEdit(); };
     exportWavButton.onClick = [this] { exportWav(); };
@@ -724,6 +727,8 @@ void AudioFoundationComponent::resized()
     projectRow.removeFromLeft(8);
     exportRateCaption.setBounds(projectRow.removeFromLeft(80));
     exportRateBox.setBounds(projectRow.removeFromLeft(90));
+    projectRow.removeFromLeft(8);
+    projectMenuButton.setBounds(projectRow.removeFromLeft(130));
     bounds.removeFromTop(8);
     exportStatusLabel.setBounds(bounds.removeFromTop(22));
     bounds.removeFromTop(8);
@@ -777,8 +782,10 @@ void AudioFoundationComponent::timerCallback()
     if (engine.consumePluginDirty())
     {
         history.markUnsaved();
+        pluginEditsPending = true;
         refreshDirtyState();
     }
+    autosave();
     browser.refreshPlugins();
     refreshStatus();
 }
@@ -1033,7 +1040,9 @@ void AudioFoundationComponent::publishDocument()
 void AudioFoundationComponent::prepareImportedAsset(const core::EntityId& assetId)
 {
     if (const auto* asset = document.findAsset(assetId); asset != nullptr && !asset->sourcePath.empty())
-        engine.prepareAsset(assetId, asset->sourcePath);
+        engine.prepareAsset(assetId, engine::resolveAssetPath(
+            lastProjectDirectory == juce::File() ? std::string() : lastProjectDirectory.getFullPathName().toStdString(),
+            asset->sourcePath));
     browser.refreshFromModel();
     channelRack.refreshFromModel();
     pianoRoll.refreshAssets();
@@ -1203,113 +1212,6 @@ void AudioFoundationComponent::setPersistenceMessage(const juce::String& message
     persistenceLabel.setText(makeLine("Save/Open", persistenceMessage), juce::dontSendNotification);
 }
 
-void AudioFoundationComponent::saveProject()
-{
-    if (engine.recording().busy()) { setPersistenceMessage("End the MIDI take first"); return; }
-    if (lastProjectDirectory.isDirectory())
-    {
-        saveProjectTo(lastProjectDirectory);
-        return;
-    }
-
-    const auto start = lastProjectDirectory.exists() ? lastProjectDirectory.getParentDirectory() : juce::File{};
-    fileChooser = std::make_unique<juce::FileChooser>("Save Project", start, "*.essekstudio");
-    const auto browserFlags = juce::FileBrowserComponent::saveMode
-                            | juce::FileBrowserComponent::canSelectDirectories
-                            | juce::FileBrowserComponent::warnAboutOverwriting;
-    fileChooser->launchAsync(browserFlags, [this](const juce::FileChooser& chooser)
-    {
-        auto directory = chooser.getResult();
-        if (directory == juce::File{})
-            return;
-
-        if (directory.existsAsFile() && directory.getFileName() == core::projectFileName)
-            directory = directory.getParentDirectory();
-
-        if (!directory.getFileName().endsWithIgnoreCase(core::projectDirectoryExtension))
-        {
-            juce::String folderName = juce::String::fromUTF8(document.name().c_str());
-            if (folderName.isEmpty())
-                folderName = "Untitled";
-            const juce::String forbidden("<>:\"/\\|?*");
-            for (int i = 0; i < forbidden.length(); ++i)
-                folderName = folderName.replaceCharacter(forbidden[i], '_');
-            directory = directory.getChildFile(folderName + core::projectDirectoryExtension);
-        }
-
-        saveProjectTo(directory);
-    });
-}
-
-void AudioFoundationComponent::saveProjectTo(const juce::File& directory)
-{
-    if (engine.recording().busy()) { setPersistenceMessage("End the MIDI take first"); return; }
-    std::string captureError;
-    if (!engine.captureHostedPluginState(document, captureError))
-    {
-        setPersistenceMessage(captureError.empty() ? "Save failed: plugin state capture"
-                                                   : juce::String::fromUTF8(captureError.c_str()));
-        refreshDirtyState();
-        return;
-    }
-
-    const auto saved = engine::saveProject(directory.getFullPathName().toStdString(), document);
-    if (!saved.ok)
-    {
-        setPersistenceMessage(saved.error.empty() ? "Save failed" : juce::String::fromUTF8(saved.error.c_str()));
-        refreshDirtyState();
-        return;
-    }
-
-    lastProjectDirectory = directory;
-    history.markSaved();
-    projectPathLabel.setText(makeLine("Project file", directory.getFullPathName()), juce::dontSendNotification);
-    setPersistenceMessage("Saved");
-    refreshUndoRedo();
-}
-
-void AudioFoundationComponent::openProject()
-{
-    const auto start = lastProjectDirectory.exists() ? lastProjectDirectory : juce::File{};
-    fileChooser = std::make_unique<juce::FileChooser>("Open Project", start, "*.essekstudio");
-    const auto browserFlags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories;
-    fileChooser->launchAsync(browserFlags, [this](const juce::FileChooser& chooser)
-    {
-        auto directory = chooser.getResult();
-        if (directory == juce::File{})
-            return;
-
-        if (directory.existsAsFile() && directory.getFileName() == core::projectFileName)
-            directory = directory.getParentDirectory();
-
-        const auto loaded = engine::loadProject(directory.getFullPathName().toStdString());
-        if (!loaded.ok)
-        {
-            setPersistenceMessage(loaded.error.empty() ? "Open failed" : juce::String::fromUTF8(loaded.error.c_str()));
-            return;
-        }
-
-        document = loaded.document;
-        pianoRollEditor.bind(document);
-        history.clear();
-        closeAllPluginEditors();
-        const bool discardedTake = engine.recording().busy();
-        engine.openProject(document, directory.getFullPathName().toStdString());
-        lastProjectDirectory = directory;
-        projectPathLabel.setText(makeLine("Project file", directory.getFullPathName()), juce::dontSendNotification);
-        setPersistenceMessage(discardedTake ? "Opened; unfinished MIDI take discarded" : "Opened");
-        modeBox.setSelectedId(1, juce::dontSendNotification);
-        pianoRollEditor.resetEditorState();
-        syncEditorsFromDocument();
-        timeline.repaint();
-        channelRack.refreshFromModel();
-        playlist.refreshFromModel();
-        pianoRoll.refreshFromModel();
-        browser.refreshFromModel();
-        refreshUndoRedo();
-    });
-}
-
 void AudioFoundationComponent::refreshStatus()
 {
     const auto status = engine.snapshotStatus();
@@ -1345,6 +1247,13 @@ void AudioFoundationComponent::refreshStatus()
     juce::String samplerText = status.samplerSourceCount > 0 ? "source 0 ready" : "no source";
     samplerText += ", voices " + juce::String(status.samplerVoiceCount);
     samplerLabel.setText(makeLine("Sampler", samplerText), juce::dontSendNotification);
+    const auto deviceState = juce::String(engine::toString(status.state)) + ", " + juce::String::fromUTF8(status.deviceName.c_str())
+                             + (status.errorMessage.empty() ? juce::String() : ", " + juce::String::fromUTF8(status.errorMessage.c_str()));
+    if (deviceState != loggedDeviceState)
+    {
+        loggedDeviceState = deviceState;
+        logLine("Audio: " + deviceState);
+    }
     errorLabel.setText(makeLine("Last error", status.errorMessage.empty() ? "-" : status.errorMessage),
                        juce::dontSendNotification);
     const auto projectText = !status.compileError.empty() ? status.compileError
@@ -1430,6 +1339,10 @@ bool AudioFoundationComponent::keyPressed(const juce::KeyPress& key)
             physical = core::ShortcutPhysicalKey::LetterY;
         else if (code == 's' || code == 'S')
             physical = core::ShortcutPhysicalKey::LetterS;
+        else if (code == 'n' || code == 'N')
+            physical = core::ShortcutPhysicalKey::LetterN;
+        else if (code == 'o' || code == 'O')
+            physical = core::ShortcutPhysicalKey::LetterO;
     }
 
     core::ShortcutModifiers modifiers;
@@ -1455,6 +1368,15 @@ void AudioFoundationComponent::handleGlobalShortcut(core::ShortcutAction action)
             break;
         case core::ShortcutAction::Save:
             saveProject();
+            break;
+        case core::ShortcutAction::SaveAs:
+            saveProjectAs();
+            break;
+        case core::ShortcutAction::New:
+            newProject();
+            break;
+        case core::ShortcutAction::Open:
+            openProject();
             break;
         case core::ShortcutAction::ToggleTransport:
             if (engine.snapshotStatus().transport.state == engine::TransportState::playing)
@@ -1520,6 +1442,10 @@ void AudioFoundationComponent::refreshUndoRedo()
 
 void AudioFoundationComponent::refreshDirtyState()
 {
+    if (auto* window = findParentComponentOfClass<juce::DocumentWindow>())
+        window->setName((lastProjectDirectory == juce::File() ? juce::String("Untitled")
+                                                              : lastProjectDirectory.getFileNameWithoutExtension())
+                        + (history.isDirty() ? "*" : "") + " - essekstudio");
     if (history.isDirty())
         persistenceLabel.setText(makeLine("Save/Open",
                                            persistenceMessage.isEmpty() ? juce::String("Unsaved changes")
@@ -1595,6 +1521,7 @@ void AudioFoundationComponent::suppressChromeKeyboardFocus()
                           static_cast<juce::Component*>(&importButton),
                           static_cast<juce::Component*>(&saveProjectButton),
                           static_cast<juce::Component*>(&openProjectButton),
+                          static_cast<juce::Component*>(&projectMenuButton),
                           static_cast<juce::Component*>(&undoButton),
                           static_cast<juce::Component*>(&redoButton),
                           static_cast<juce::Component*>(&exportWavButton),

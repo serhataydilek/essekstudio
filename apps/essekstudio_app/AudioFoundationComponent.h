@@ -7,6 +7,9 @@
 #include <essekstudio/core/ShortcutRouter.h>
 #include <essekstudio/engine/AudioEngine.h>
 #include <essekstudio/engine/OfflineRenderer.h>
+#include <essekstudio/engine/ProjectIo.h>
+#include <essekstudio/engine/RecentProjects.h>
+#include <essekstudio/engine/RecoveryStore.h>
 
 #include "ChannelRackComponent.h"
 #include "PlaylistComponent.h"
@@ -20,6 +23,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -68,6 +72,12 @@ public:
     void paint(juce::Graphics& graphics) override;
     bool keyPressed(const juce::KeyPress& key) override;
     void mouseDown(const juce::MouseEvent& event) override;
+    void parentHierarchyChanged() override { refreshDirtyState(); } // names the window
+
+    // Asks about unsaved work first. closeNow runs only if the user agrees to close.
+    void requestClose(std::function<void()> closeNow);
+    // Offers work left behind by a session that crashed. Call once the window is visible.
+    void offerRecovery();
 
 private:
     void timerCallback() override;
@@ -78,9 +88,24 @@ private:
     void importWav();
     void applyClipEdits();
     void syncEditorsFromDocument();
-    void saveProject();
-    void saveProjectTo(const juce::File& directory);
+    void ask(const juce::String& title, const juce::String& message, const juce::StringArray& buttons,
+             std::function<void(int)> answer);
+    void tell(const juce::String& title, const juce::String& message);
+    void confirmDiscardThen(std::function<void()> next);
+    void adoptDocument(core::ProjectDocument next, const juce::File& directory, const juce::String& message,
+                       bool unsaved);
+    void newProject();
+    void saveProject(std::function<void()> afterwards = {});
+    void saveProjectAs(std::function<void()> afterwards = {});
+    void saveProjectTo(const juce::File& directory, std::function<void()> afterwards);
     void openProject();
+    void openProjectFolder(const juce::File& directory);
+    void openProjectVersion(const juce::File& directory, const engine::ProjectVersion& version);
+    void showProjectMenu();
+    void offerToLocateMissingSamples();
+    void locateMissingSample();
+    void autosave();
+    void recoverSession(const engine::RecoveryStore::Entry& entry);
     void exportWav();
     void applyTempo();
     void applySwing();
@@ -164,6 +189,7 @@ private:
     juce::TextButton importButton { "Import WAV" };
     juce::TextButton saveProjectButton { "Save Project" };
     juce::TextButton openProjectButton { "Open Project" };
+    juce::TextButton projectMenuButton { "Project..." };
     juce::TextButton undoButton { "Undo" };
     juce::TextButton redoButton { "Redo" };
     juce::TextButton exportWavButton { "Export WAV" };
@@ -203,6 +229,14 @@ private:
     juce::AudioDeviceSelectorComponent deviceSelector;
     std::unique_ptr<juce::FileChooser> fileChooser;
     juce::File lastProjectDirectory;
+    engine::RecoveryStore recovery {engine::RecoveryStore::defaultFolder()};
+    engine::RecentProjects recentProjects {engine::RecentProjects::defaultFile()};
+    std::optional<std::uint64_t> autosavedToken; // the state the recovery copy holds
+    juce::uint32 autosavedAt {0};
+    bool pluginEditsPending {false};
+    bool questionOpen {false};
+    bool closing {false};
+    juce::String loggedDeviceState;
     juce::String persistenceMessage;
     float displayedPeak {0.0f};
     bool settingsVisible {false};

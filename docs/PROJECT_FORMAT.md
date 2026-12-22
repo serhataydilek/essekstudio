@@ -1,10 +1,15 @@
 # Project format
 
-A project is a directory whose name ends in `.essekstudio` and contains `project.json`. Audio files stay at their referenced paths; this phase does not copy, collect, or rewrite media.
+A project is a directory whose name ends in `.essekstudio` and contains `project.json`. It can also contain:
+
+- `samples/`: copies of the audio files the project uses. Every save copies in samples that are still outside the project directory. Files with equal content are shared; different files with the same name get a number. A sample that is missing or cannot be copied keeps its original path, and the user is told.
+- `backups/`: the last 10 replaced `project.json` files, named `project-<time>.json`. A save that changes nothing adds none. A failed backup does not block saving.
 
 The current write format is **schemaVersion 10**. Schema 1 through 9 remain readable. Unknown, missing, or future (`> 10`) `schemaVersion` values are rejected and the currently open document is left unchanged. Opening a schema-1 through schema-9 file does not rewrite it; the migrated document exists only in memory until the user saves, which writes schema 10. Browser UI state, the plugin catalog, undo/redo history, MIDI import provenance (original bytes, file PPQ, source path), and live MIDI device/queue/held-note state are session-only or discarded after conversion and are never serialized. Imported MIDI notes persist as ordinary Piano Roll fields. Hosted VST3 instances persist as Mixer FX descriptors plus opaque Base64 state blobs (max 16 MiB decoded per slot).
 
 Saves write `project.json.tmp` in the project directory, flush that file, then replace `project.json` with `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`. If the temporary write fails, the existing `project.json` is not touched. If the replace fails, save reports failure.
+
+Recovery copies are separate from projects: `%APPDATA%\essekstudio\recovery\<session>\` holds a `project.json` with absolute sample paths and an `info.json` with the project directory and time. A running window holds a named lock for its session, so only copies from crashed sessions are offered.
 
 ## Schema 1 → 2
 

@@ -2,7 +2,7 @@
 
 A free, open source music studio (DAW) for Windows, made for every kind of music maker. Written in C++20 with [JUCE](https://juce.com).
 
-> **Early development.** It is not ready for real projects yet: closing the window or opening another project discards unsaved work without asking. See the [workplan](docs/PRODUCT_WORKPLAN.md) for known problems and what comes next.
+> **Early development.** Unsaved work is now protected (see [Your work](#your-work)), but plugins and native Windows dialogs still need testing on real computers, so keep a copy of anything important. See the [workplan](docs/PRODUCT_WORKPLAN.md) for known problems and what comes next.
 
 ## What works today
 
@@ -11,7 +11,7 @@ A free, open source music studio (DAW) for Windows, made for every kind of music
 - **Arrangement:** audio, Pattern and Piano Roll clips on one timeline
 - **Mixer:** volume, pan, mute, solo and up to 8 effects per channel, including VST3 effects
 - **MIDI:** play live from a keyboard, record into the Piano Roll, import `.mid` files
-- **Projects:** save, open, undo and redo, export to 24-bit WAV
+- **Projects:** save, open, earlier versions, crash recovery, undo and redo, export to 24-bit WAV
 
 Not there yet: recording from a microphone, automation, zooming and dragging in the arrangement, built-in effects beyond gain and hard clip, and testing with real third-party plugins. Only WAV audio files can be imported.
 
@@ -57,7 +57,14 @@ Linux is not a supported platform yet, but the code is built and tested there to
 
 JUCE and Catch2 are pinned Git submodules, so a build downloads nothing else.
 
-Projects are saved as folders ending in `.essekstudio`. Audio device settings and the plugin list are kept per computer in `%APPDATA%\essekstudio`.
+### Your work
+
+- A project is a folder ending in `.essekstudio`. Saving copies its samples into the folder, so you can move the whole folder to another computer. Plugins must be installed there separately.
+- While you have unsaved changes, essekstudio keeps a recovery copy, updated at most every 30 seconds. After a crash it offers that copy at the next start.
+- The last 10 saved versions are under **Project... > Earlier versions**.
+- If something goes wrong, **Project... > Show log folder** opens the log and any crash reports. Nothing is sent anywhere. A crash report (`.dmp`) can contain fragments of your project and file names, so look at who you share it with.
+
+Audio device settings, the plugin list, recovery copies and logs are kept per computer in `%APPDATA%\essekstudio`.
 
 ## Contributing
 
