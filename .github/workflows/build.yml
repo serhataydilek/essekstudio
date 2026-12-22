@@ -1,0 +1,68 @@
+name: Build and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows ${{ matrix.config }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - config: Debug
+            preset: vs2022-debug
+          - config: Release
+            preset: vs2022-release
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }} --target essekstudio_tests essekstudio_app --parallel
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }} --parallel 4
+      - name: Upload app
+        if: matrix.config == 'Release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: essekstudio-windows-x64
+          path: |
+            build/vs2022-release/apps/essekstudio_app/essekstudio_app_artefacts/Release/essekstudio_app.exe
+            LICENSE
+            THIRD_PARTY_NOTICES.md
+          if-no-files-found: error
+
+  linux:
+    name: Linux Release (portability check)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - name: Install JUCE dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build xvfb libasound2-dev libfontconfig1-dev \
+            libfreetype-dev libgl1-mesa-dev libx11-dev libxcomposite-dev libxcursor-dev \
+            libxext-dev libxinerama-dev libxrandr-dev libxrender-dev
+      - name: Configure
+        run: cmake --preset ninja-release
+      - name: Build
+        run: cmake --build --preset ninja-release --target essekstudio_tests essekstudio_app
+      - name: Test
+        run: xvfb-run -a ctest --preset ninja-release --parallel 4
