@@ -72,6 +72,9 @@ public:
 private:
     void timerCallback() override;
     void refreshStatus();
+    void refreshRecording();
+    void toggleRecording();
+    bool recordingUiBusy {false};
     void importWav();
     void applyClipEdits();
     void syncEditorsFromDocument();
@@ -134,6 +137,9 @@ private:
     juce::Label assetLabel;
     juce::Label samplerLabel;
     juce::Label meterCaption;
+    juce::TextButton recordButton {"Record"};
+    juce::ToggleButton recordArmButton {"Arm selected sequence"};
+    juce::Label recordingLabel;
     juce::TextButton playButton { "Play" };
     juce::TextButton stopButton { "Stop" };
     juce::TextButton returnButton { "Return to Start" };

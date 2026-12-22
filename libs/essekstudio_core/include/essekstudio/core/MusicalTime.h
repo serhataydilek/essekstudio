@@ -51,6 +51,10 @@ inline constexpr std::int64_t musicalTickSampleNumerator = 60000;
                                                 std::int64_t sampleRate,
                                                 std::int64_t milliBpm) noexcept;
 
+// Inverse sample conversion, round-half-up into bounded 960-PPQ positions.
+[[nodiscard]] bool musicalTickForSample(std::int64_t sample, std::int64_t sampleRate,
+                                        std::int64_t milliBpm, MusicalTick& out) noexcept;
+
 // Wall-clock TimelineTime ticks for a musical end, via 48000 Hz then samplesToTicks.
 [[nodiscard]] std::int64_t musicalTickToTimelineTicks(MusicalTick tick, std::int64_t milliBpm) noexcept;
 

@@ -98,6 +98,7 @@ void AudioEngine::initialise()
 
 void AudioEngine::shutdown()
 {
+    midiRecording.cancelForProject();
     midiInput.shutdown();
     persistDeviceSettings();
     persistEnabled.store(false, std::memory_order_relaxed);
@@ -205,6 +206,25 @@ bool AudioEngine::toneEnabled() const noexcept
     return toneRenderer.enabled();
 }
 
+bool AudioEngine::armRecording(const core::EntityId& id)
+{
+    // Monitoring already follows the selected sequence; do not silently choose another source.
+    return id == projectDocument.selectedPianoRollSequenceId() && midiRecording.arm(projectDocument, id);
+}
+bool AudioEngine::beginRecording()
+{
+    if (!running.load() || midiRecording.target() != projectDocument.selectedPianoRollSequenceId()) return false;
+    auto loop = core::MusicalTick{0};
+    if (transportMode == PlaybackMode::Pattern && projectDocument.selectedPattern())
+        loop = projectDocument.selectedPattern()->stepCount() * core::ticksPerSixteenth;
+    if (!midiRecording.requestStart(static_cast<std::int64_t>(sampleRate.load()), projectDocument.tempo().milliBpm(), loop)) return false;
+    transport.requestPlay(); return true;
+}
+bool AudioEngine::commitRecording(core::ProjectDocument& document, core::ProjectHistory& history, std::string& error)
+{
+    return midiRecording.commit(document, history, error);
+}
+
 void AudioEngine::play() noexcept
 {
     transport.requestPlay();
@@ -212,12 +232,15 @@ void AudioEngine::play() noexcept
 
 void AudioEngine::stop() noexcept
 {
+    if (midiRecording.busy()) midiInput.requestPanic();
+    midiRecording.requestFinish();
     transport.requestStop();
     mixerGraph.requestInstrumentReset();
 }
 
 void AudioEngine::returnToStart() noexcept
 {
+    midiRecording.requestFinish();
     transport.requestReturnToStart();
     mixerGraph.requestInstrumentReset();
 }
@@ -269,6 +292,7 @@ const core::Pattern& AudioEngine::pattern() const noexcept
 
 bool AudioEngine::setMilliBpm(std::int64_t milliBpm)
 {
+    if (midiRecording.busy()) return false;
     if (!projectDocument.setMilliBpm(milliBpm))
         return false;
     compileAndPublish();
@@ -277,6 +301,7 @@ bool AudioEngine::setMilliBpm(std::int64_t milliBpm)
 
 bool AudioEngine::setBpm(double bpm)
 {
+    if (midiRecording.busy()) return false;
     if (!projectDocument.setBpm(bpm))
         return false;
     compileAndPublish();
@@ -301,18 +326,23 @@ bool AudioEngine::setSwingPercent(double percent)
 
 void AudioEngine::setPlaybackMode(PlaybackMode mode)
 {
+    if (mode != transportMode && midiRecording.busy()) midiRecording.disarm();
     transportMode = mode;
     compileAndPublish();
 }
 
 void AudioEngine::setProject(const core::ProjectDocument& document)
 {
+    if (document.id() != projectDocument.id()) midiRecording.cancelForProject();
+    else if (document.selectedPianoRollSequenceId() != midiRecording.target()
+        || document.tempo().milliBpm() != projectDocument.tempo().milliBpm()) midiRecording.disarm();
     projectDocument = document;
     compileAndPublish();
 }
 
 void AudioEngine::openProject(const core::ProjectDocument& document, const std::string& projectDirectory)
 {
+    midiRecording.cancelForProject();
     hosted.replaceProject();
     preparedAssets.clear();
     openProjectDirectory = projectDirectory;
@@ -653,6 +683,8 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
 
 void AudioEngine::audioDeviceStopped()
 {
+    midiRecording.requestFinish();
+    midiRecording.processTransport(transport.samplePosition(), 0, false, 0.0);
     hosted.setAudioCallbackActive(false);
     running.store(false, std::memory_order_relaxed);
     outputPeak.store(0.0f, std::memory_order_relaxed);
@@ -673,6 +705,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const*,
     hosted.setAudioThreadId(std::this_thread::get_id());
     const auto blockStart = transport.samplePosition();
     const bool playing = transport.isPlaying();
+    midiRecording.processTransport(blockStart, numSamples, playing, juce::Time::getMillisecondCounterHiRes() / 1000.0);
 
     clearOutputs(outputChannelData, numOutputChannels, numSamples);
 

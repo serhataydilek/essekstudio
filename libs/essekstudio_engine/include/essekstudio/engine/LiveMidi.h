@@ -83,10 +83,12 @@ struct LiveMidiSessionStatus
 
 // Message-thread device owner. Exactly 0 or 1 MidiInput callback at a time.
 // Identifiers are authoritative; names are labels. Session-only; not persisted.
+class MidiRecording;
+
 class LiveMidiInputController final : private juce::MidiInputCallback
 {
 public:
-    explicit LiveMidiInputController(LiveMidiQueue& queue);
+    explicit LiveMidiInputController(LiveMidiQueue& queue, MidiRecording* recording = nullptr);
     ~LiveMidiInputController() override;
 
     LiveMidiInputController(const LiveMidiInputController&) = delete;
@@ -98,6 +100,8 @@ public:
     void shutdown();
     void requestPanic() noexcept;
     void injectMidiMessage(const juce::MidiMessage& message) noexcept;
+    // Test producer only, permitted when no physical input is open.
+    bool injectNoteAtSample(LiveMidiEvent event, std::int64_t sample) noexcept;
 
     [[nodiscard]] LiveMidiSessionStatus status() const;
     [[nodiscard]] const std::vector<LiveMidiDeviceInfo>& devices() const noexcept { return available; }
@@ -108,6 +112,7 @@ private:
     void markUnavailableAndPanic();
 
     LiveMidiQueue& queue;
+    MidiRecording* recording = nullptr;
     std::unique_ptr<juce::MidiInput> input;
     std::atomic<bool> accepting {false};
     juce::String selectedIdentifier;

@@ -1,4 +1,5 @@
 #include <essekstudio/engine/LiveMidi.h>
+#include <essekstudio/engine/MidiRecording.h>
 
 namespace essekstudio::engine {
 namespace {
@@ -122,8 +123,8 @@ bool tryMakeLiveMidiEvent(const juce::MidiMessage& message, LiveMidiEvent& out) 
     return false;
 }
 
-LiveMidiInputController::LiveMidiInputController(LiveMidiQueue& queueToUse)
-    : queue(queueToUse)
+LiveMidiInputController::LiveMidiInputController(LiveMidiQueue& queueToUse, MidiRecording* recorder)
+    : queue(queueToUse), recording(recorder)
 {
 }
 
@@ -172,6 +173,7 @@ bool LiveMidiInputController::selectMidiInput(const juce::String& deviceIdentifi
 
     stopInput();
     queue.requestPanic();
+    if (recording) recording->requestFinish();
     selectedIdentifier = deviceIdentifier;
     selectedName.clear();
     unavailable = false;
@@ -205,6 +207,7 @@ void LiveMidiInputController::disableMidiInput()
     selectedName.clear();
     unavailable = false;
     queue.requestPanic();
+    if (recording) recording->requestFinish();
 }
 
 void LiveMidiInputController::shutdown()
@@ -215,11 +218,13 @@ void LiveMidiInputController::shutdown()
     selectedName.clear();
     unavailable = false;
     queue.requestPanic();
+    if (recording) recording->requestFinish();
 }
 
 void LiveMidiInputController::requestPanic() noexcept
 {
     queue.requestPanic();
+    if (recording) recording->requestFinish();
 }
 
 void LiveMidiInputController::injectMidiMessage(const juce::MidiMessage& message) noexcept
@@ -247,7 +252,27 @@ void LiveMidiInputController::handleIncomingMidiMessage(juce::MidiInput*, const 
     if (!tryMakeLiveMidiEvent(message, event))
         return;
 
-    (void) queue.push(event);
+    const bool monitored = queue.push(event);
+    if (recording)
+    {
+        if (!monitored) recording->signalOverflow();
+        else (void) recording->captureAtTime(event, message.getTimeStamp());
+    }
+}
+
+bool LiveMidiInputController::injectNoteAtSample(LiveMidiEvent event, std::int64_t sample) noexcept
+{
+    if (input || accepting.load() || sample < 0 || event.channel < 1 || event.channel > 16
+        || event.pitch > 127 || event.velocity > 127
+        || (event.kind != LiveMidiKind::NoteOn && event.kind != LiveMidiKind::NoteOff)) return false;
+    if (event.velocity == 0) event.kind = LiveMidiKind::NoteOff;
+    const bool monitored = queue.push(event);
+    if (recording)
+    {
+        if (!monitored) recording->signalOverflow();
+        else (void) recording->captureAtSample(event, sample);
+    }
+    return monitored;
 }
 
 void LiveMidiInputController::stopInput()
@@ -265,6 +290,7 @@ void LiveMidiInputController::markUnavailableAndPanic()
     stopInput();
     unavailable = true;
     queue.requestPanic();
+    if (recording) recording->requestFinish();
 }
 
 } // namespace essekstudio::engine

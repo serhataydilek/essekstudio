@@ -8,6 +8,7 @@
 #include <essekstudio/engine/AudioStatus.h>
 #include <essekstudio/engine/EngineSnapshot.h>
 #include <essekstudio/engine/LiveMidi.h>
+#include <essekstudio/engine/MidiRecording.h>
 #include <essekstudio/engine/PreparedAsset.h>
 #include <essekstudio/engine/Sampler.h>
 #include <essekstudio/engine/SnapshotCompiler.h>
@@ -55,6 +56,11 @@ public:
     void setToneEnabled(bool shouldEnable) noexcept;
     [[nodiscard]] bool toneEnabled() const noexcept;
 
+    [[nodiscard]] MidiRecording& recording() noexcept { return midiRecording; }
+    bool armRecording(const core::EntityId& sequenceId);
+    bool beginRecording();
+    bool commitRecording(core::ProjectDocument& document, core::ProjectHistory& history, std::string& error);
+    bool injectNoteAtSample(LiveMidiEvent event, std::int64_t sample) noexcept { return midiInput.injectNoteAtSample(event, sample); }
     void play() noexcept;
     void stop() noexcept;
     void returnToStart() noexcept;
@@ -137,7 +143,8 @@ private:
     TestToneRenderer toneRenderer;
     TransportClock transport;
     SamplerEngine sampler;
-    LiveMidiInputController midiInput {sampler.liveMidiQueue()};
+    MidiRecording midiRecording;
+    LiveMidiInputController midiInput {sampler.liveMidiQueue(), &midiRecording};
     MixerEngine mixerGraph;
     PluginCatalog catalog;
     Vst3HostedProcessorFactory vst3Factory {catalog};

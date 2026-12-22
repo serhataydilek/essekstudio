@@ -93,6 +93,19 @@ std::int64_t sampleForMusicalTick(MusicalTick tick, std::int64_t sampleRate, std
     return (numerator + denom / 2) / denom;
 }
 
+bool musicalTickForSample(std::int64_t sample, std::int64_t sampleRate, std::int64_t milliBpm, MusicalTick& out) noexcept
+{
+    out = 0;
+    if (sample < 0 || sampleRate < 8000 || sampleRate > 192000 || !isValidMilliBpm(milliBpm)) return false;
+    const auto denominator = sampleRate * 60000;
+    const auto numerator = milliBpm * ticksPerQuarter;
+    const auto quotient = sample / denominator;
+    if (quotient > maxMusicalTick / numerator) return false;
+    // remainder*numerator <= 3.318e18 within int64 for the supported rate/BPM bounds.
+    out = quotient * numerator + ((sample % denominator) * numerator + denominator / 2) / denominator;
+    return out <= maxMusicalTick;
+}
+
 std::int64_t musicalTickToTimelineTicks(MusicalTick tick, std::int64_t milliBpm) noexcept
 {
     constexpr std::int64_t canonicalRate = 48000;

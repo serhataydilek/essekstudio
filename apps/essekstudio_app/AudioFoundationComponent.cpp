@@ -223,6 +223,24 @@ AudioFoundationComponent::AudioFoundationComponent(engine::AudioEngine& audioEng
     midiCaption.setText("MIDI Input", juce::dontSendNotification);
     errorLabel.setColour(juce::Label::textColourId, juce::Colour(0xffd08080));
     addAndMakeVisible(title);
+    addAndMakeVisible(recordButton);
+    addAndMakeVisible(recordArmButton);
+    addAndMakeVisible(recordingLabel);
+    recordButton.setWantsKeyboardFocus(false);
+    recordArmButton.setWantsKeyboardFocus(false);
+    recordArmButton.setColour(juce::ToggleButton::textColourId, juce::Colours::white);
+    recordingLabel.setColour(juce::Label::textColourId, juce::Colours::white);
+    recordButton.onClick = [this] { toggleRecording(); };
+    recordArmButton.onClick = [this]
+    {
+        if (recordArmButton.getToggleState())
+        {
+            if (!engine.armRecording(document.selectedPianoRollSequenceId()))
+                setPersistenceMessage("Cannot arm this sequence while a take is unfinished");
+        }
+        else { engine.recording().disarm(); engine.panicLiveMidi(); }
+        refreshRecording();
+    };
     addAndMakeVisible(playButton);
     addAndMakeVisible(stopButton);
     addAndMakeVisible(returnButton);
@@ -629,6 +647,12 @@ void AudioFoundationComponent::resized()
     modeBox.setBounds(transportRow.removeFromLeft(90));
     bounds.removeFromTop(8);
 
+    auto recordingRow = bounds.removeFromTop(28);
+    recordButton.setBounds(recordingRow.removeFromLeft(110));
+    recordingRow.removeFromLeft(8);
+    recordArmButton.setBounds(recordingRow.removeFromLeft(185));
+    recordingLabel.setBounds(recordingRow);
+    bounds.removeFromTop(4);
     auto midiRow = bounds.removeFromTop(28);
     midiCaption.setBounds(midiRow.removeFromLeft(72));
     midiBox.setBounds(midiRow.removeFromLeft(180));
@@ -748,6 +772,7 @@ void AudioFoundationComponent::resized()
 
 void AudioFoundationComponent::timerCallback()
 {
+    refreshRecording();
     engine.drainHostedPlugins();
     if (engine.consumePluginDirty())
     {
@@ -756,6 +781,55 @@ void AudioFoundationComponent::timerCallback()
     }
     browser.refreshPlugins();
     refreshStatus();
+}
+
+void AudioFoundationComponent::toggleRecording()
+{
+    if (!engine.recording().busy()) cancelActiveGesture();
+    if (engine.recording().busy()) engine.panicLiveMidi();
+    else if (!engine.beginRecording()) setPersistenceMessage("Arm the selected sequence and start an audio device before recording");
+    refreshRecording();
+}
+
+void AudioFoundationComponent::refreshRecording()
+{
+    auto& recording = engine.recording();
+    if (recording.state() == engine::RecordingState::TakeReady)
+    {
+        std::string error;
+        if (engine.commitRecording(document, history, error))
+        {
+            publishDocument(); pianoRoll.refreshFromModel(); refreshUndoRedo();
+            setPersistenceMessage("MIDI take committed");
+        }
+        else setPersistenceMessage(juce::String::fromUTF8(error.c_str()));
+    }
+    const bool busy = recording.busy();
+    if (busy != recordingUiBusy)
+    {
+        recordingUiBusy = busy;
+        for (auto* component : {static_cast<juce::Component*>(&pianoRoll), static_cast<juce::Component*>(&channelRack),
+            static_cast<juce::Component*>(&playlist), static_cast<juce::Component*>(&timeline), static_cast<juce::Component*>(&browser),
+            static_cast<juce::Component*>(&mixer), static_cast<juce::Component*>(&bpmEditor), static_cast<juce::Component*>(&swingEditor),
+            static_cast<juce::Component*>(&modeBox)}) component->setEnabled(!busy);
+    }
+    recordArmButton.setToggleState(recording.isArmed(), juce::dontSendNotification);
+    recordButton.setButtonText(busy ? "End take" : "Record");
+    recordButton.setColour(juce::TextButton::buttonColourId, busy ? juce::Colour(0xff913c3c) : juce::Colour(0xff2a2a2a));
+    const auto* target = document.findPianoRollSequence(recording.target());
+    juce::String label = recording.isArmed() || busy
+        ? "Target: " + juce::String::fromUTF8(target ? target->name().c_str() : "unavailable") : "Not armed";
+    switch (recording.state())
+    {
+        case engine::RecordingState::Pending: label += " | Waiting for transport"; break;
+        case engine::RecordingState::Recording: label += " | RECORDING"; break;
+        case engine::RecordingState::TakeReady: label += " | Finalizing"; break;
+        case engine::RecordingState::Armed: label += " | Armed"; break;
+        case engine::RecordingState::Playing: label += " | Playing"; break;
+        default: label += " | Stopped"; break;
+    }
+    if (recording.overflowed()) label += " | Take overflow";
+    recordingLabel.setText(label, juce::dontSendNotification);
 }
 
 void AudioFoundationComponent::importWav()
@@ -799,6 +873,7 @@ void AudioFoundationComponent::importWav()
 
 void AudioFoundationComponent::exportWav()
 {
+    if (engine.recording().busy()) { setPersistenceMessage("End the MIDI take first"); return; }
     if (exportRunning)
         return;
 
@@ -1130,6 +1205,7 @@ void AudioFoundationComponent::setPersistenceMessage(const juce::String& message
 
 void AudioFoundationComponent::saveProject()
 {
+    if (engine.recording().busy()) { setPersistenceMessage("End the MIDI take first"); return; }
     if (lastProjectDirectory.isDirectory())
     {
         saveProjectTo(lastProjectDirectory);
@@ -1167,6 +1243,7 @@ void AudioFoundationComponent::saveProject()
 
 void AudioFoundationComponent::saveProjectTo(const juce::File& directory)
 {
+    if (engine.recording().busy()) { setPersistenceMessage("End the MIDI take first"); return; }
     std::string captureError;
     if (!engine.captureHostedPluginState(document, captureError))
     {
@@ -1216,10 +1293,11 @@ void AudioFoundationComponent::openProject()
         pianoRollEditor.bind(document);
         history.clear();
         closeAllPluginEditors();
+        const bool discardedTake = engine.recording().busy();
         engine.openProject(document, directory.getFullPathName().toStdString());
         lastProjectDirectory = directory;
         projectPathLabel.setText(makeLine("Project file", directory.getFullPathName()), juce::dontSendNotification);
-        setPersistenceMessage("Opened");
+        setPersistenceMessage(discardedTake ? "Opened; unfinished MIDI take discarded" : "Opened");
         modeBox.setSelectedId(1, juce::dontSendNotification);
         pianoRollEditor.resetEditorState();
         syncEditorsFromDocument();
@@ -1397,6 +1475,7 @@ void AudioFoundationComponent::handleGlobalShortcut(core::ShortcutAction action)
 
 void AudioFoundationComponent::undoEdit()
 {
+    if (engine.recording().busy()) { setPersistenceMessage("End the MIDI take first"); return; }
     if (!history.undo(document))
         return;
     pianoRollEditor.bind(document);
@@ -1414,6 +1493,7 @@ void AudioFoundationComponent::undoEdit()
 
 void AudioFoundationComponent::redoEdit()
 {
+    if (engine.recording().busy()) { setPersistenceMessage("End the MIDI take first"); return; }
     if (!history.redo(document))
         return;
     pianoRollEditor.bind(document);
@@ -1454,6 +1534,7 @@ void AudioFoundationComponent::refreshDirtyState()
 
 void AudioFoundationComponent::deleteInFocusedEditor()
 {
+    if (engine.recording().busy()) { setPersistenceMessage("End the MIDI take first"); return; }
     const auto action = core::resolveMusicalDelete(isTextInputFocused(),
                                                     currentEditorSurface(),
                                                     pianoRoll.hasSelectedNote(),
