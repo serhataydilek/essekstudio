@@ -17,7 +17,7 @@ Written 2026-12-22 against commit `3b9b2ba`. This plan covers the way from the c
 | App start and main screen | Runs. Seen without an audio device, so nothing was judged by ear. |
 | Real VST3 plugins | Never tested, by this review or before (every manual check in `PHASE5H_VALIDATION.md` is BLOCKED). |
 
-The Linux build needed small temporary source changes, which were reverted.
+This table describes commit `3b9b2ba`. The Linux build needed small source changes, which became permanent in Stage 0. The failing test now passes.
 
 ## Problems found
 
@@ -36,7 +36,7 @@ Ordered by how much they hurt a user.
 | P9 | **Mixes drift out of time with latency-adding plugins,** and exports cut off reverb and delay tails. | No delay compensation; tails documented as not extended |
 | P10 | **Saving during playback interrupts hosted plugins,** which are suspended while their state is read. Autosave must not inherit this. | `PluginRuntimeHost::captureAll` |
 | P11 | **Undo may use a lot of memory.** Each of up to 256 steps stores two full project copies, including plugin state of up to 16 MiB per plugin. Not measured. | `ProjectHistory.h` `Transaction` |
-| P12 | **Garbled text** wherever the interface uses a long dash, such as "No source — live MIDI silent". | Raw non-ASCII literals in five places |
+| P12 | **Garbled text** wherever the interface uses a long dash, such as "No source — live MIDI silent". | Raw non-ASCII literals in four places. Fixed in Stage 0. |
 
 Repository problems: no licence file, no automated builds, and the README still says Phase 5G and schema 9 with instruments "not started" (the code is at schema 10 with instruments and MIDI recording). MIDI recording arrived in a commit named "Initial commit" with no validation record.
 

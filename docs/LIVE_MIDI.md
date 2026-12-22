@@ -1,5 +1,7 @@
 # Live MIDI input (Phase 5F)
 
+> This describes Phase 5F. MIDI recording was added later: see `PHASE5I_VALIDATION.md`.
+
 Phase 5F adds **session-only live MIDI keyboard/device audition** through the selected Piano Roll sequence instrument. Schema remains **8**. There is no MIDI recording, output, thru, clock, sync, export, CC, sustain, pitch bend, aftertouch, program change, MIDI learn, mapping, MPE, multiple simultaneous input devices, or VST3.
 
 See also `docs/MIDI.md` for Standard MIDI **file** import (Phase 5E). The two paths do not share a queue.

@@ -1,0 +1,21 @@
+name: Idea
+description: Something you would like essekstudio to do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What were you trying to make or do?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+    validations:
+      required: true
+  - type: input
+    id: who
+    attributes:
+      label: What kind of music maker are you?
+      placeholder: Beat maker, singer, podcaster, complete beginner...

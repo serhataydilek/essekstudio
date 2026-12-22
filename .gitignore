@@ -82,7 +82,7 @@ $RECYCLE.BIN/
 audio-device.xml
 
 # Local DAW / media artifacts (not source)
-*.sstudio/
+*.essekstudio/
 *.wav
 *.aiff
 *.flac

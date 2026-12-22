@@ -1,0 +1,40 @@
+name: Plugin test result
+description: Tell us how a VST3 plugin behaved
+title: "Plugin: "
+body:
+  - type: markdown
+    attributes:
+      value: Follow the [plugin checklist](https://github.com/serhataydilek/essekstudio/blob/main/docs/PLUGIN_TEST_CHECKLIST.md) first.
+  - type: input
+    id: plugin
+    attributes:
+      label: Plugin name, maker and version
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options: [Instrument, Effect]
+    validations:
+      required: true
+  - type: checkboxes
+    id: passed
+    attributes:
+      label: Tick what worked
+      options:
+        - label: Found by the scan
+        - label: Makes or changes sound
+        - label: Its window opens, works and closes
+        - label: Settings are the same after saving and reopening
+        - label: Exported WAV matches what I heard
+  - type: textarea
+    id: notes
+    attributes:
+      label: What went wrong, if anything?
+  - type: input
+    id: system
+    attributes:
+      label: Build, Windows version and audio device
+    validations:
+      required: true

@@ -1,7 +1,25 @@
-# essekstudio product scope
+# Product scope
 
-essekstudio is a personal Windows 11 x64 digital audio workstation built with C++20, JUCE, CMake, Visual Studio 2022, and VST3-only plug-in support.
+essekstudio is a free, open source digital audio workstation for every kind of music maker: beat makers, singers, songwriters, podcasters, bands and beginners. It is licensed under the AGPLv3.
 
-Phase 1 supplies audio-device management, local device preferences, a conservative internal test tone, meters, and diagnostics. Playback sequencing, MIDI, recording, sample import, rendering, project editing, and plug-in hosting remain out of scope.
+It started as a personal Windows project. The goal changed on 2026-12-22. `PRODUCT_WORKPLAN.md` holds the plan, the order in which each group is served, and the exit test for each stage.
 
-The first usable version requires creation/reopening of a project, device selection, sample/pattern arrangement, MIDI piano roll, an approved VST3 instrument/effect, mixer routing, and valid WAV render. No proprietary project compatibility, cloud service, telemetry, licensing, collaboration, browser UI, macOS, or Linux support is planned.
+## In scope for 1.0
+
+- Windows 11 x64
+- Sample, pattern and MIDI production with VST3 instruments and effects
+- Recording and editing audio
+- Built-in effects and sounds, so a track can be finished without other software
+- Projects that survive crashes and can be moved between computers
+- Keyboard and screen reader access, and an interface that can be translated, starting with English and Turkish
+
+## Later
+
+Finished Linux and macOS versions, time stretching, pitch correction, tempo changes within a song, CLAP plugins.
+
+## Out of scope
+
+- Payments, licence keys and paid tiers
+- Usage data or crash reports sent without the user opting in
+- Opening other DAWs' project files
+- Cloud services, collaboration, a browser version, mobile and AI features

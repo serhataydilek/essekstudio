@@ -1,16 +1,50 @@
 # Roadmap
 
-0. Bootstrap: build, tests, planning documents, and native shell.
-1. Audio foundation: device lifecycle, transport shell, meter, test tone, xrun/error state.
-2. Sample playback: WAV assets, clips, waveform, loops, offline WAV export.
-3. Patterns: sampler, channel rack, steps, velocity/swing, playlist clips.
-4. Piano roll and MIDI: notes, internal instrument, input, basic recording.
-5. Mixer: channels, inserts, send, meters, routing validation.
-6. VST3: helper scan, cache, approved plug-ins, editor/state/latency.
-7. Reliability: recording, automation, save/load, undo, autosave, recovery.
-8. Built-in tools: sampler improvements and core effects.
-9. Personal workflow tools: analysis, tagging, templates, optional helpers.
+`PRODUCT_WORKPLAN.md` is the current plan. Its stages replace the unfinished phases of the original roadmap.
 
-Each phase starts only when the previous phase’s automated tests and manual acceptance checklist pass. No later phase is partially started during Phase 0.
+| Stage | Goal |
+| --- | --- |
+| 0 | Solid ground: automated builds, licence, first real plugin test |
+| 1 | Never lose work |
+| 2 | An arrangement people can use |
+| 3 | Plugins you can trust |
+| 4 | Record and edit audio |
+| 5 | Enough sound to finish a track |
+| 6 | Ready to hand out |
+| 7 | Beta, then 1.0 |
 
-Phase 1 (device, tone, transport shell, restart/recovery) is implemented. Phase 2A (WAV import, prepared clips, sample-accurate timeline playback, engineering timeline UI) is implemented. Phase 2B (schema 1 `.essekstudio` save/load and reopen) is implemented. Phase 2C (clip gain, stereo balance, sample-accurate looping, schema 2) is implemented. Phase 2D (deterministic offline 24-bit stereo PCM WAV export) is implemented. Phase 3A (deterministic one-shot sampler engine) is implemented. Phase 3B (session channel-rack / step pattern model and editor) is implemented. Phase 3C (sample-accurate repeating pattern playback from BPM and transport) is implemented. Phase 3D (per-step velocity and global session swing) is implemented. Phase 3E (schema 3 persistent Pattern collection and multiple Pattern management; selected-Pattern playback) is implemented. Phase 3F (schema 4 playlist Pattern clips and Song-mode arrangement) is implemented. Phase 4A (960 PPQ note model and DAW-style Piano Roll editor) is implemented. Phase 4B (sample-accurate pitched sampler playback of the Piano Roll, Pattern/Song/Piano Roll isolation) is implemented. Phase 4C (schema 5 persistent Piano Roll sequence collection; selected-sequence playback) is implemented. Phase 4D (schema 6 playlist Piano Roll clips and Song-mode pitched arrangement) is implemented. Phase 5A (schema 7 persistent mixer channels, Master, source routing, shared realtime/offline mixer graph, Mixer workspace) is implemented. Phase 5B (schema 8 insert FX chains on mixer inserts and Master; Utility Gain and Hard Clip built-ins; Mixer FX rack) is implemented. Phase 5C (persistent left Browser, filesystem/project-asset views, sample drag/drop into Channel Rack and Arrangement) is implemented. Phase 5D (bounded session undo/redo, dirty tracking, global shortcuts, gesture coalescing) is implemented. Phase 5E (Standard MIDI File import into persistent Piano Roll sequences/clips; PPQ-only) is implemented. Phase 5F (session-only live MIDI input/audition through the selected Piano Roll sequence; bounded SPSC queue; no recording) is implemented. Phase 5G (schema 9 VST3 audio-effect insert hosting on the existing Mixer FX chain; mock-processor automated tests; in-process JUCE hosting) is implemented. MIDI recording, MIDI output, MIDI export, VST3 instruments, automation, probability, and microtiming are not started.
+A stage ends only when its exit test passes.
+
+## Finished phases
+
+Design documents and tests refer to these numbers.
+
+| Phase | Delivered |
+| --- | --- |
+| 0 | Build, tests, planning documents, app window |
+| 1 | Audio device handling, test tone, transport, recovery |
+| 2A | WAV import and sample-accurate clip playback |
+| 2B | Save and open (schema 1) |
+| 2C | Clip gain, balance and looping (schema 2) |
+| 2D | 24-bit WAV export |
+| 3A | One-shot sampler |
+| 3B | Channel rack and step patterns |
+| 3C | Pattern playback from BPM |
+| 3D | Step velocity and swing |
+| 3E | Saved patterns (schema 3) |
+| 3F | Pattern clips and Song mode (schema 4) |
+| 4A | Piano Roll editor |
+| 4B | Pitched Piano Roll playback |
+| 4C | Saved Piano Roll sequences (schema 5) |
+| 4D | Piano Roll clips (schema 6) |
+| 5A | Mixer (schema 7) |
+| 5B | Insert effects (schema 8) |
+| 5C | Browser and sample drag and drop |
+| 5D | Undo, redo and shortcuts |
+| 5E | MIDI file import |
+| 5F | Live MIDI input |
+| 5G | VST3 effects (schema 9) |
+| 5H | VST3 instruments (schema 10) |
+| 5I | MIDI recording into the Piano Roll |
+
+Phases 5G and 5H were tested only with stand-in plugins. `PLUGIN_TEST_CHECKLIST.md` covers the missing test with real ones.

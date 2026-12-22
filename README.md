@@ -1,116 +1,70 @@
 # essekstudio
 
-`essekstudio` is a Windows 11 x64 desktop DAW written in C++20 with JUCE, CMake, and MSVC.
+A free, open source music studio (DAW) for Windows, made for every kind of music maker. Written in C++20 with [JUCE](https://juce.com).
 
-This repository currently contains **Phase 5G: VST3 audio-effect insert hosting**. Schema is **9**. It can import a short PCM WAV, place clips on an absolute tick timeline, apply static gain and stereo balance, loop a source region sample-accurately, save/reopen a schema 9 `.essekstudio` project with an ordered Pattern collection, playlist Pattern clips, an ordered Piano Roll sequence collection, playlist Piano Roll clips, a persistent mixer (Master plus regular inserts), ordered insert FX chains (Utility Gain, Hard Clip, and hosted VST3 audio effects), live MIDI audition, and a left Browser for project assets, local WAV/MIDI files, and scanned VST3 effects. Samples can be dragged from Browser into Channel Rack (PatternChannel) or Arrangement (audio clip) through the existing asset pipeline. Project edits share one bounded undo history (Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y). Export a frozen project to a 24-bit stereo PCM WAV, trigger one-shot sampler playback from prepared assets, manage multiple Patterns and Piano Roll sequences, loop the selected Pattern in Pattern mode, play arranged Pattern clips and Piano Roll clips in Song mode, and play the selected persistent pitched-note sequence in Piano Roll mode. Audio clips, Pattern channels, and Piano Roll sequences route through mixer inserts and their insert FX into Master. PlaybackMode, Browser UI state, undo history, and live MIDI device selection are not saved. Schema 1–8 projects load with the documented migrations and are not rewritten until an explicit save. VST3 instrument hosting is not started.
+> **Early development.** It is not ready for real projects yet: closing the window or opening another project discards unsaved work without asking. See the [workplan](docs/PRODUCT_WORKPLAN.md) for known problems and what comes next.
 
-## Current status
+## What works today
 
-Phase 5G (VST3 audio-effect insert hosting) on top of Phase 5F–5A/4D–0:
+- **Patterns:** a channel rack with up to 64 steps, per-step velocity and swing
+- **Piano Roll:** notes with pitch, length and velocity, played by a sample or a VST3 instrument
+- **Arrangement:** audio, Pattern and Piano Roll clips on one timeline
+- **Mixer:** volume, pan, mute, solo and up to 8 effects per channel, including VST3 effects
+- **MIDI:** play live from a keyboard, record into the Piano Roll, import `.mid` files
+- **Projects:** save, open, undo and redo, export to 24-bit WAV
 
-- `essekstudio_core` — JUCE-free `ProjectDocument` owning Tempo, Swing, Patterns, Pattern clips, Piano Roll sequences, Piano Roll clips, and `MixerContents` (Master + ordered `MixerChannel`s with EntityId, milli-dB volume, milli-pan, mute, solo, and 0..8 `MixerFxSlot`s including `externalPlugin` descriptor + state); source `mixerChannelId` on audio clips, Pattern channels, and Piano Roll sequences; schema 9 validation; session-only `ProjectHistory` of compact `ProjectContents` snapshots (bound 256) and `ShortcutRouter`
-- `essekstudio_engine` — `PreparedMixer` compiled outside the callback; `MixerEngine` shared by `AudioEngine` and `OfflineRenderer`; `PluginCatalog` / `PluginRuntimeHost` / `Vst3HostedProcessor`; mock hosted processors for tests. PlaybackMode Pattern / Song / Piano Roll is session-only.
-- `essekstudio_app` — persistent left Browser across Arrangement / Piano Roll / Mixer including Plugins scan; Undo/Redo; Mixer FX rack VST3 chooser/editor/missing recovery
-- `essekstudio_tests` — Catch2/CTest coverage including hosted mock lifecycle/state/render plus prior Phase 0–5F regressions
+Not there yet: recording from a microphone, automation, zooming and dragging in the arrangement, built-in effects beyond gain and hard clip, and testing with real third-party plugins. Only WAV audio files can be imported.
 
-Device preferences remain per-machine at the JUCE user-application-data path, typically `C:\Users\<user>\AppData\Roaming\essekstudio\audio-device.xml`. The scanned VST3 catalog may persist at `plugin-catalog.xml` beside it. Those files are not project documents. Projects are `.essekstudio` directories containing `project.json`.
+## Try it
 
-Transport still owns the playhead. Clips, scheduled sampler voices, pattern events, arrangement events, and Piano Roll notes render only while playing and then pass through the prepared mixer graph, including insert FX and hosted VST3 effects. Pattern, Song, and Piano Roll playback use compiled snapshot data and do not use the live Trigger Sample queue. Test tone is independent and mixes additively; it is excluded from project WAV export. ASIO is not enabled. VST3 **instruments**, MIDI into plugins, and sample audition belong to later phases.
+There is no installer yet. Every successful [build](https://github.com/serhataydilek/essekstudio/actions/workflows/build.yml) has an `essekstudio-windows-x64` download at the bottom of its page (you need to be signed in to GitHub). If Windows reports a missing `VCRUNTIME` or `MSVCP` file, install the [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist).
 
-## Prerequisites
+## Build it yourself
 
-- Windows 11 x64
-- Visual Studio 2022 Build Tools or Visual Studio 2022 with the C++ workload (MSVC v143)
-- CMake 3.29 or newer (the VS 2022 bundled CMake is sufficient)
-- Git
-- Ninja (optional; included with VS 2022 CMake tools). Ninja presets must be run from an **x64 Native Tools Command Prompt for VS 2022** so `cl.exe` is on `PATH`.
-
-If `cmake` on `PATH` is an unrelated copy (for example Strawberry Perl), use the Visual Studio CMake:
-
-`C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe`
-
-## Clone with submodules
+You need Windows 11 x64, Git, and Visual Studio 2022 or its Build Tools with the C++ workload. CMake 3.29 or newer is included with Visual Studio.
 
 ```powershell
 git clone --recurse-submodules https://github.com/serhataydilek/essekstudio.git
 Set-Location essekstudio
-```
-
-If the clone already exists:
-
-```powershell
-git submodule update --init --recursive
-```
-
-## Configure
-
-Visual Studio 2022 x64 (does not require a developer prompt):
-
-```powershell
-cmake --preset vs2022-debug
-```
-
-Release:
-
-```powershell
 cmake --preset vs2022-release
+cmake --build --preset vs2022-release --parallel
+ctest --preset vs2022-release --parallel 4
 ```
 
-Equivalent explicit command:
+If you already cloned without submodules, run `git submodule update --init --recursive`.
+
+Then start the app:
 
 ```powershell
-cmake -S . -B build/vs2022-debug -G "Visual Studio 17 2022" -A x64
+.\build\vs2022-release\apps\essekstudio_app\essekstudio_app_artefacts\Release\essekstudio_app.exe
 ```
 
-Ninja + MSVC, from an x64 Native Tools prompt:
+Use `vs2022-debug` instead of `vs2022-release` for a debug build. The Ninja presets need an **x64 Native Tools Command Prompt for VS 2022**. If `cmake` on your `PATH` is an unrelated copy, use the one inside Visual Studio, under `Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin`.
 
-```powershell
-cmake --preset ninja-debug
-```
+### Linux
 
-Build directories live under `build/` and are not source files.
+Linux is not a supported platform yet, but the code is built and tested there to keep it portable. The packages and commands are in [the build workflow](.github/workflows/build.yml).
 
-## Build
+## Code layout
 
-```powershell
-cmake --build --preset vs2022-debug
-```
+| Folder | Contents |
+| --- | --- |
+| `libs/essekstudio_core` | Project model, music timing, undo. Does not use JUCE. |
+| `libs/essekstudio_engine` | Audio engine, mixer, sampler, plugin hosting, file reading and writing |
+| `apps/essekstudio_app` | The user interface |
+| `tests` | Automated tests (Catch2) |
+| `docs` | Design documents. Start with [ARCHITECTURE.md](docs/ARCHITECTURE.md). |
 
-Or:
+JUCE and Catch2 are pinned Git submodules, so a build downloads nothing else.
 
-```powershell
-cmake --build build/vs2022-debug --config Debug --parallel
-```
+Projects are saved as folders ending in `.essekstudio`. Audio device settings and the plugin list are kept per computer in `%APPDATA%\essekstudio`.
 
-## Test
+## Contributing
 
-```powershell
-ctest --preset vs2022-debug
-```
+Bug reports, ideas, plugin test results and code are all welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Or:
+## Licence
 
-```powershell
-ctest --test-dir build/vs2022-debug -C Debug --output-on-failure
-```
+essekstudio is free software under the [GNU Affero General Public License, version 3](LICENSE). You can use, study, change and share it. If you share a changed version, you must share its source code under the same licence. The music you make with it is yours.
 
-## Run
-
-After a Debug Visual Studio build:
-
-```powershell
-.\build\vs2022-debug\apps\essekstudio_app\essekstudio_app_artefacts\Debug\essekstudio_app.exe
-```
-
-JUCE may write the GUI executable under `essekstudio_app_artefacts`. If that path changes, search `build/` for `essekstudio_app.exe`.
-
-## Dependency strategy
-
-Dependencies are **pinned Git submodules**. Configure/build does not download packages at runtime.
-
-| Dependency | Location | Pin | Integration |
-| --- | --- | --- | --- |
-| JUCE | `third_party/JUCE` | tag `8.0.15` (`91ad83ae34a81e0833b1a2b0866f54846370ae53`) | `add_subdirectory` |
-| Catch2 | `third_party/Catch2` | tag `v3.7.1` (`fa43b77429ba76c462b1898d6cd2f2d7a9416b14`) | `add_subdirectory` |
-
-Neither JUCE nor Catch2 is required as a global install. Review the JUCE license before distribution.
+Third-party components are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
