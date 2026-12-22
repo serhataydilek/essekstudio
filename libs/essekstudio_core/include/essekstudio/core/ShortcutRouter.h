@@ -8,6 +8,8 @@ enum class ShortcutPhysicalKey
     LetterZ,
     LetterY,
     LetterS,
+    LetterN,
+    LetterO,
     Space,
     Delete,
     Backspace,
@@ -27,6 +29,9 @@ enum class ShortcutAction
     Undo,
     Redo,
     Save,
+    SaveAs,
+    New,
+    Open,
     ToggleTransport,
     Delete,
     Cancel

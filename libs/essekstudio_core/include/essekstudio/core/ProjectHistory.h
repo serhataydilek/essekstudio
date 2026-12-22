@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <string>
 #include <utility>
 
@@ -33,6 +34,14 @@ public:
     void markSaved();
     void markUnsaved();
 
+    // Takes over the sample locations of the current document in every stored state, so undo never
+    // brings back a path that saving has since replaced. Samples that exist only in undone states
+    // are not in the document; their paths go through formerPath, if given.
+    void adoptAssetPaths(const ProjectDocument& document,
+                         const std::function<std::string(const std::string&)>& formerPath = {});
+
+    // Identifies the current state. It changes with every edit, undo and redo.
+    [[nodiscard]] std::uint64_t changeToken() const noexcept { return currentToken; }
     [[nodiscard]] bool canUndo() const noexcept { return !undoStack.empty(); }
     [[nodiscard]] bool canRedo() const noexcept { return !redoStack.empty(); }
     [[nodiscard]] bool isDirty() const noexcept;

@@ -28,6 +28,7 @@ add_executable(essekstudio_tests
     HostedPluginTests.cpp
     HostedInstrumentTests.cpp
     ProjectHistoryTests.cpp
+    WorkSafetyTests.cpp
 )
 
 target_link_libraries(essekstudio_tests

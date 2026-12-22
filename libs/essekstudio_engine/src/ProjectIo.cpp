@@ -3,6 +3,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -1279,6 +1280,32 @@ bool replaceFileAtomically(const juce::File& from, const juce::File& to, std::st
 #endif
 }
 
+constexpr const char* versionPrefix = "project-";
+
+// Copies the project file that is about to be replaced. A failure here must not block saving.
+void keepPreviousVersion(const juce::File& projectFile, const std::string& nextJson)
+{
+    if (!projectFile.existsAsFile() || toUtf8(projectFile.loadFileAsString()) == nextJson)
+        return;
+
+    const auto directory = projectFile.getParentDirectory();
+    const auto folder = directory.getChildFile(projectVersionsFolder);
+    if (!folder.createDirectory().wasOk())
+        return;
+
+    auto versions = listProjectVersions(toUtf8(directory.getFullPathName()));
+    auto savedAt = projectFile.getLastModificationTime();
+    if (!versions.empty() && savedAt <= versions.front().savedAt)
+        savedAt = versions.front().savedAt + juce::RelativeTime::milliseconds(1);
+
+    const auto copy = folder.getChildFile(versionPrefix + savedAt.toISO8601(false) + ".json");
+    if (!projectFile.copyFileTo(copy))
+        return;
+
+    for (std::size_t i = static_cast<std::size_t>(maxProjectVersions) - 1; i < versions.size(); ++i)
+        versions[i].file.deleteFile();
+}
+
 } // namespace
 
 std::string resolveAssetPath(const std::string& projectDirectory, const std::string& storedPath)
@@ -1655,7 +1682,12 @@ ProjectIoResult loadProject(const std::string& projectDirectory)
         return result;
     }
 
-    const auto file = directory.getChildFile(core::projectFileName);
+    return loadProjectFile(directory.getChildFile(core::projectFileName), toUtf8(directory.getFullPathName()));
+}
+
+ProjectIoResult loadProjectFile(const juce::File& file, const std::string& projectDirectory)
+{
+    ProjectIoResult result;
     if (!file.existsAsFile())
     {
         result.error = "project.json is missing";
@@ -1669,7 +1701,46 @@ ProjectIoResult loadProject(const std::string& projectDirectory)
         return result;
     }
 
-    return parseProjectJson(toUtf8(text), toUtf8(directory.getFullPathName()));
+    return parseProjectJson(toUtf8(text), projectDirectory);
+}
+
+bool writeFileAtomically(const juce::File& destination, const std::string& text, std::string& error)
+{
+    const auto temporary = destination.getSiblingFile(destination.getFileName() + ".tmp");
+    return writeTextFile(temporary, text, error) && replaceFileAtomically(temporary, destination, error);
+}
+
+std::vector<ProjectVersion> listProjectVersions(const std::string& projectDirectory)
+{
+    std::vector<ProjectVersion> versions;
+    const auto folder = utf8File(projectDirectory).getChildFile(projectVersionsFolder);
+    for (const auto& file : folder.findChildFiles(juce::File::findFiles, false, juce::String(versionPrefix) + "*.json"))
+    {
+        const auto stamp = file.getFileNameWithoutExtension().fromFirstOccurrenceOf(versionPrefix, false, false);
+        const auto savedAt = juce::Time::fromISO8601(stamp);
+        if (savedAt.toMilliseconds() > 0)
+            versions.push_back({file, savedAt});
+    }
+    std::sort(versions.begin(), versions.end(),
+              [](const ProjectVersion& left, const ProjectVersion& right) { return left.savedAt > right.savedAt; });
+    return versions;
+}
+
+ProjectIoResult loadProjectVersion(const std::string& projectDirectory, const ProjectVersion& version)
+{
+    return loadProjectFile(version.file, projectDirectory);
+}
+
+juce::File projectFolderFromChoice(const juce::File& chosen)
+{
+    for (auto folder = chosen;; folder = folder.getParentDirectory())
+    {
+        if (folder.getFileName().endsWithIgnoreCase(core::projectDirectoryExtension))
+            return folder;
+        if (folder.isRoot() || folder == folder.getParentDirectory())
+            break;
+    }
+    return chosen.getSiblingFile(chosen.getFileName() + core::projectDirectoryExtension);
 }
 
 ProjectIoResult saveProject(const std::string& projectDirectory, const core::ProjectDocument& document)
@@ -1706,6 +1777,8 @@ ProjectIoResult saveProject(const std::string& projectDirectory, const core::Pro
 
     if (!writeTextFile(temporary, json, result.error))
         return result;
+
+    keepPreviousVersion(destination, json);
 
     if (!replaceFileAtomically(temporary, destination, result.error))
         return result;

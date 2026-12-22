@@ -11,8 +11,8 @@ ShortcutAction resolveShortcut(ShortcutPhysicalKey key,
 
     if (textInputActive)
     {
-        if (modifiers.control && !modifiers.shift && key == ShortcutPhysicalKey::LetterS)
-            return ShortcutAction::Save;
+        if (modifiers.control && key == ShortcutPhysicalKey::LetterS)
+            return modifiers.shift ? ShortcutAction::SaveAs : ShortcutAction::Save;
         return ShortcutAction::None;
     }
 
@@ -20,8 +20,12 @@ ShortcutAction resolveShortcut(ShortcutPhysicalKey key,
         return modifiers.shift ? ShortcutAction::Redo : ShortcutAction::Undo;
     if (modifiers.control && !modifiers.shift && key == ShortcutPhysicalKey::LetterY)
         return ShortcutAction::Redo;
-    if (modifiers.control && !modifiers.shift && key == ShortcutPhysicalKey::LetterS)
-        return ShortcutAction::Save;
+    if (modifiers.control && key == ShortcutPhysicalKey::LetterS)
+        return modifiers.shift ? ShortcutAction::SaveAs : ShortcutAction::Save;
+    if (modifiers.control && !modifiers.shift && key == ShortcutPhysicalKey::LetterN)
+        return ShortcutAction::New;
+    if (modifiers.control && !modifiers.shift && key == ShortcutPhysicalKey::LetterO)
+        return ShortcutAction::Open;
 
     if (modifiers.control || modifiers.shift)
         return ShortcutAction::None;

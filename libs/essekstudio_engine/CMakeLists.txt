@@ -12,6 +12,9 @@ add_library(essekstudio_engine STATIC
     src/PianoRollPlayback.cpp
     src/SnapshotMailbox.cpp
     src/ProjectIo.cpp
+    src/ProjectAssets.cpp
+    src/RecoveryStore.cpp
+    src/RecentProjects.cpp
     src/AudioEngine.cpp
     src/OfflineRenderer.cpp
     src/SampleWorkflow.cpp

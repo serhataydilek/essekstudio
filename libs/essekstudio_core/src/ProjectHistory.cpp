@@ -108,13 +108,25 @@ namespace {
         && left.insertionOrder == right.insertionOrder;
 }
 
+[[nodiscard]] bool fxSlotsEqual(const MixerFxSlot& left, const MixerFxSlot& right) noexcept;
+
+[[nodiscard]] bool instrumentsEqual(const PianoRollSequence& left, const PianoRollSequence& right) noexcept
+{
+    const auto& a = left.instrument();
+    const auto& b = right.instrument();
+    if (a.has_value() != b.has_value())
+        return false;
+    return !a.has_value() || (fxSlotsEqual(a->slot, b->slot) && a->missing == b->missing);
+}
+
 [[nodiscard]] bool sequencesEqual(const PianoRollSequence& left, const PianoRollSequence& right)
 {
     if (!entityEqual(left.id(), right.id())
         || left.name() != right.name()
         || !entityEqual(left.assetId(), right.assetId())
         || !entityEqual(left.mixerChannelId(), right.mixerChannelId())
-        || left.rootPitch() != right.rootPitch())
+        || left.rootPitch() != right.rootPitch()
+        || !instrumentsEqual(left, right))
     {
         return false;
     }
@@ -370,6 +382,30 @@ void ProjectHistory::clear()
     gestureActiveFlag = false;
     gestureName.clear();
     gestureBefore = {};
+}
+
+void ProjectHistory::adoptAssetPaths(const ProjectDocument& document,
+                                     const std::function<std::string(const std::string&)>& formerPath)
+{
+    const auto update = [&document, &formerPath](ProjectContents& contents)
+    {
+        for (auto& asset : contents.assets)
+        {
+            if (const auto* current = document.findAsset(asset.id))
+                asset.sourcePath = current->sourcePath;
+            else if (formerPath && !asset.sourcePath.empty())
+                asset.sourcePath = formerPath(asset.sourcePath);
+        }
+    };
+    for (auto* stack : {&undoStack, &redoStack})
+    {
+        for (auto& transaction : *stack)
+        {
+            update(transaction.before);
+            update(transaction.after);
+        }
+    }
+    update(gestureBefore);
 }
 
 void ProjectHistory::markSaved()

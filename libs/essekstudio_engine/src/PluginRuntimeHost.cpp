@@ -225,9 +225,10 @@ bool PluginRuntimeHost::captureAll(const std::vector<core::EntityId>& slotIds,
         std::vector<std::uint8_t> blob;
         if (!captureState(slotId, blob))
         {
+            // Keep going, so one faulty plugin does not cost the others their current settings.
             error = "plugin state capture failed";
             ok = false;
-            break;
+            continue;
         }
         out[slotId.value] = std::move(blob);
     }

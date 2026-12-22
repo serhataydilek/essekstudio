@@ -476,8 +476,7 @@ bool AudioEngine::captureHostedPluginState(core::ProjectDocument& document, std:
     if (ids.empty())
         return true;
     std::unordered_map<std::string, std::vector<std::uint8_t>> captured;
-    if (!hosted.captureAll(ids, captured, error))
-        return false;
+    const bool allCaptured = hosted.captureAll(ids, captured, error);
     for (const auto& id : ids)
     {
         const auto it = captured.find(id.value);
@@ -489,7 +488,7 @@ bool AudioEngine::captureHostedPluginState(core::ProjectDocument& document, std:
             return false;
         }
     }
-    return true;
+    return allCaptured;
 }
 
 bool AudioEngine::recoverMissingPlugin(const core::EntityId& slotId, std::string& error)
