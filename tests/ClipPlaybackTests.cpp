@@ -1,3 +1,4 @@
+#include "TempPath.h"
 #include "WavTestSupport.h"
 
 #include <essekstudio/core/ProjectDocument.h>
@@ -63,8 +64,7 @@ TEST_CASE("wav decoder accepts mono and stereo pcm and rejects missing or corrup
     const auto missing = decodeWavFile("C:/definitely/missing/essek-missing.wav", makeEntityId());
     REQUIRE_FALSE(missing.ok);
 
-    auto bogus = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                     .getNonexistentChildFile("essek-bogus", ".wav");
+    auto bogus = essekstudio::tests::uniqueTempPath("essek-bogus", ".wav");
     REQUIRE(bogus.replaceWithText("not a wav"));
     const auto corrupt = decodeWavFile(bogus.getFullPathName().toStdString(), makeEntityId());
     REQUIRE_FALSE(corrupt.ok);
@@ -374,6 +374,19 @@ TEST_CASE("mailbox loadForAudio stays consistent under concurrent publish")
                 maxSeen.store(generation, std::memory_order_relaxed);
         }
     });
+    // Wait on what the reader has seen, not on how the system schedules the two threads.
+    const auto readerReaches = [&](std::uint64_t generation)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        while (maxSeen.load(std::memory_order_relaxed) < generation)
+        {
+            if (std::chrono::steady_clock::now() > deadline)
+                return false;
+            std::this_thread::yield();
+        }
+        return true;
+    };
+    const auto readerStarted = readerReaches(1);
     std::thread writer([&]
     {
         for (std::uint64_t generation = 2; generation < 4002; ++generation)
@@ -384,9 +397,11 @@ TEST_CASE("mailbox loadForAudio stays consistent under concurrent publish")
         }
     });
     writer.join();
+    const auto sawLastSnapshot = readerReaches(4001);
     stop.store(true, std::memory_order_relaxed);
     reader.join();
-    REQUIRE(maxSeen.load(std::memory_order_relaxed) >= 2);
+    REQUIRE(readerStarted);
+    REQUIRE(sawLastSnapshot);
     mailbox.reclaimRetired();
 }
 
@@ -465,8 +480,7 @@ TEST_CASE("zero length wav is rejected")
     }
     else
     {
-        auto emptyFile = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                             .getNonexistentChildFile("essek-zero-empty", ".wav");
+        auto emptyFile = essekstudio::tests::uniqueTempPath("essek-zero-empty", ".wav");
         REQUIRE(emptyFile.replaceWithText(""));
         const auto decoded = decodeWavFile(emptyFile.getFullPathName().toStdString(), makeEntityId());
         REQUIRE_FALSE(decoded.ok);

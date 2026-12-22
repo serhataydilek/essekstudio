@@ -1,3 +1,4 @@
+#include "TempPath.h"
 #include "WavTestSupport.h"
 
 #include <essekstudio/core/ProjectDocument.h>
@@ -51,8 +52,7 @@ struct DecodedExport
 
 juce::File uniqueTempDir(const juce::String& stem)
 {
-    auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                   .getChildFile(stem + "-" + juce::String(juce::Time::getMillisecondCounterHiRes()));
+    auto dir = essekstudio::tests::uniqueTempPath(stem);
     dir.createDirectory();
     return dir;
 }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "TempPath.h"
+
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_core/juce_core.h>
 
@@ -14,8 +16,7 @@ inline juce::File writeTempWav(const std::string& stem,
                                int frames,
                                const std::function<float(int channel, int frame)>& generator)
 {
-    auto file = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                    .getNonexistentChildFile(stem, ".wav");
+    auto file = essekstudio::tests::uniqueTempPath(stem, ".wav");
     juce::WavAudioFormat format;
     auto stream = file.createOutputStream();
     if (stream == nullptr)

@@ -1,3 +1,4 @@
+#include "TempPath.h"
 #include "WavTestSupport.h"
 
 #include <essekstudio/core/Mixer.h>
@@ -696,8 +697,7 @@ TEST_CASE("undo redo remains realtime offline equivalent and exports")
     OfflineRenderConfig config;
     config.endTicks = samplesToTicks(64LL, 48000LL);
     config.mode = PlaybackMode::Song;
-    auto dest = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                      .getNonexistentChildFile("essek-5d-export", ".wav");
+    auto dest = essekstudio::tests::uniqueTempPath("essek-5d-export", ".wav");
     REQUIRE(exportOfflineWav(fixture.document, {}, config, dest.getFullPathName().toStdString()).ok);
     auto decoded = decodeWavFile(dest.getFullPathName().toStdString(), makeEntityId());
     REQUIRE(decoded.ok);

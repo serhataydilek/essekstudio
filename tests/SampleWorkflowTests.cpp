@@ -1,3 +1,4 @@
+#include "TempPath.h"
 #include "WavTestSupport.h"
 
 #include <essekstudio/core/Mixer.h>
@@ -210,8 +211,7 @@ TEST_CASE("filesystem wav drop to arrangement imports a normal audio clip")
 
 TEST_CASE("unsupported file drop does not mutate the project")
 {
-    auto file = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                      .getNonexistentChildFile("essek-5c-txt", ".txt");
+    auto file = essekstudio::tests::uniqueTempPath("essek-5c-txt", ".txt");
     REQUIRE(file.replaceWithText("not audio"));
     ProjectDocument document;
     REQUIRE_FALSE(isSupportedAudioFileName(file.getFileName().toStdString()));
@@ -227,8 +227,7 @@ TEST_CASE("unsupported file drop does not mutate the project")
 
 TEST_CASE("corrupt wav drop does not create dangling channel or clip")
 {
-    auto file = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                      .getNonexistentChildFile("essek-5c-bad", ".wav");
+    auto file = essekstudio::tests::uniqueTempPath("essek-5c-bad", ".wav");
     REQUIRE(file.replaceWithText("not a pcm wav"));
     ProjectDocument document;
     REQUIRE(isSupportedAudioPath(file.getFullPathName().toStdString()));
@@ -291,8 +290,7 @@ TEST_CASE("browser workflow save reload stays schema 8")
     REQUIRE(loaded.document.findClip(clip.createdId)->mixerChannelId
             == loaded.document.defaultMixerChannelId());
 
-    auto directory = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                          .getNonexistentChildFile("essek-5c-proj", ".essekstudio");
+    auto directory = essekstudio::tests::uniqueTempPath("essek-5c-proj", ".essekstudio");
     REQUIRE(directory.createDirectory());
     REQUIRE(saveProject(directory.getFullPathName().toStdString(), document).ok);
     const auto reopened = loadProject(directory.getFullPathName().toStdString());
@@ -324,8 +322,7 @@ TEST_CASE("browser created clip is realtime offline equivalent and exports")
     OfflineRenderConfig config;
     config.endTicks = samplesToTicks(64LL, 48000LL);
     config.mode = PlaybackMode::Song;
-    auto dest = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                      .getNonexistentChildFile("essek-5c-export", ".wav");
+    auto dest = essekstudio::tests::uniqueTempPath("essek-5c-export", ".wav");
     REQUIRE(exportOfflineWav(fixture.document, {}, config, dest.getFullPathName().toStdString()).ok);
     auto decoded = decodeWavFile(dest.getFullPathName().toStdString(), makeEntityId());
     REQUIRE(decoded.ok);

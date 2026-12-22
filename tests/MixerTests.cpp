@@ -1,3 +1,4 @@
+#include "TempPath.h"
 #include "WavTestSupport.h"
 
 #include <essekstudio/core/Mixer.h>
@@ -55,8 +56,7 @@ namespace {
 
 juce::File makeProjectDirectory(const juce::String& stem)
 {
-    auto directory = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                         .getNonexistentChildFile(stem, ".essekstudio");
+    auto directory = essekstudio::tests::uniqueTempPath(stem, ".essekstudio");
     directory.createDirectory();
     return directory;
 }
@@ -571,8 +571,7 @@ TEST_CASE("mixed mixer graph is block-size invariant and realtime offline equiva
     OfflineRenderConfig config;
     config.endTicks = samplesToTicks(256LL, 48000LL);
     config.mode = PlaybackMode::Song;
-    auto dest = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                      .getNonexistentChildFile("essek-5a-export", ".wav");
+    auto dest = essekstudio::tests::uniqueTempPath("essek-5a-export", ".wav");
     const auto exported = exportOfflineWav(fixture.document, {}, config, dest.getFullPathName().toStdString());
     REQUIRE(exported.ok);
     dest.deleteFile();

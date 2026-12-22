@@ -1,3 +1,4 @@
+#include "TempPath.h"
 #include "WavTestSupport.h"
 
 #include <essekstudio/core/Mixer.h>
@@ -65,8 +66,7 @@ namespace {
 
 juce::File makeProjectDirectory(const juce::String& stem)
 {
-    auto directory = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                         .getNonexistentChildFile(stem, ".essekstudio");
+    auto directory = essekstudio::tests::uniqueTempPath(stem, ".essekstudio");
     directory.createDirectory();
     return directory;
 }

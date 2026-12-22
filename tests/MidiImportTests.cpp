@@ -1,3 +1,4 @@
+#include "TempPath.h"
 #include "WavTestSupport.h"
 
 #include <essekstudio/core/Mixer.h>
@@ -127,8 +128,7 @@ juce::File writeTempMidi(const std::string& stem,
         midi.addTrack(sequence);
     }
 
-    auto file = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                    .getNonexistentChildFile(stem, ".mid");
+    auto file = essekstudio::tests::uniqueTempPath(stem, ".mid");
     auto stream = file.createOutputStream();
     REQUIRE(stream != nullptr);
     REQUIRE(midi.writeTo(*stream, midiType));
@@ -451,9 +451,10 @@ TEST_CASE("sequence naming is deterministic and respects the byte limit")
     named.notes.push_back({0, 120, 60, 100});
     auto namedFile = writeTempMidi("groove", 480, {named});
     auto parsedNamed = parseMidiFile(namedFile.getFullPathName().toStdString());
-    REQUIRE(parsedNamed.fileStem == "groove");
+    const auto namedStem = namedFile.getFileNameWithoutExtension().toStdString();
+    REQUIRE(parsedNamed.fileStem == namedStem);
     REQUIRE(essekstudio::engine::importedSequenceName(parsedNamed.fileStem, parsedNamed.tracks.front(), 1)
-            == "groove");
+            == namedStem);
 
     MidiTrackSpec missing;
     missing.notes.push_back({0, 120, 61, 100});
@@ -465,7 +466,7 @@ TEST_CASE("sequence naming is deterministic and respects the byte limit")
     REQUIRE(parsedMulti.tracks.size() == 2);
     const auto first = essekstudio::engine::importedSequenceName(parsedMulti.fileStem, parsedMulti.tracks[0], 2);
     const auto second = essekstudio::engine::importedSequenceName(parsedMulti.fileStem, parsedMulti.tracks[1], 2);
-    REQUIRE(first == "session - Track 1");
+    REQUIRE(first == multi.getFileNameWithoutExtension().toStdString() + " - Track 1");
     REQUIRE(second.size() <= static_cast<std::size_t>(maxSequenceNameBytes));
     REQUIRE_FALSE(second.empty());
     namedFile.deleteFile();
@@ -633,8 +634,7 @@ TEST_CASE("imported midi save reload stays schema 8 without the source file")
     midi.deleteFile();
     REQUIRE_FALSE(midi.existsAsFile());
 
-    auto directory = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                         .getNonexistentChildFile("essek-5e-proj", ".essekstudio");
+    auto directory = essekstudio::tests::uniqueTempPath("essek-5e-proj", ".essekstudio");
     REQUIRE(directory.createDirectory());
     REQUIRE(saveProject(directory.getFullPathName().toStdString(), fixture.document).ok);
     auto loaded = loadProject(directory.getFullPathName().toStdString());
@@ -771,8 +771,7 @@ TEST_CASE("song wav export includes imported arrangement midi")
     config.mode = PlaybackMode::Song;
     config.milliBpm = fixture.document.tempo().milliBpm();
     config.endTicks = essekstudio::core::arrangementEndTicks(fixture.document);
-    auto dest = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                    .getNonexistentChildFile("essek-5e-export", ".wav");
+    auto dest = essekstudio::tests::uniqueTempPath("essek-5e-export", ".wav");
     const auto exported = exportOfflineWav(fixture.document, {}, config, dest.getFullPathName().toStdString());
     REQUIRE(exported.ok);
     auto decoded = decodeWavFile(dest.getFullPathName().toStdString(), makeEntityId());
@@ -795,8 +794,7 @@ TEST_CASE("song wav export includes imported arrangement midi")
 
 TEST_CASE("failed midi parse does not create a history entry")
 {
-    auto file = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                    .getNonexistentChildFile("essek-5e-bad", ".mid");
+    auto file = essekstudio::tests::uniqueTempPath("essek-5e-bad", ".mid");
     REQUIRE(file.replaceWithText("not a midi file"));
     ProjectDocument document;
     ProjectHistory history;
@@ -821,6 +819,7 @@ TEST_CASE("type 0 midi with notes becomes one sequence")
     auto result = importMidiToPianoRoll(document, file.getFullPathName().toStdString());
     REQUIRE(result.ok);
     REQUIRE(result.sequenceIds.size() == 1);
-    REQUIRE(document.findPianoRollSequence(result.sequenceIds.front())->name() == "type0");
+    REQUIRE(document.findPianoRollSequence(result.sequenceIds.front())->name()
+            == file.getFileNameWithoutExtension().toStdString());
     file.deleteFile();
 }

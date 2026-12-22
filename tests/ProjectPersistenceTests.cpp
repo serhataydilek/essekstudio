@@ -1,3 +1,4 @@
+#include "TempPath.h"
 #include "WavTestSupport.h"
 
 #include <essekstudio/core/ProjectDocument.h>
@@ -31,8 +32,7 @@ namespace {
 
 juce::File makeProjectDirectory(const juce::String& stem)
 {
-    auto directory = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                         .getNonexistentChildFile(stem, ".essekstudio");
+    auto directory = essekstudio::tests::uniqueTempPath(stem, ".essekstudio");
     directory.createDirectory();
     return directory;
 }
@@ -240,8 +240,7 @@ TEST_CASE("save uses temp replace and failed temp write preserves the previous f
 
 TEST_CASE("unicode and spaces in project paths round-trip")
 {
-    const auto parent = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                            .getChildFile(juce::String::fromUTF8("essek persist café"));
+    const auto parent = essekstudio::tests::uniqueTempPath(juce::String::fromUTF8("essek persist café"));
     parent.createDirectory();
     auto directory = parent.getChildFile("Song Name.essekstudio");
     directory.createDirectory();
@@ -302,8 +301,7 @@ TEST_CASE("failed load does not replace a valid open engine document")
     const auto originalId = engine.project().id();
     const auto originalGeneration = engine.currentSnapshot()->generation;
 
-    auto missingDir = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                          .getNonexistentChildFile("essek-missing-project", ".essekstudio");
+    auto missingDir = essekstudio::tests::uniqueTempPath("essek-missing-project", ".essekstudio");
     const auto failed = loadProject(missingDir.getFullPathName().toStdString());
     REQUIRE_FALSE(failed.ok);
     REQUIRE(engine.project().id() == originalId);

@@ -1,3 +1,4 @@
+#include "TempPath.h"
 #include "WavTestSupport.h"
 
 #include <essekstudio/core/Mixer.h>
@@ -704,8 +705,7 @@ TEST_CASE("offline renderer and wav export ignore live midi queue state")
     config.mode = PlaybackMode::PianoRoll;
     if (const auto* sequence = fixture.document.selectedPianoRollSequence())
         config.pianoRoll = *sequence;
-    const auto dest = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                          .getNonexistentChildFile("essek-5f-wav", ".wav");
+    const auto dest = essekstudio::tests::uniqueTempPath("essek-5f-wav", ".wav");
     REQUIRE(exportOfflineWav(fixture.document, {}, config, dest.getFullPathName().toStdString()).ok);
     auto decoded = decodeWavFile(dest.getFullPathName().toStdString(), makeEntityId());
     REQUIRE(decoded.ok);

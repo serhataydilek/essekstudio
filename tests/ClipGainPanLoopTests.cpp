@@ -1,3 +1,4 @@
+#include "TempPath.h"
 #include "WavTestSupport.h"
 
 #include <essekstudio/core/ProjectDocument.h>
@@ -449,8 +450,7 @@ TEST_CASE("schema 1 migrates to unity centre and no loop then saves as schema 7"
     REQUIRE(saved.find("\"schemaVersion\": 10") != std::string::npos);
     REQUIRE(saved.find("\"gainDb\"") != std::string::npos);
 
-    auto directory = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                         .getNonexistentChildFile("essek-schema1-migrate", ".essekstudio");
+    auto directory = essekstudio::tests::uniqueTempPath("essek-schema1-migrate", ".essekstudio");
     directory.createDirectory();
     REQUIRE(saveProject(directory.getFullPathName().toStdString(), loaded.document).ok);
     REQUIRE(directory.getChildFile("project.json").loadFileAsString().contains("\"schemaVersion\": 10"));
@@ -483,8 +483,7 @@ TEST_CASE("schema 2 gain pan and loop round-trip and invalid values fail transac
     clip.durationTicks = samplesToTicks(12, rate);
     document.addClip(clip);
 
-    auto directory = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                         .getNonexistentChildFile("essek-schema2-round", ".essekstudio");
+    auto directory = essekstudio::tests::uniqueTempPath("essek-schema2-round", ".essekstudio");
     directory.createDirectory();
     REQUIRE(saveProject(directory.getFullPathName().toStdString(), document).ok);
     document = essekstudio::core::ProjectDocument();
