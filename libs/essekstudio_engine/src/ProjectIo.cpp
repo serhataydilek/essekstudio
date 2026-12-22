@@ -5,6 +5,7 @@
 
 #include <charconv>
 #include <cmath>
+#include <cstdio>
 #include <cstdint>
 #include <limits>
 #include <utility>
@@ -1255,7 +1256,7 @@ bool writeTextFile(const juce::File& file, const std::string& text, std::string&
     return true;
 }
 
-bool replaceFileWindows(const juce::File& from, const juce::File& to, std::string& error)
+bool replaceFileAtomically(const juce::File& from, const juce::File& to, std::string& error)
 {
 #ifdef _WIN32
     const auto replaced = ::MoveFileExW(from.getFullPathName().toWideCharPointer(),
@@ -1268,9 +1269,13 @@ bool replaceFileWindows(const juce::File& from, const juce::File& to, std::strin
     }
     return true;
 #else
-    juce::ignoreUnused(from, to);
-    error = "project save is only implemented on Windows";
-    return false;
+    // POSIX rename() replaces the destination atomically.
+    if (std::rename(from.getFullPathName().toRawUTF8(), to.getFullPathName().toRawUTF8()) != 0)
+    {
+        error = "could not replace project.json";
+        return false;
+    }
+    return true;
 #endif
 }
 
@@ -1702,7 +1707,7 @@ ProjectIoResult saveProject(const std::string& projectDirectory, const core::Pro
     if (!writeTextFile(temporary, json, result.error))
         return result;
 
-    if (!replaceFileWindows(temporary, destination, result.error))
+    if (!replaceFileAtomically(temporary, destination, result.error))
         return result;
 
     result.ok = true;

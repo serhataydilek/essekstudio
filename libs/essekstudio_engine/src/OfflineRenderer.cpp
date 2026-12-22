@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 
 #ifdef _WIN32
@@ -128,7 +129,7 @@ void prepareFrozenAssets(core::ProjectDocument& document,
     }
 }
 
-[[nodiscard]] bool replaceFileWindows(const juce::File& from, const juce::File& to, std::string& error)
+[[nodiscard]] bool replaceFileAtomically(const juce::File& from, const juce::File& to, std::string& error)
 {
 #ifdef _WIN32
     const auto replaced = ::MoveFileExW(from.getFullPathName().toWideCharPointer(),
@@ -141,9 +142,13 @@ void prepareFrozenAssets(core::ProjectDocument& document,
     }
     return true;
 #else
-    juce::ignoreUnused(from, to);
-    error = "WAV export is only implemented on Windows";
-    return false;
+    // POSIX rename() replaces the destination atomically.
+    if (std::rename(from.getFullPathName().toRawUTF8(), to.getFullPathName().toRawUTF8()) != 0)
+    {
+        error = "could not replace destination WAV";
+        return false;
+    }
+    return true;
 #endif
 }
 
@@ -551,7 +556,7 @@ OfflineRenderResult exportOfflineWav(const core::ProjectDocument& document,
         return result;
     }
 
-    if (!replaceFileWindows(tempFile, destFile, error))
+    if (!replaceFileAtomically(tempFile, destFile, error))
     {
         deleteTempFile(tempFile);
         failResult(result, error.c_str());

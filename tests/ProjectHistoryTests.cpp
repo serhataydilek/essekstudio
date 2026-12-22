@@ -232,7 +232,11 @@ TEST_CASE("failed save leaves dirty state")
     ProjectHistory history;
     REQUIRE(history.perform(document, "Change Tempo", [&] { return document.setBpm(95.0); }));
     REQUIRE(history.isDirty());
-    const auto saved = saveProject("::invalid-essek-save-path::", document);
+    // A regular file cannot contain a project directory on any platform.
+    const juce::TemporaryFile blocker;
+    REQUIRE(blocker.getFile().replaceWithText("not a directory"));
+    const auto target = blocker.getFile().getChildFile("Blocked.essekstudio");
+    const auto saved = saveProject(target.getFullPathName().toStdString(), document);
     REQUIRE_FALSE(saved.ok);
     REQUIRE(history.isDirty());
 }

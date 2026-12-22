@@ -1,5 +1,6 @@
 #pragma once
 
+#include <concepts>
 #include <cstdint>
 
 namespace essekstudio::core {
@@ -15,5 +16,21 @@ inline constexpr std::int64_t ticksPerSecond = 28'224'000;
 [[nodiscard]] std::int64_t ticksToSamples(std::int64_t ticks, std::int64_t sampleRate) noexcept;
 [[nodiscard]] std::int64_t samplesToTicks(std::int64_t samples, double sampleRate) noexcept;
 [[nodiscard]] std::int64_t ticksToSamples(std::int64_t ticks, double sampleRate) noexcept;
+
+// std::int64_t is long long on MSVC but long on 64-bit Linux. Route every other integer
+// type to the integer overload so calls such as samplesToTicks(n, 48000LL) are not ambiguous.
+template <std::integral Rate>
+    requires(!std::same_as<Rate, std::int64_t>)
+[[nodiscard]] std::int64_t samplesToTicks(std::int64_t samples, Rate sampleRate) noexcept
+{
+    return samplesToTicks(samples, static_cast<std::int64_t>(sampleRate));
+}
+
+template <std::integral Rate>
+    requires(!std::same_as<Rate, std::int64_t>)
+[[nodiscard]] std::int64_t ticksToSamples(std::int64_t ticks, Rate sampleRate) noexcept
+{
+    return ticksToSamples(ticks, static_cast<std::int64_t>(sampleRate));
+}
 
 }
