@@ -195,7 +195,7 @@ void BrowserComponent::PluginListModel::paintListBoxItem(int row,
     const auto& entry = visible[static_cast<std::size_t>(row)];
     auto label = juce::String::fromUTF8(entry.descriptor.name.c_str());
     if (!entry.descriptor.manufacturer.empty())
-        label += "  —  " + juce::String::fromUTF8(entry.descriptor.manufacturer.c_str());
+        label += juce::String::fromUTF8("  —  ") + juce::String::fromUTF8(entry.descriptor.manufacturer.c_str());
     graphics.drawText(label, 6, 0, width - 12, height, juce::Justification::centredLeft);
 }
 

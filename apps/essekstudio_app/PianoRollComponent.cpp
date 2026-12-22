@@ -563,7 +563,7 @@ void PianoRollComponent::syncInspector()
 {
     const auto hasSource = !editor.sequence().assetId().empty();
     sourceHintLabel.setText(hasSource ? juce::String()
-                                      : juce::String("No source — live MIDI and Piano Roll are silent"),
+                                      : juce::String::fromUTF8("No source — live MIDI and Piano Roll are silent"),
                             juce::dontSendNotification);
     rootEditor.setText(juce::String(editor.sequence().rootPitch()), juce::dontSendNotification);
     rootNameLabel.setText(juce::String(core::midiPitchName(editor.sequence().rootPitch())),

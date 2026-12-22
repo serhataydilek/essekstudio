@@ -1387,7 +1387,7 @@ void AudioFoundationComponent::refreshStatus()
     if (status.liveMidiInputUnavailable)
         midiSource = "MIDI disconnected";
     else if (!status.liveMidiPlayable)
-        midiSource = "No source — live MIDI silent";
+        midiSource = juce::String::fromUTF8("No source — live MIDI silent");
     midiSourceLabel.setText(midiSource, juce::dontSendNotification);
     timeline.setPlayheadSeconds(status.transport.elapsedSeconds);
     playlist.setPlayheadSeconds(status.transport.elapsedSeconds);
@@ -1772,7 +1772,7 @@ public:
         const auto& entry = rows[static_cast<std::size_t>(row)];
         auto label = juce::String::fromUTF8(entry.descriptor.name.c_str());
         if (!entry.descriptor.manufacturer.empty())
-            label += "  —  " + juce::String::fromUTF8(entry.descriptor.manufacturer.c_str());
+            label += juce::String::fromUTF8("  —  ") + juce::String::fromUTF8(entry.descriptor.manufacturer.c_str());
         graphics.drawText(label, 8, 0, width - 16, height, juce::Justification::centredLeft);
     }
 
